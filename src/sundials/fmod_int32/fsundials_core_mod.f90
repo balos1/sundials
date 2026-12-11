@@ -216,8 +216,8 @@ module fsundials_core_mod
   type(C_FUNPTR), public :: nvabs
   type(C_FUNPTR), public :: nvinv
   type(C_FUNPTR), public :: nvaddconst
+  type(C_FUNPTR), public :: nvdotprodreal
   type(C_FUNPTR), public :: nvdotprod
-  type(C_FUNPTR), public :: nvdotprodscalar
   type(C_FUNPTR), public :: nvmaxnorm
   type(C_FUNPTR), public :: nvwrmsnorm
   type(C_FUNPTR), public :: nvwrmsnormmask
@@ -238,8 +238,8 @@ module fsundials_core_mod
   type(C_FUNPTR), public :: nvwrmsnormmaskvectorarray
   type(C_FUNPTR), public :: nvscaleaddmultivectorarray
   type(C_FUNPTR), public :: nvlinearcombinationvectorarray
+  type(C_FUNPTR), public :: nvdotprodlocalreal
   type(C_FUNPTR), public :: nvdotprodlocal
-  type(C_FUNPTR), public :: nvdotprodlocalscalar
   type(C_FUNPTR), public :: nvmaxnormlocal
   type(C_FUNPTR), public :: nvminlocal
   type(C_FUNPTR), public :: nvl1normlocal
@@ -282,9 +282,8 @@ module fsundials_core_mod
  public :: FN_VAbs
  public :: FN_VInv
  public :: FN_VAddConst
- public :: FN_VDotProd
  public :: FN_VDotProdReal
- public :: FN_VDotProdScalar
+ public :: FN_VDotProd
  public :: FN_VMaxNorm
  public :: FN_VWrmsNorm
  public :: FN_VWrmsNormMask
@@ -303,9 +302,8 @@ module fsundials_core_mod
  public :: FN_VConstVectorArray
  public :: FN_VWrmsNormVectorArray
  public :: FN_VWrmsNormMaskVectorArray
- public :: FN_VDotProdLocal
  public :: FN_VDotProdLocalReal
- public :: FN_VDotProdLocalScalar
+ public :: FN_VDotProdLocal
  public :: FN_VMaxNormLocal
  public :: FN_VMinLocal
  public :: FN_VL1NormLocal
@@ -1317,26 +1315,18 @@ complex(C_DOUBLE_COMPLEX), intent(in) :: farg2
 type(C_PTR), value :: farg3
 end subroutine
 
-function swigc_FN_VDotProd(farg1, farg2) &
-bind(C, name="_wrap_FN_VDotProd") &
-result(fresult)
-use, intrinsic :: ISO_C_BINDING
-type(C_PTR), value :: farg1
-type(C_PTR), value :: farg2
-real(C_DOUBLE) :: fresult
-end function
-
-function swigc_FN_VDotProdReal(farg1, farg2) &
+function swigc_FN_VDotProdReal(farg1, farg2, farg3) &
 bind(C, name="_wrap_FN_VDotProdReal") &
 result(fresult)
 use, intrinsic :: ISO_C_BINDING
 type(C_PTR), value :: farg1
 type(C_PTR), value :: farg2
-real(C_DOUBLE) :: fresult
+type(C_PTR), value :: farg3
+integer(C_INT) :: fresult
 end function
 
-function swigc_FN_VDotProdScalar(farg1, farg2, farg3) &
-bind(C, name="_wrap_FN_VDotProdScalar") &
+function swigc_FN_VDotProd(farg1, farg2, farg3) &
+bind(C, name="_wrap_FN_VDotProd") &
 result(fresult)
 use, intrinsic :: ISO_C_BINDING
 type(C_PTR), value :: farg1
@@ -1524,26 +1514,18 @@ type(C_PTR), value :: farg5
 integer(C_INT) :: fresult
 end function
 
-function swigc_FN_VDotProdLocal(farg1, farg2) &
-bind(C, name="_wrap_FN_VDotProdLocal") &
-result(fresult)
-use, intrinsic :: ISO_C_BINDING
-type(C_PTR), value :: farg1
-type(C_PTR), value :: farg2
-real(C_DOUBLE) :: fresult
-end function
-
-function swigc_FN_VDotProdLocalReal(farg1, farg2) &
+function swigc_FN_VDotProdLocalReal(farg1, farg2, farg3) &
 bind(C, name="_wrap_FN_VDotProdLocalReal") &
 result(fresult)
 use, intrinsic :: ISO_C_BINDING
 type(C_PTR), value :: farg1
 type(C_PTR), value :: farg2
-real(C_DOUBLE) :: fresult
+type(C_PTR), value :: farg3
+integer(C_INT) :: fresult
 end function
 
-function swigc_FN_VDotProdLocalScalar(farg1, farg2, farg3) &
-bind(C, name="_wrap_FN_VDotProdLocalScalar") &
+function swigc_FN_VDotProdLocal(farg1, farg2, farg3) &
+bind(C, name="_wrap_FN_VDotProdLocal") &
 result(fresult)
 use, intrinsic :: ISO_C_BINDING
 type(C_PTR), value :: farg1
@@ -4248,39 +4230,26 @@ farg3 = c_loc(z)
 call swigc_FN_VAddConst(farg1, farg2, farg3)
 end subroutine
 
-function FN_VDotProd(x, y) &
+function FN_VDotProdReal(x, y, result) &
 result(swig_result)
 use, intrinsic :: ISO_C_BINDING
-real(C_DOUBLE) :: swig_result
+integer(C_INT) :: swig_result
 type(N_Vector), target, intent(inout) :: x
 type(N_Vector), target, intent(inout) :: y
-real(C_DOUBLE) :: fresult 
+real(C_DOUBLE), target, intent(inout) :: result
+integer(C_INT) :: fresult
 type(C_PTR) :: farg1 
 type(C_PTR) :: farg2 
+type(C_PTR) :: farg3
 
 farg1 = c_loc(x)
 farg2 = c_loc(y)
-fresult = swigc_FN_VDotProd(farg1, farg2)
+farg3 = c_loc(result)
+fresult = swigc_FN_VDotProdReal(farg1, farg2, farg3)
 swig_result = fresult
 end function
 
-function FN_VDotProdReal(x, y) &
-result(swig_result)
-use, intrinsic :: ISO_C_BINDING
-real(C_DOUBLE) :: swig_result
-type(N_Vector), target, intent(inout) :: x
-type(N_Vector), target, intent(inout) :: y
-real(C_DOUBLE) :: fresult
-type(C_PTR) :: farg1
-type(C_PTR) :: farg2
-
-farg1 = c_loc(x)
-farg2 = c_loc(y)
-fresult = swigc_FN_VDotProdReal(farg1, farg2)
-swig_result = fresult
-end function
-
-function FN_VDotProdScalar(x, y, result) &
+function FN_VDotProd(x, y, result) &
 result(swig_result)
 use, intrinsic :: ISO_C_BINDING
 integer(C_INT) :: swig_result
@@ -4295,7 +4264,7 @@ type(C_PTR) :: farg3
 farg1 = c_loc(x)
 farg2 = c_loc(y)
 farg3 = c_loc(result)
-fresult = swigc_FN_VDotProdScalar(farg1, farg2, farg3)
+fresult = swigc_FN_VDotProd(farg1, farg2, farg3)
 swig_result = fresult
 end function
 
@@ -4640,39 +4609,26 @@ fresult = swigc_FN_VWrmsNormMaskVectorArray(farg1, farg2, farg3, farg4, farg5)
 swig_result = fresult
 end function
 
-function FN_VDotProdLocal(x, y) &
+function FN_VDotProdLocalReal(x, y, result) &
 result(swig_result)
 use, intrinsic :: ISO_C_BINDING
-real(C_DOUBLE) :: swig_result
+integer(C_INT) :: swig_result
 type(N_Vector), target, intent(inout) :: x
 type(N_Vector), target, intent(inout) :: y
-real(C_DOUBLE) :: fresult 
+real(C_DOUBLE), target, intent(inout) :: result
+integer(C_INT) :: fresult
 type(C_PTR) :: farg1 
 type(C_PTR) :: farg2 
+type(C_PTR) :: farg3
 
 farg1 = c_loc(x)
 farg2 = c_loc(y)
-fresult = swigc_FN_VDotProdLocal(farg1, farg2)
+farg3 = c_loc(result)
+fresult = swigc_FN_VDotProdLocalReal(farg1, farg2, farg3)
 swig_result = fresult
 end function
 
-function FN_VDotProdLocalReal(x, y) &
-result(swig_result)
-use, intrinsic :: ISO_C_BINDING
-real(C_DOUBLE) :: swig_result
-type(N_Vector), target, intent(inout) :: x
-type(N_Vector), target, intent(inout) :: y
-real(C_DOUBLE) :: fresult
-type(C_PTR) :: farg1
-type(C_PTR) :: farg2
-
-farg1 = c_loc(x)
-farg2 = c_loc(y)
-fresult = swigc_FN_VDotProdLocalReal(farg1, farg2)
-swig_result = fresult
-end function
-
-function FN_VDotProdLocalScalar(x, y, result) &
+function FN_VDotProdLocal(x, y, result) &
 result(swig_result)
 use, intrinsic :: ISO_C_BINDING
 integer(C_INT) :: swig_result
@@ -4687,7 +4643,7 @@ type(C_PTR) :: farg3
 farg1 = c_loc(x)
 farg2 = c_loc(y)
 farg3 = c_loc(result)
-fresult = swigc_FN_VDotProdLocalScalar(farg1, farg2, farg3)
+fresult = swigc_FN_VDotProdLocal(farg1, farg2, farg3)
 swig_result = fresult
 end function
 

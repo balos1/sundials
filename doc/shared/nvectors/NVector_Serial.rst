@@ -20,111 +20,33 @@
 The NVECTOR_SERIAL Module
 =========================
 
-The serial implementation of the NVECTOR module provided with
-SUNDIALS, NVECTOR_SERIAL, defines the *content* field of an
-``N_Vector`` to be a structure containing the length of the vector, a
-pointer to the beginning of a contiguous data array, and a boolean
-flag *own_data* which specifies the ownership of data.
-
-.. code-block:: c
-
-   struct N_VectorContent_Serial_ {
-      sunindextype length;
-      sunbooleantype own_data;
-      sunscalartype *data;
-   };
+NVECTOR_SERIAL is the serial implementation of the NVECTOR module provided
+with SUNDIALS. Its content type, ``N_VectorContent_Serial``, is opaque. Use
+the public functions below rather than accessing the ``N_Vector`` content
+directly.
 
 The header file to be included when using this module is ``nvector_serial.h``.
 The installed module library to link to is
 ``libsundials_nvecserial.lib`` where ``.lib`` is typically ``.so`` for
 shared libraries and ``.a`` for static libraries.
 
-.. _NVectors.NVSerial.Macros:
+Accessing Serial vector data
+----------------------------
 
-NVECTOR_SERIAL accessor macros
-------------------------------
+Use :c:func:`N_VGetLength` to query the vector length and
+:c:func:`N_VGetArrayPointer` to obtain a pointer to the contiguous
+:c:type:`sunscalartype` array in the configured working format. The pointer
+may be ``NULL`` if no array is attached. When looping over the elements,
+obtain the pointer once and use zero-based C indexing to read or write
+``v_data[i]``. This does not transfer ownership of the array.
 
-The following five macros are provided to access the content of an
-NVECTOR_SERIAL vector. The suffix ``_S`` in the names denotes the serial
-version.
-
-
-.. c:macro:: NV_CONTENT_S(v)
-
-   This macro gives access to the contents of the serial vector
-   ``N_Vector`` *v*.
-
-   The assignment ``v_cont = NV_CONTENT_S(v)`` sets ``v_cont`` to be a
-   pointer to the serial ``N_Vector`` `content` structure.
-
-   Implementation:
-
-   .. code-block:: c
-
-      #define NV_CONTENT_S(v) ( (N_VectorContent_Serial)(v->content) )
-
-
-.. c:macro:: NV_OWN_DATA_S(v)
-
-   Access the *own_data* component of the serial ``N_Vector`` *v*.
-
-   Implementation:
-
-   .. code-block:: c
-
-      #define NV_OWN_DATA_S(v) ( NV_CONTENT_S(v)->own_data )
-
-
-.. c:macro:: NV_DATA_S(v)
-
-   The assignment ``v_data = NV_DATA_S(v)`` sets ``v_data`` to be a
-   pointer to the first component of the *data* for the ``N_Vector``
-   ``v``.
-
-   Similarly, the assignment ``NV_DATA_S(v) = v_data`` sets the component
-   array of ``v`` to be ``v_data`` by storing the pointer ``v_data``.
-
-   Implementation:
-
-   .. code-block:: c
-
-      #define NV_DATA_S(v) ( NV_CONTENT_S(v)->data )
-
-
-.. c:macro:: NV_LENGTH_S(v)
-
-   Access the *length* component of the serial ``N_Vector`` *v*.
-
-   The assignment ``v_len = NV_LENGTH_S(v)`` sets ``v_len`` to be the
-   *length* of ``v``. On the other hand, the call ``NV_LENGTH_S(v) =
-   len_v`` sets the *length* of ``v`` to be ``len_v``.
-
-   Implementation:
-
-   .. code-block:: c
-
-      #define NV_LENGTH_S(v) ( NV_CONTENT_S(v)->length )
-
-
-.. c:macro:: NV_Ith_S(v,i)
-
-   This macro gives access to the individual components of the *data*
-   array of an ``N_Vector``, using standard 0-based C indexing.
-
-   The assignment ``r = NV_Ith_S(v,i)`` sets ``r`` to be the value of
-   the ``i``-th component of ``v``.
-
-   The assignment ``NV_Ith_S(v,i) = r`` sets the value of the ``i``-th
-   component of ``v`` to be ``r``.
-
-   Here ``i`` ranges from 0 to :math:`n-1` for a vector of length
-   :math:`n`.
-
-   Implementation:
-
-   .. code-block:: c
-
-      #define NV_Ith_S(v,i) ( NV_DATA_S(v)[i] )
+Use :c:func:`N_VGetOwnData_Serial` to query whether the vector owns its array.
+Use :c:func:`N_VReplaceArrayPointer_Serial` to replace the backing array of a
+working-format vector, or :c:func:`N_VReplaceArrayPointerRaw_Serial` (or
+:c:func:`N_VSetArrayPointerRaw`) for any compiled storage format. Unlike
+:c:func:`N_VSetArrayPointer`, these functions release any previous owned
+storage when installing a different pointer and make the vector borrow the new
+array.
 
 
 .. _NVectors.NVSerial.Functions:
@@ -143,10 +65,36 @@ Fortran 2003 interface by prepending an ``F`` to the generic function name
 The module NVECTOR_SERIAL provides the following additional
 user-callable routines:
 
+.. c:function:: N_Vector N_VNewWithPrecision_Serial(sunindextype length, SUNPrecision precision, SUNContext sunctx)
+
+   Allocates a Serial vector in a compiled storage format. Select additional
+   single, double, complex single, and complex double formats with
+   ``SUNDIALS_SERIAL_PRECISIONS``. Unavailable formats return ``NULL`` and
+   report ``SUN_ERR_ARG_INCOMPATIBLE``. The existing constructor still creates
+   vectors at working precision.
+
+   In builds that enable additional formats, Serial arithmetic can combine
+   compatible vectors of different formats. Computation accounts for the
+   operands and destination; the result is rounded on store. Real values may
+   be promoted to complex. Operations writing a complex-valued result (or
+   applying a complex coefficient with a nonzero imaginary part) require
+   complex storage and return ``SUN_ERR_ARG_INCOMPATIBLE`` for real
+   destinations; explicitly real reductions and magnitudes are supported.
+   Legacy typed array access is restricted to the working format. A packed
+   buffer has no format header and requires a matching destination format.
+
+.. c:function:: N_Vector N_VMakeWithPrecision_Serial(sunindextype length, SUNPrecision precision, void* v_data, SUNContext sunctx)
+
+   Creates a Serial vector in a compiled storage format that borrows the
+   caller-provided data array *v_data*. The caller must ensure *v_data* matches
+   the requested storage format and remains valid for the lifetime of the
+   vector. Unavailable formats return ``NULL`` and report
+   ``SUN_ERR_ARG_INCOMPATIBLE``.
+
 .. c:function:: N_Vector N_VNew_Serial(sunindextype vec_length, SUNContext sunctx)
 
-   This function creates and allocates memory for a serial
-   ``N_Vector``. Its only argument is the vector length.
+   This function creates a serial ``N_Vector`` and allocates its data array
+   for *vec_length* elements. The vector owns the array.
 
 
 .. c:function:: N_Vector N_VNewEmpty_Serial(sunindextype vec_length, SUNContext sunctx)
@@ -157,10 +105,44 @@ user-callable routines:
 
 .. c:function:: N_Vector N_VMake_Serial(sunindextype vec_length, sunscalartype* v_data, SUNContext sunctx)
 
-   This function creates and allocates memory for a serial vector with
-   user-provided data array, *v_data*.
+   This function creates a serial vector that borrows the user-provided
+   data array, *v_data*. The caller must keep the array valid while the
+   vector uses it and is responsible for releasing it.
 
-   (This function does *not* allocate memory for ``v_data`` itself.)
+
+.. c:function:: sunbooleantype N_VGetOwnData_Serial(N_Vector v)
+
+   Returns ``SUNTRUE`` if the Serial vector owns its data array and
+   ``SUNFALSE`` otherwise.
+
+
+.. c:function:: SUNErrCode N_VReplaceArrayPointer_Serial(sunscalartype* v_data, N_Vector v)
+
+   Attach a caller-owned array to a Serial vector without changing its length
+   or copying elements. The array must have room for the vector's elements;
+   ``NULL`` is allowed only for a zero-length vector.
+
+   Passing the current pointer leaves both the array and its ownership
+   unchanged. Otherwise, the vector releases its previous array if it owned
+   it and borrows *v_data*. The replacement must not point into an owned
+   array that will be released. The caller must keep the borrowed array valid
+   while the vector uses it and is responsible for releasing it.
+
+   A ``NULL`` *v_data* for a nonempty vector returns ``SUN_ERR_ARG_CORRUPT``
+   and leaves the vector unchanged. This differs from
+   :c:func:`N_VReplaceArrayPointer_Cuda`, where ``NULL`` detaches (and, if
+   owned, releases) the host or device array.
+
+   Returns ``SUN_SUCCESS`` on success or a :c:type:`SUNErrCode` on failure.
+
+
+.. c:function:: SUNErrCode N_VReplaceArrayPointerRaw_Serial(void* v_data, N_Vector v)
+
+   Format-independent version of :c:func:`N_VReplaceArrayPointer_Serial`. The
+   replacement may have any compiled storage format and follows the same
+   ownership rules. ``NULL`` is allowed only for a zero-length vector.
+
+   Returns ``SUN_SUCCESS`` on success or a :c:type:`SUNErrCode` on failure.
 
 
 By default all fused and vector array operations are disabled in the NVECTOR_SERIAL
@@ -173,6 +155,12 @@ using :c:func:`N_VClone`. This guarantees that the new vectors will have the sam
 operations enabled/disabled as cloned vectors inherit the same enable/disable
 options as the vector they are cloned, from while vectors created with
 :c:func:`N_VNew_Serial` will have the default settings for the NVECTOR_SERIAL module.
+
+In builds with more than one Serial format, disabling a fused or vector array
+operation leaves a guarded operation in its slot rather than ``NULL``, because
+the generic fallbacks cannot check mixed-format operands before writing. When
+every operand uses working precision, the guarded operation runs the same
+kernel as the enabled operation.
 
 .. c:function:: SUNErrCode N_VEnableFusedOps_Serial(N_Vector v, sunbooleantype tf)
 
@@ -233,18 +221,6 @@ options as the vector they are cloned, from while vectors created with
 
 
 **Notes**
-
-* When looping over the components of an ``N_Vector v``, it is more
-  efficient to first obtain the component array via ``v_data =
-  NV_DATA_S(v)``, or equivalently ``v_data = N_VGetArrayPointer(v)``,
-  and then access ``v_data[i]`` within the loop than it
-  is to use ``NV_Ith_S(v,i)`` within the loop.
-
-* :c:func:`N_VNewEmpty_Serial` and :c:func:`N_VMake_Serial` set the field
-  *own_data* to ``SUNFALSE``. The implementation of :c:func:`N_VDestroy` will
-  not attempt to free the pointer data for any ``N_Vector`` with *own_data* set
-  to ``SUNFALSE``. In such a case, it is the user's responsibility to deallocate
-  the data pointer.
 
 * To maximize efficiency, vector operations in the NVECTOR_SERIAL
   implementation that have more than one ``N_Vector`` argument do not

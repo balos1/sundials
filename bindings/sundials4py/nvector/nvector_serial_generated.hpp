@@ -4,11 +4,6 @@
 // #endif
 //
 
-auto pyClassN_VectorContent_Serial_ =
-  nb::class_<N_VectorContent_Serial_>(m, "N_VectorContent_Serial_", "")
-    .def(nb::init<>()) // implicit default constructor
-  ;
-
 m.def(
   "N_VNewEmpty_Serial",
   [](sunindextype vec_length,
@@ -48,6 +43,8 @@ m.def(
   },
   nb::arg("vec_length"), nb::arg("sunctx"), "nb::keep_alive<0, 2>()",
   nb::keep_alive<0, 2>());
+
+m.def("N_VGetOwnData_Serial", N_VGetOwnData_Serial, nb::arg("v"));
 
 m.def("N_VEnableFusedOps_Serial", N_VEnableFusedOps_Serial, nb::arg("v"),
       nb::arg("tf"));

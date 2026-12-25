@@ -54,29 +54,23 @@ extern "C" {
  * -----------------------------------------------------------------
  */
 
-struct N_VectorContent_Serial_
-{
-  sunindextype length;     /* vector length       */
-  sunbooleantype own_data; /* data ownership flag */
-  sunscalartype* data;     /* data array          */
-};
-
 typedef struct N_VectorContent_Serial_* N_VectorContent_Serial;
 
 /*
  * -----------------------------------------------------------------
  * Macros NV_CONTENT_S, NV_DATA_S, NV_OWN_DATA_S,
  *        NV_LENGTH_S, and NV_Ith_S
+ * Content is opaque; only NV_Ith_S may be used to assign a value.
  * -----------------------------------------------------------------
  */
 
 #define NV_CONTENT_S(v) ((N_VectorContent_Serial)(v->content))
 
-#define NV_LENGTH_S(v) (NV_CONTENT_S(v)->length)
+#define NV_LENGTH_S(v) (N_VGetLength(v))
 
-#define NV_OWN_DATA_S(v) (NV_CONTENT_S(v)->own_data)
+#define NV_OWN_DATA_S(v) (N_VGetOwnData_Serial(v))
 
-#define NV_DATA_S(v) (NV_CONTENT_S(v)->data)
+#define NV_DATA_S(v) (N_VGetArrayPointer(v))
 
 #define NV_Ith_S(v, i) (NV_DATA_S(v)[i])
 
@@ -99,10 +93,40 @@ N_Vector N_VMake_Serial(sunindextype vec_length, sunscalartype* v_data_1d,
 /* Release owned storage and borrow v_data; an unchanged pointer keeps ownership. */
 SUNDIALS_EXPORT
 SUNErrCode N_VReplaceArrayPointer_Serial(sunscalartype* v_data, N_Vector v);
-/* Borrows v_data, which must have SUN_PRECISION_WORKING storage. */
+/* Allocate uninitialized storage in a compiled Serial format. Mixed-format
+   arithmetic is supported across compiled formats (real values may be
+   promoted to complex; writing a complex-valued result requires complex
+   storage). N_VConvert allows width changes and real-to-complex promotion,
+   but not complex-to-real projection. When converting between different
+   formats, the buffers must not overlap. */
+SUNDIALS_EXPORT
+N_Vector N_VNewWithPrecision_Serial(sunindextype length, SUNPrecision precision,
+                                    SUNContext sunctx);
+
+/* Borrow v_data, which must match the requested storage format. Use raw or
+   format-specific accessors for non-working storage. Setting a different raw
+   pointer via N_VSetArrayPointerRaw or N_VReplaceArrayPointerRaw_Serial
+   releases any owned data and borrows the replacement across all storage
+   formats. N_VBufSize reports storage size in bytes.
+
+   Coefficients and scalar dot-product results still use sunscalartype.
+   Always-complex operations take SUNComplexCoefficient by value and reject
+   coefficients with a nonzero imaginary part when writing to real storage
+   with SUN_ERR_ARG_INCOMPATIBLE. The regular scalar dot product rejects
+   complex storage in a real build; use N_VDotProdComplex there.
+   N_VDotProdReal remains available in both builds. */
 SUNDIALS_EXPORT
 N_Vector N_VMakeWithPrecision_Serial(sunindextype length, SUNPrecision precision,
                                      void* v_data, SUNContext sunctx);
+
+/* Format-independent replacement with the same ownership semantics as
+   N_VReplaceArrayPointer_Serial, for storage of any compiled format. */
+SUNDIALS_EXPORT
+SUNErrCode N_VReplaceArrayPointerRaw_Serial(void* v_data, N_Vector v);
+
+/* Report whether a Serial vector owns its data. */
+SUNDIALS_EXPORT
+sunbooleantype N_VGetOwnData_Serial(N_Vector v);
 /*
  * -----------------------------------------------------------------
  * Enable / disable fused vector operations

@@ -211,7 +211,7 @@ N_Vector N_VNewEmpty_Parallel(MPI_Comm comm, sunindextype local_length,
   v->ops->nvinv            = nvInv_Parallel;
   v->ops->nvaddconst       = nvAddConst_Parallel;
   v->ops->nvdotprodreal        = nvDotProdReal_Parallel;
-  v->ops->nvdotprod = nvDotProd_Parallel;
+  v->ops->nvdotprodscalar = nvDotProd_Parallel;
   v->ops->nvmaxnorm        = nvMaxNorm_Parallel;
   v->ops->nvwrmsnormmask   = nvWrmsNormMask_Parallel;
   v->ops->nvwrmsnorm       = nvWrmsNorm_Parallel;
@@ -227,7 +227,7 @@ N_Vector N_VNewEmpty_Parallel(MPI_Comm comm, sunindextype local_length,
 
   /* local reduction operations */
   v->ops->nvdotprodlocalreal        = nvDotProdLocalReal_Parallel;
-  v->ops->nvdotprodlocal = VDotProdLocal_Parallel;
+  v->ops->nvdotprodlocalscalar = VDotProdLocal_Parallel;
   v->ops->nvmaxnormlocal        = nvMaxNormLocal_Parallel;
   v->ops->nvminlocal            = nvMinLocal_Parallel;
   v->ops->nvl1normlocal         = nvL1NormLocal_Parallel;

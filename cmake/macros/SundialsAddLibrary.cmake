@@ -160,6 +160,40 @@ macro(sundials_add_library target)
     # give the object library its own target name
     set(obj_target ${target}_obj${_lib_suffix})
 
+    # Static libraries containing C++ objects require a C++ runtime even when a
+    # consumer links them with a C compiler. Track C++ and GPU sources
+    # separately so CUDA/HIP libraries keep their native linker language.
+    set(_requires_cxx_runtime FALSE)
+    set(_has_cxx_sources FALSE)
+    set(_has_gpu_sources FALSE)
+    foreach(_source IN LISTS sources sundials_add_library_UNPARSED_ARGUMENTS)
+      get_source_file_property(_source_language "${_source}" LANGUAGE)
+      if(_source_language STREQUAL "CXX"
+         OR (NOT _source_language
+             AND _source MATCHES "\\.(C|cc|cxx|cpp|c\\+\\+|cppm|ixx)$"))
+        set(_has_cxx_sources TRUE)
+        set(_requires_cxx_runtime TRUE)
+      elseif(_source_language MATCHES "^(CUDA|HIP)$"
+             OR (NOT _source_language AND _source MATCHES "\\.(cu|hip)$"))
+        set(_has_gpu_sources TRUE)
+        set(_requires_cxx_runtime TRUE)
+      endif()
+    endforeach()
+    foreach(_object_library IN LISTS sundials_add_library_OBJECT_LIBRARIES)
+      if(TARGET "${_object_library}${_lib_suffix}")
+        set(_object_target "${_object_library}${_lib_suffix}")
+      else()
+        set(_object_target "${_object_library}")
+      endif()
+      if(TARGET "${_object_target}")
+        get_target_property(_object_requires_cxx_runtime "${_object_target}"
+                            SUNDIALS_REQUIRES_CXX_RUNTIME)
+        if(_object_requires_cxx_runtime)
+          set(_requires_cxx_runtime TRUE)
+        endif()
+      endif()
+    endforeach()
+
     # --------------------------------------------------------------------------
     # Create Object library
     # --------------------------------------------------------------------------
@@ -168,7 +202,9 @@ macro(sundials_add_library target)
     add_library(${obj_target} OBJECT ${sources}
                                      ${sundials_add_library_UNPARSED_ARGUMENTS})
 
-    set_target_properties(${obj_target} PROPERTIES FOLDER "obj")
+    set_target_properties(
+      ${obj_target} PROPERTIES FOLDER "obj" SUNDIALS_REQUIRES_CXX_RUNTIME
+                                            ${_requires_cxx_runtime})
 
     # add all object libraries to object library
     if(sundials_add_library_OBJECT_LIBRARIES)
@@ -261,6 +297,14 @@ macro(sundials_add_library target)
                               ${sundials_add_library_COMPILE_FEATURES})
     endif()
 
+    # C++ sources need at least C++17 even when a parent project sets an older
+    # CMAKE_CXX_STANDARD; a newer standard still wins. PUBLIC because object
+    # libraries are not exported, and in-tree targets that link them directly
+    # use the same internal headers.
+    if(_has_cxx_sources)
+      target_compile_features(${obj_target} PUBLIC cxx_std_17)
+    endif()
+
     # object files going into shared libs need PIC code
     set_target_properties(${obj_target} PROPERTIES POSITION_INDEPENDENT_CODE
                                                    TRUE)
@@ -326,6 +370,54 @@ macro(sundials_add_library target)
         endif()
       endif()
 
+      # C and Fortran linkers do not implicitly add the C++ runtime. CMake can
+      # select the C++ linker for imported static libraries when CXX is enabled
+      # in the consumer, but not in a C-only or Fortran-only project, so provide
+      # the C++-only implicit runtime libraries directly.
+      if(${_libtype} MATCHES "STATIC" AND _requires_cxx_runtime)
+        # Subtract libraries already implicitly linked by the C compiler so we
+        # do not export libc/libm/libgcc into C or Fortran link lines. Export
+        # by library name only so absolute toolchain paths never leak into
+        # installed exports.
+        set(_cxx_runtime_libs)
+        set(_dropped_abs_cxx_libs)
+        foreach(_lib IN LISTS CMAKE_CXX_IMPLICIT_LINK_LIBRARIES)
+          if(_lib IN_LIST CMAKE_C_IMPLICIT_LINK_LIBRARIES)
+            continue()
+          endif()
+          if(IS_ABSOLUTE "${_lib}")
+            get_filename_component(_lib_name "${_lib}" NAME_WE)
+            if(_lib_name MATCHES "^lib(.+)$")
+              list(APPEND _cxx_runtime_libs "${CMAKE_MATCH_1}")
+            else()
+              list(APPEND _dropped_abs_cxx_libs "${_lib}")
+            endif()
+          else()
+            list(APPEND _cxx_runtime_libs "${_lib}")
+          endif()
+        endforeach()
+        list(REMOVE_DUPLICATES _cxx_runtime_libs)
+        if(_dropped_abs_cxx_libs)
+          message(
+            WARNING
+              "Static target ${_actual_target_name} could not export absolute "
+              "C++ runtime library path(s): ${_dropped_abs_cxx_libs}. "
+              "Pure C/Fortran static consumers may need to link the C++ "
+              "runtime explicitly.")
+        endif()
+        if(_cxx_runtime_libs)
+          target_link_libraries(
+            ${_actual_target_name}
+            INTERFACE "$<$<LINK_LANGUAGE:C,Fortran>:${_cxx_runtime_libs}>")
+        endif()
+        # Only affects in-tree consumers: LINKER_LANGUAGE is not exported.
+        # Do not override CUDA/HIP targets, which need their GPU linker.
+        if(NOT _has_gpu_sources)
+          set_target_properties(${_actual_target_name} PROPERTIES
+                                LINKER_LANGUAGE CXX)
+        endif()
+      endif()
+
       # add common includes
       #
       # Building: public, config/export generated, and shared private headers
@@ -379,6 +471,15 @@ macro(sundials_add_library target)
       if(sundials_add_library_COMPILE_FEATURES)
         target_compile_features(${_actual_target_name}
                                 ${sundials_add_library_COMPILE_FEATURES})
+      endif()
+
+      # PRIVATE so that consumers using only the C API keep their own C++
+      # standard. Targets whose installed headers need a particular standard
+      # request it PUBLIC through COMPILE_FEATURES. This is a guard: the C++
+      # sources are compiled in the object library, whose PUBLIC cxx_std_17 is
+      # the setting that takes effect.
+      if(_has_cxx_sources)
+        target_compile_features(${_actual_target_name} PRIVATE cxx_std_17)
       endif()
 
       # exported targets are in the SUNDIALS:: namespace, so we remove the

@@ -4038,7 +4038,7 @@ int arkStep_RelaxDeltaE(ARKodeMem ark_mem, ARKRelaxJacFn relax_jac_fn,
 
     /* Update estimate of relaxation function change */
     sunscalartype dot = ZERO;
-    if (J_relax->ops->nvdotprodlocal &&
+    if (J_relax->ops->nvdotprodlocalscalar &&
         J_relax->ops->nvdotprodmultiallreduce)
     {
       retval = N_VDotProdLocal(J_relax, rhs_tmp, &dot);
@@ -4053,7 +4053,7 @@ int arkStep_RelaxDeltaE(ARKodeMem ark_mem, ARKRelaxJacFn relax_jac_fn,
     *delta_e_out += bi * SUN_REAL(dot);
   }
 
-  if (J_relax->ops->nvdotprodlocal && J_relax->ops->nvdotprodmultiallreduce)
+  if (J_relax->ops->nvdotprodlocalscalar && J_relax->ops->nvdotprodmultiallreduce)
   {
     sunscalartype delta_e_out_tmp = SUN_REAL(*delta_e_out);
     retval = N_VDotProdMultiAllReduce(1, J_relax, &delta_e_out_tmp);

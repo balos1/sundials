@@ -192,7 +192,7 @@ N_Vector N_VMake_MPIManyVector(MPI_Comm comm, sunindextype num_subvectors,
   v->ops->nvinv            = nvInv_MPIManyVector;
   v->ops->nvaddconst       = nvAddConst_MPIManyVector;
   v->ops->nvdotprodreal        = nvDotProdReal_MPIManyVector;
-  v->ops->nvdotprod = nvDotProd_MPIManyVector;
+  v->ops->nvdotprodscalar = nvDotProd_MPIManyVector;
   v->ops->nvmaxnorm        = nvMaxNorm_MPIManyVector;
   v->ops->nvwrmsnorm       = nvWrmsNorm_MPIManyVector;
   v->ops->nvwrmsnormmask   = nvWrmsNormMask_MPIManyVector;
@@ -215,7 +215,7 @@ N_Vector N_VMake_MPIManyVector(MPI_Comm comm, sunindextype num_subvectors,
 
   /* local reduction operations */
   v->ops->nvdotprodlocalreal        = nvDotProdLocalReal_MPIManyVector;
-  v->ops->nvdotprodlocal = VdotProdLocal_MPIManyVector;
+  v->ops->nvdotprodlocalscalar = VdotProdLocal_MPIManyVector;
   v->ops->nvmaxnormlocal        = nvMaxNormLocal_MPIManyVector;
   v->ops->nvminlocal            = nvMinLocal_MPIManyVector;
   v->ops->nvl1normlocal         = nvL1NormLocal_MPIManyVector;
@@ -413,7 +413,7 @@ N_Vector N_VNew_ManyVector(sunindextype num_subvectors, N_Vector* vec_array,
   v->ops->nvinv            = nvInv_ManyVector;
   v->ops->nvaddconst       = nvAddConst_ManyVector;
   v->ops->nvdotprodreal        = nvDotProdLocalReal_ManyVector;
-  v->ops->nvdotprod = nvDotProd_ManyVector;
+  v->ops->nvdotprodscalar = nvDotProd_ManyVector;
   v->ops->nvmaxnorm        = nvMaxNormLocal_ManyVector;
   v->ops->nvwrmsnorm       = nvWrmsNorm_ManyVector;
   v->ops->nvwrmsnormmask   = nvWrmsNormMask_ManyVector;
@@ -436,7 +436,7 @@ N_Vector N_VNew_ManyVector(sunindextype num_subvectors, N_Vector* vec_array,
 
   /* local reduction operations */
   v->ops->nvdotprodlocalreal        = nvDotProdLocalReal_ManyVector;
-  v->ops->nvdotprodlocal = VdotProdLocal_ManyVector;
+  v->ops->nvdotprodlocalscalar = VdotProdLocal_ManyVector;
   v->ops->nvmaxnormlocal        = nvMaxNormLocal_ManyVector;
   v->ops->nvminlocal            = nvMinLocal_ManyVector;
   v->ops->nvl1normlocal         = nvL1NormLocal_ManyVector;
@@ -901,7 +901,7 @@ static SUNErrCode MVAPPEND(VdotProdLocal)(N_Vector x, N_Vector y,
     N_Vector subx = MANYVECTOR_SUBVEC(x, i);
     N_Vector suby = MANYVECTOR_SUBVEC(y, i);
 
-    if (suby->ops->nvdotprodlocal)
+    if (suby->ops->nvdotprodlocalscalar)
     {
       SUNErrCode err = N_VDotProdLocal(subx, suby, &contrib);
       if (err != SUN_SUCCESS) { return err; }

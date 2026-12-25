@@ -664,7 +664,7 @@ private:
     this->object_->ops->nvconstrmask = impl::N_VConstrMask_Kokkos<this_type>;
     this->object_->ops->nvdiv        = impl::N_VDiv_Kokkos<this_type>;
     this->object_->ops->nvdotprodreal    = impl::N_VDotProdReal_Kokkos<this_type>;
-    this->object_->ops->nvdotprod =
+    this->object_->ops->nvdotprodscalar =
       impl::N_VDotProd_Kokkos<this_type>;
     this->object_->ops->nvinv         = impl::N_VInv_Kokkos<this_type>;
     this->object_->ops->nvinvtest     = impl::N_VInvTest_Kokkos<this_type>;
@@ -682,7 +682,7 @@ private:
     /* local reduction operations */
     this->object_->ops->nvconstrmasklocal = impl::N_VConstrMask_Kokkos<this_type>;
     this->object_->ops->nvdotprodlocalreal = impl::N_VDotProdReal_Kokkos<this_type>;
-    this->object_->ops->nvdotprodlocal =
+    this->object_->ops->nvdotprodlocalscalar =
       impl::N_VDotProd_Kokkos<this_type>;
     this->object_->ops->nvinvtestlocal = impl::N_VInvTest_Kokkos<this_type>;
     this->object_->ops->nvl1normlocal  = impl::N_VL1Norm_Kokkos<this_type>;

@@ -195,7 +195,7 @@ N_Vector N_VNewEmpty_OpenMP(sunindextype length, int num_threads,
   v->ops->nvinv            = nvInv_OpenMP;
   v->ops->nvaddconst       = nvAddConst_OpenMP;
   v->ops->nvdotprodreal        = nvDotProdReal_OpenMP;
-  v->ops->nvdotprod = nvDotProd_OpenMP;
+  v->ops->nvdotprodscalar = nvDotProd_OpenMP;
   v->ops->nvmaxnorm        = nvMaxNorm_OpenMP;
   v->ops->nvwrmsnormmask   = nvWrmsNormMask_OpenMP;
   v->ops->nvwrmsnorm       = nvWrmsNorm_OpenMP;
@@ -211,7 +211,7 @@ N_Vector N_VNewEmpty_OpenMP(sunindextype length, int num_threads,
 
   /* local reduction kernels */
   v->ops->nvdotprodlocalreal        = nvDotProdReal_OpenMP;
-  v->ops->nvdotprodlocal = nvDotProd_OpenMP;
+  v->ops->nvdotprodlocalscalar = nvDotProd_OpenMP;
   v->ops->nvmaxnormlocal        = nvMaxNorm_OpenMP;
   v->ops->nvminlocal            = nvMin_OpenMP;
   v->ops->nvl1normlocal         = nvL1Norm_OpenMP;

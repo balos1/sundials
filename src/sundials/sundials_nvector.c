@@ -91,7 +91,7 @@ N_Vector N_VNewEmpty(SUNContext sunctx)
   ops->nvinv            = NULL;
   ops->nvaddconst       = NULL;
   ops->nvdotprodreal     = NULL;
-  ops->nvdotprod         = NULL;
+  ops->nvdotprodscalar         = NULL;
   ops->nvmaxnorm        = NULL;
   ops->nvwrmsnorm       = NULL;
   ops->nvwrmsnormmask   = NULL;
@@ -131,7 +131,7 @@ N_Vector N_VNewEmpty(SUNContext sunctx)
 
   /* local reduction operations (optional) */
   ops->nvdotprodlocalreal    = NULL;
-  ops->nvdotprodlocal        = NULL;
+  ops->nvdotprodlocalscalar        = NULL;
   ops->nvmaxnormlocal        = NULL;
   ops->nvminlocal            = NULL;
   ops->nvl1normlocal         = NULL;
@@ -217,7 +217,7 @@ SUNErrCode N_VCopyOps(N_Vector w, N_Vector v)
   v->ops->nvinv            = w->ops->nvinv;
   v->ops->nvaddconst       = w->ops->nvaddconst;
   v->ops->nvdotprodreal     = w->ops->nvdotprodreal;
-  v->ops->nvdotprod         = w->ops->nvdotprod;
+  v->ops->nvdotprodscalar         = w->ops->nvdotprodscalar;
   v->ops->nvmaxnorm        = w->ops->nvmaxnorm;
   v->ops->nvwrmsnorm       = w->ops->nvwrmsnorm;
   v->ops->nvwrmsnormmask   = w->ops->nvwrmsnormmask;
@@ -255,7 +255,7 @@ SUNErrCode N_VCopyOps(N_Vector w, N_Vector v)
 
   /* local reduction operations */
   v->ops->nvdotprodlocalreal    = w->ops->nvdotprodlocalreal;
-  v->ops->nvdotprodlocal        = w->ops->nvdotprodlocal;
+  v->ops->nvdotprodlocalscalar        = w->ops->nvdotprodlocalscalar;
   v->ops->nvmaxnormlocal        = w->ops->nvmaxnormlocal;
   v->ops->nvminlocal            = w->ops->nvminlocal;
   v->ops->nvl1normlocal         = w->ops->nvl1normlocal;
@@ -471,8 +471,8 @@ SUNErrCode N_VDotProd(N_Vector x, N_Vector y, sunscalartype* result)
 {
   SUNErrCode err = SUN_SUCCESS;
   SUNDIALS_MARK_FUNCTION_BEGIN(getSUNProfiler(x));
-  if (y->ops->nvdotprod)
-  { err = y->ops->nvdotprod(x, y, result); }
+  if (y->ops->nvdotprodscalar)
+  { err = y->ops->nvdotprodscalar(x, y, result); }
   else
   {
     /* Legacy vectors have the configured scalar kind until format queries
@@ -896,7 +896,7 @@ SUNErrCode N_VDotProdLocal(N_Vector x, N_Vector y, sunscalartype* result)
 {
   SUNErrCode err = SUN_SUCCESS;
   SUNDIALS_MARK_FUNCTION_BEGIN(getSUNProfiler(x));
-  err = y->ops->nvdotprodlocal(x, y, result);
+  err = y->ops->nvdotprodlocalscalar(x, y, result);
   SUNDIALS_MARK_FUNCTION_END(getSUNProfiler(x));
   return (err);
 }
@@ -990,12 +990,12 @@ SUNErrCode N_VDotProdMultiLocal(int nvec, N_Vector x, N_Vector* Y,
   {
     ier = x->ops->nvdotprodmultilocal(nvec, x, Y, dotprods);
   }
-  else if (x->ops->nvdotprodlocal)
+  else if (x->ops->nvdotprodlocalscalar)
   {
     /* Multi-dot conjugates Y, unlike the scalar dot's first operand x. */
     for (i = 0; i < nvec; i++)
     {
-      ier = x->ops->nvdotprodlocal(Y[i], x, &dotprods[i]);
+      ier = x->ops->nvdotprodlocalscalar(Y[i], x, &dotprods[i]);
       if (ier != SUN_SUCCESS) { break; }
     }
   }

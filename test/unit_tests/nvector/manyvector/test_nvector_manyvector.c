@@ -154,9 +154,9 @@ int main(int argc, char* argv[])
   {
     N_Vector suby                           = N_VGetSubvector_ManyVector(Y, 0);
     SUNErrCode (*saved_dot)(N_Vector, N_Vector,
-                            sunscalartype*) = suby->ops->nvdotprod;
+                            sunscalartype*) = suby->ops->nvdotprodscalar;
     SUNErrCode (*saved_local)(N_Vector, N_Vector,
-                              sunscalartype*) = suby->ops->nvdotprodlocal;
+                              sunscalartype*) = suby->ops->nvdotprodlocalscalar;
     SUNErrCode (*saved_multi)(int, N_Vector, N_Vector*,
                               sunscalartype*) = X->ops->nvdotprodmulti;
     sunscalartype dot, dots[2];
@@ -168,8 +168,8 @@ int main(int argc, char* argv[])
     N_VConst(TWO, X);
     N_VConst(SUN_RCONST(3.0), Y);
 #endif
-    suby->ops->nvdotprod      = NULL;
-    suby->ops->nvdotprodlocal = NULL;
+    suby->ops->nvdotprodscalar      = NULL;
+    suby->ops->nvdotprodlocalscalar = NULL;
     for (int local = 0; local < 2; local++)
     {
       dot    = -ONE;
@@ -187,11 +187,11 @@ int main(int argc, char* argv[])
      * dispatches on X's subvector, so remove its dot products as well. */
     N_Vector subx                            = N_VGetSubvector_ManyVector(X, 0);
     SUNErrCode (*saved_xdot)(N_Vector, N_Vector,
-                             sunscalartype*) = subx->ops->nvdotprod;
+                             sunscalartype*) = subx->ops->nvdotprodscalar;
     SUNErrCode (*saved_xlocal)(N_Vector, N_Vector,
-                               sunscalartype*) = subx->ops->nvdotprodlocal;
-    subx->ops->nvdotprod                       = NULL;
-    subx->ops->nvdotprodlocal                  = NULL;
+                               sunscalartype*) = subx->ops->nvdotprodlocalscalar;
+    subx->ops->nvdotprodscalar                       = NULL;
+    subx->ops->nvdotprodlocalscalar                  = NULL;
     fails += N_VEnableDotProdMulti_ManyVector(X, SUNTRUE) != SUN_SUCCESS;
     dots[0] = -ONE;
     dots[1] = -TWO;
@@ -206,10 +206,10 @@ int main(int argc, char* argv[])
     fails += SUNCompare(dots[1], SUN_RCONST(6.0) * length);
 #endif
     X->ops->nvdotprodmulti    = saved_multi;
-    subx->ops->nvdotprod      = saved_xdot;
-    subx->ops->nvdotprodlocal = saved_xlocal;
-    suby->ops->nvdotprod      = saved_dot;
-    suby->ops->nvdotprodlocal = saved_local;
+    subx->ops->nvdotprodscalar      = saved_xdot;
+    subx->ops->nvdotprodlocalscalar = saved_xlocal;
+    suby->ops->nvdotprodscalar      = saved_dot;
+    suby->ops->nvdotprodlocalscalar = saved_local;
   }
 
   /* Standard vector operation tests */

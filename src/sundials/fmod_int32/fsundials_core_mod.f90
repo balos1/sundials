@@ -217,7 +217,7 @@ module fsundials_core_mod
   type(C_FUNPTR), public :: nvinv
   type(C_FUNPTR), public :: nvaddconst
   type(C_FUNPTR), public :: nvdotprodreal
-  type(C_FUNPTR), public :: nvdotprod
+  type(C_FUNPTR), public :: nvdotprodscalar
   type(C_FUNPTR), public :: nvmaxnorm
   type(C_FUNPTR), public :: nvwrmsnorm
   type(C_FUNPTR), public :: nvwrmsnormmask
@@ -239,7 +239,7 @@ module fsundials_core_mod
   type(C_FUNPTR), public :: nvscaleaddmultivectorarray
   type(C_FUNPTR), public :: nvlinearcombinationvectorarray
   type(C_FUNPTR), public :: nvdotprodlocalreal
-  type(C_FUNPTR), public :: nvdotprodlocal
+  type(C_FUNPTR), public :: nvdotprodlocalscalar
   type(C_FUNPTR), public :: nvmaxnormlocal
   type(C_FUNPTR), public :: nvminlocal
   type(C_FUNPTR), public :: nvl1normlocal

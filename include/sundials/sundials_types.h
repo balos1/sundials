@@ -196,6 +196,104 @@ typedef double _Complex suncomplexdouble;
 
 #endif /* !__cplusplus */
 
+/* Portable C/C++ by-value carrier for complex API coefficients. */
+typedef struct
+{
+  sunrealtype re;
+  sunrealtype im;
+} SUNComplexCoefficient;
+
+static inline SUNComplexCoefficient SUNComplexCoeff(sunrealtype re,
+                                                    sunrealtype im)
+{
+  SUNComplexCoefficient c;
+  c.re = re;
+  c.im = im;
+  return c;
+}
+
+#ifdef __cplusplus
+static inline SUNComplexCoefficient SUNComplexToCoeff(suncomplextype z)
+{
+  SUNComplexCoefficient c;
+  c.re = z.real();
+  c.im = z.imag();
+  return c;
+}
+
+static inline suncomplextype SUNComplexFromCoeff(SUNComplexCoefficient c)
+{
+  return suncomplextype(c.re, c.im);
+}
+
+} /* end extern "C" temporarily for C++ operators */
+
+inline bool operator==(SUNComplexCoefficient a, SUNComplexCoefficient b)
+{
+  return a.re == b.re && a.im == b.im;
+}
+
+inline bool operator!=(SUNComplexCoefficient a, SUNComplexCoefficient b)
+{
+  return !(a == b);
+}
+
+inline bool operator==(SUNComplexCoefficient a, sunrealtype r)
+{
+  return a.re == r && a.im == SUN_RCONST(0.0);
+}
+
+inline bool operator==(sunrealtype r, SUNComplexCoefficient a)
+{
+  return a == r;
+}
+
+inline bool operator!=(SUNComplexCoefficient a, sunrealtype r)
+{
+  return !(a == r);
+}
+
+inline bool operator!=(sunrealtype r, SUNComplexCoefficient a)
+{
+  return !(a == r);
+}
+
+inline SUNComplexCoefficient operator-(SUNComplexCoefficient a)
+{
+  return SUNComplexCoeff(-a.re, -a.im);
+}
+
+extern "C" {
+#else
+static inline SUNComplexCoefficient SUNComplexToCoeff(suncomplextype z)
+{
+  SUNComplexCoefficient c;
+#if defined(SUNDIALS_SINGLE_PRECISION)
+  c.re = crealf(z);
+  c.im = cimagf(z);
+#elif defined(SUNDIALS_DOUBLE_PRECISION)
+  c.re = creal(z);
+  c.im = cimag(z);
+#elif defined(SUNDIALS_EXTENDED_PRECISION)
+  c.re = creall(z);
+  c.im = cimagl(z);
+#endif
+  return c;
+}
+
+static inline suncomplextype SUNComplexFromCoeff(SUNComplexCoefficient c)
+{
+  union
+  {
+    suncomplextype z;
+    sunrealtype parts[2];
+  } u;
+  u.parts[0] = c.re;
+  u.parts[1] = c.im;
+  return u.z;
+}
+#endif
+
 /*
  *------------------------------------------------------------------
  * Type sunscalartype

@@ -175,7 +175,7 @@ N_Vector N_VNewEmpty_Serial(sunindextype length, SUNContext sunctx)
   v->ops->nvinv            = nvInv_Serial;
   v->ops->nvaddconst       = nvAddConst_Serial;
   v->ops->nvdotprodreal        = nvDotProdReal_Serial;
-  v->ops->nvdotprod = nvDotProd_Serial;
+  v->ops->nvdotprodscalar = nvDotProd_Serial;
   v->ops->nvmaxnorm        = nvMaxNorm_Serial;
   v->ops->nvwrmsnormmask   = nvWrmsNormMask_Serial;
   v->ops->nvwrmsnorm       = nvWrmsNorm_Serial;
@@ -191,7 +191,7 @@ N_Vector N_VNewEmpty_Serial(sunindextype length, SUNContext sunctx)
 
   /* local reduction operations */
   v->ops->nvdotprodlocalreal        = nvDotProdReal_Serial;
-  v->ops->nvdotprodlocal = nvDotProd_Serial;
+  v->ops->nvdotprodlocalscalar = nvDotProd_Serial;
   v->ops->nvmaxnormlocal        = nvMaxNorm_Serial;
   v->ops->nvminlocal            = nvMin_Serial;
   v->ops->nvl1normlocal         = nvL1Norm_Serial;

@@ -132,7 +132,7 @@ struct N_Vector_Ops_
   void (*nvinv)(N_Vector, N_Vector);
   void (*nvaddconst)(N_Vector, sunscalartype, N_Vector);
   sunrealtype (*nvdotprodreal)(N_Vector, N_Vector);
-  SUNErrCode (*nvdotprod)(N_Vector, N_Vector, sunscalartype*);
+  SUNErrCode (*nvdotprodscalar)(N_Vector, N_Vector, sunscalartype*);
   sunrealtype (*nvmaxnorm)(N_Vector);
   sunrealtype (*nvwrmsnorm)(N_Vector, N_Vector);
   sunrealtype (*nvwrmsnormmask)(N_Vector, N_Vector, N_Vector);
@@ -175,7 +175,7 @@ struct N_Vector_Ops_
 
   /* Local reduction kernels (no parallel communication) */
   sunrealtype (*nvdotprodlocalreal)(N_Vector, N_Vector);
-  SUNErrCode (*nvdotprodlocal)(N_Vector, N_Vector, sunscalartype*);
+  SUNErrCode (*nvdotprodlocalscalar)(N_Vector, N_Vector, sunscalartype*);
   sunrealtype (*nvmaxnormlocal)(N_Vector);
   sunrealtype (*nvminlocal)(N_Vector);
   sunrealtype (*nvl1normlocal)(N_Vector);

@@ -64,7 +64,7 @@ N_Vector N_VNewEmpty_SensWrapper(int nvecs, SUNContext sunctx)
   v->ops->nvinv            = N_VInv_SensWrapper;
   v->ops->nvaddconst       = N_VAddConst_SensWrapper;
   v->ops->nvdotprodreal        = N_VDotProdReal_SensWrapper;
-  v->ops->nvdotprod = N_VDotProd_SensWrapper;
+  v->ops->nvdotprodscalar = N_VDotProd_SensWrapper;
   v->ops->nvmaxnorm        = N_VMaxNorm_SensWrapper;
   v->ops->nvwrmsnormmask   = N_VWrmsNormMask_SensWrapper;
   v->ops->nvwrmsnorm       = N_VWrmsNorm_SensWrapper;
@@ -184,7 +184,7 @@ N_Vector N_VCloneEmpty_SensWrapper(N_Vector w)
   ops->nvinv            = w->ops->nvinv;
   ops->nvaddconst       = w->ops->nvaddconst;
   ops->nvdotprodreal        = w->ops->nvdotprodreal;
-  ops->nvdotprod = w->ops->nvdotprod;
+  ops->nvdotprodscalar = w->ops->nvdotprodscalar;
   ops->nvmaxnorm        = w->ops->nvmaxnorm;
   ops->nvwrmsnormmask   = w->ops->nvwrmsnormmask;
   ops->nvwrmsnorm       = w->ops->nvwrmsnorm;

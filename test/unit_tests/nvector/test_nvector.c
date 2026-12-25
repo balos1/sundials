@@ -1447,7 +1447,7 @@ int Test_N_VDotProdReal(N_Vector X, N_Vector Y, sunindextype local_length, int m
 int Test_N_VDotProd(N_Vector X, N_Vector Y, sunindextype local_length, int myid)
 {
 #if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
-  if (!Y->ops->nvdotprod)
+  if (!Y->ops->nvdotprodscalar)
   {
     if (myid == 0)
     {
@@ -1483,7 +1483,7 @@ int Test_N_VDotProd(N_Vector X, N_Vector Y, sunindextype local_length, int myid)
   failure |= SUNCompare(ans, (sunscalartype)global_length);
 
 #if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
-  if (Y->ops->nvdotprod)
+  if (Y->ops->nvdotprodscalar)
   {
     /* A purely imaginary Hermitian dot distinguishes scalar and real results. */
     sunrealtype real_ans = -ONE;

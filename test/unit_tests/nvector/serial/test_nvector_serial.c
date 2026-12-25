@@ -196,9 +196,9 @@ int main(int argc, char* argv[])
    * imaginary data. */
   {
     SUNErrCode (*saved_y_dot)(N_Vector, N_Vector, sunscalartype*) =
-      Y->ops->nvdotprod;
+      Y->ops->nvdotprodscalar;
     SUNErrCode (*saved_x_dot)(N_Vector, N_Vector, sunscalartype*) =
-      X->ops->nvdotprod;
+      X->ops->nvdotprodscalar;
     SUNErrCode (*saved_multi)(int, N_Vector, N_Vector*, sunscalartype*) =
       X->ops->nvdotprodmulti;
     sunscalartype dot = -ONE, dots[2] = {-ONE, -TWO};
@@ -210,7 +210,7 @@ int main(int argc, char* argv[])
     N_VConst(TWO, X);
     N_VConst(SUN_RCONST(3.0), Y);
 #endif
-    Y->ops->nvdotprod = NULL;
+    Y->ops->nvdotprodscalar = NULL;
     retval = N_VDotProd(X, Y, &dot);
 #if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
     fails += retval != SUN_ERR_NOT_IMPLEMENTED;
@@ -220,9 +220,9 @@ int main(int argc, char* argv[])
     fails += retval != SUN_SUCCESS;
     fails += SUNCompare(dot, SUN_RCONST(6.0) * length);
 #endif
-    Y->ops->nvdotprod = saved_y_dot;
+    Y->ops->nvdotprodscalar = saved_y_dot;
 
-    X->ops->nvdotprod = NULL;
+    X->ops->nvdotprodscalar = NULL;
     X->ops->nvdotprodmulti = NULL;
     retval = N_VDotProdMulti(2, X, inputs, dots);
 #if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
@@ -235,7 +235,7 @@ int main(int argc, char* argv[])
     fails += SUNCompare(dots[1], SUN_RCONST(6.0) * length);
 #endif
     fails += N_VDotProdMulti(0, X, NULL, dots) != SUN_SUCCESS;
-    X->ops->nvdotprod = saved_x_dot;
+    X->ops->nvdotprodscalar = saved_x_dot;
     X->ops->nvdotprodmulti = saved_multi;
   }
 
@@ -366,7 +366,7 @@ int main(int argc, char* argv[])
     SUNErrCode (*multilocal)(int, N_Vector, N_Vector*, sunscalartype*) =
       V->ops->nvdotprodmultilocal;
     SUNErrCode (*local)(N_Vector, N_Vector, sunscalartype*) =
-      V->ops->nvdotprodlocal;
+      V->ops->nvdotprodlocalscalar;
     N_Vector vectors[3] = {X, Y, Z};
     sunscalartype dotprods[3] = {ZERO, ZERO, ZERO};
     int failure = 0;
@@ -386,14 +386,14 @@ int main(int argc, char* argv[])
     }
 #endif
 
-    V->ops->nvdotprodlocal = FailingDotProdLocal;
+    V->ops->nvdotprodlocalscalar = FailingDotProdLocal;
     dotprods[0] = dotprods[1] = dotprods[2] = ZERO;
     failure |= N_VDotProdMultiLocal(3, V, vectors, dotprods) != SUN_ERR_OP_FAIL;
     failure |= SUNCompare(dotprods[0], ONE);
     failure |= SUNCompare(dotprods[1], ZERO);
     failure |= SUNCompare(dotprods[2], ZERO);
 
-    V->ops->nvdotprodlocal = NULL;
+    V->ops->nvdotprodlocalscalar = NULL;
     N_VConst(TWO, V);
     N_VConst(ONE, X);
     N_VConst(ONE, Y);
@@ -415,7 +415,7 @@ int main(int argc, char* argv[])
     }
 #endif
     V->ops->nvdotprodmultilocal = multilocal;
-    V->ops->nvdotprodlocal = local;
+    V->ops->nvdotprodlocalscalar = local;
     if (failure)
     {
       printf(">>> FAILED test -- N_VDotProdMultiLocal scalar fallback\n");

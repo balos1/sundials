@@ -60,6 +60,12 @@ struct N_VectorContent_MPIManyVector_
   sunindextype global_length;  /* overall global manyvector length */
   N_Vector* subvec_array;      /* pointer to N_Vector array        */
   sunbooleantype own_data;     /* flag indicating data ownership   */
+  /* SUNTRUE if any subvector may hold complex values (agreed on all ranks) */
+  sunbooleantype has_complex_data;
+  /* Agreed precision across all ranks (SUN_PRECISION_COMPOSITE on mismatch) */
+  SUNPrecision precision;
+  /* SUNTRUE if every subvector on every rank supports local dot products */
+  sunbooleantype all_local_dot;
 };
 
 typedef struct N_VectorContent_MPIManyVector_* N_VectorContent_MPIManyVector;
@@ -75,6 +81,16 @@ N_Vector N_VMake_MPIManyVector(MPI_Comm comm, sunindextype num_subvectors,
 SUNDIALS_EXPORT
 N_Vector N_VNew_MPIManyVector(sunindextype num_subvectors,
                               N_Vector* vec_array_1d, SUNContext sunctx);
+
+/* Collective on the vector communicator. Clone each local subvector in the
+   corresponding format in precisions (one per subvector). The clone owns its
+   subvectors; their values are not copied. Also accepts MPIPlusX vectors.
+   For a uniform clone, call N_VCloneWithPrecision collectively with the
+   same registered precision on all ranks. */
+SUNDIALS_EXPORT
+N_Vector N_VCloneWithPrecisions_MPIManyVector(N_Vector v,
+                                              sunindextype num_subvectors,
+                                              const SUNPrecision* precisions);
 
 SUNDIALS_EXPORT
 N_Vector N_VGetSubvector_MPIManyVector(N_Vector v, sunindextype vec_num);

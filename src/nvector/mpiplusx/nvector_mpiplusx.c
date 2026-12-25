@@ -29,28 +29,43 @@
 
 /* Functions attached to the N_Vector */
 static sunscalartype* nvGetArrayPointer_MPIPlusX(N_Vector v);
+static void* nvGetArrayPointerRaw_MPIPlusX(N_Vector v);
+static void* nvGetDeviceArrayPointerRaw_MPIPlusX(N_Vector v);
 static sunindextype nvGetLocalLength_MPIPlusX(N_Vector v);
 static N_Vector_ID nvGetVectorID_MPIPlusX(N_Vector v);
 static void nvPrintFile_MPIPlusX(N_Vector x, FILE* outfile);
 static void nvPrint_MPIPlusX(N_Vector x);
 static void nvSetArrayPointer_MPIPlusX(sunscalartype* vdata, N_Vector v);
+static SUNErrCode nvSetArrayPointerRaw_MPIPlusX(void* vdata, N_Vector v);
+static SUNErrCode nvSetDeviceArrayPointerRaw_MPIPlusX(void* vdata, N_Vector v);
 
 N_Vector N_VMake_MPIPlusX(MPI_Comm comm, N_Vector X, SUNContext sunctx)
 {
   SUNFunctionBegin(sunctx);
-  N_Vector v;
-
-  SUNAssertNull(X, SUN_ERR_ARG_CORRUPT);
-
-  v = NULL;
-  v = N_VMake_MPIManyVector(comm, 1, &X, SUNCTX_);
-  SUNCheckLastErrNull();
+  N_Vector v = N_VMake_MPIManyVector(comm, 1, &X, SUNCTX_);
+  if (!v) { return NULL; }
 
   /* override certain ops */
   v->ops->nvgetvectorid     = nvGetVectorID_MPIPlusX;
   v->ops->nvgetarraypointer = nvGetArrayPointer_MPIPlusX;
   v->ops->nvsetarraypointer = nvSetArrayPointer_MPIPlusX;
   v->ops->nvgetlocallength  = nvGetLocalLength_MPIPlusX;
+  if (X->ops->nvgetarraypointerraw)
+  {
+    v->ops->nvgetarraypointerraw = nvGetArrayPointerRaw_MPIPlusX;
+  }
+  if (X->ops->nvsetarraypointerraw)
+  {
+    v->ops->nvsetarraypointerraw = nvSetArrayPointerRaw_MPIPlusX;
+  }
+  if (X->ops->nvgetdevicearraypointerraw)
+  {
+    v->ops->nvgetdevicearraypointerraw = nvGetDeviceArrayPointerRaw_MPIPlusX;
+  }
+  if (X->ops->nvsetdevicearraypointerraw)
+  {
+    v->ops->nvsetdevicearraypointerraw = nvSetDeviceArrayPointerRaw_MPIPlusX;
+  }
 
   /* debugging functions */
   if (X->ops->nvprint) { v->ops->nvprint = nvPrint_MPIPlusX; }
@@ -80,6 +95,30 @@ void nvSetArrayPointer_MPIPlusX(sunscalartype* vdata, N_Vector v)
   SUNCheckLastErrVoid();
 }
 
+static void* nvGetArrayPointerRaw_MPIPlusX(N_Vector v)
+{
+  N_Vector x = MPIPLUSX_LOCAL_VECTOR(v);
+  return x ? N_VGetArrayPointerRaw(x) : NULL;
+}
+
+static SUNErrCode nvSetArrayPointerRaw_MPIPlusX(void* vdata, N_Vector v)
+{
+  N_Vector x = MPIPLUSX_LOCAL_VECTOR(v);
+  return x ? N_VSetArrayPointerRaw(vdata, x) : SUN_ERR_ARG_CORRUPT;
+}
+
+static void* nvGetDeviceArrayPointerRaw_MPIPlusX(N_Vector v)
+{
+  N_Vector x = MPIPLUSX_LOCAL_VECTOR(v);
+  return x ? N_VGetDeviceArrayPointerRaw(x) : NULL;
+}
+
+static SUNErrCode nvSetDeviceArrayPointerRaw_MPIPlusX(void* vdata, N_Vector v)
+{
+  N_Vector x = MPIPLUSX_LOCAL_VECTOR(v);
+  return x ? N_VSetDeviceArrayPointerRaw(vdata, x) : SUN_ERR_ARG_CORRUPT;
+}
+
 N_Vector N_VGetLocalVector_MPIPlusX(N_Vector v)
 {
   SUNFunctionBegin(v->sunctx);
@@ -90,12 +129,7 @@ N_Vector N_VGetLocalVector_MPIPlusX(N_Vector v)
 
 sunindextype nvGetLocalLength_MPIPlusX(N_Vector v)
 {
-  SUNFunctionBegin(v->sunctx);
-  N_Vector local_vector = N_VGetLocalVector_MPIPlusX(v);
-  SUNCheckLastErrNoRet();
-  sunindextype len = N_VGetLength(local_vector);
-  SUNCheckLastErrNoRet();
-  return len;
+  return N_VGetSubvectorLocalLength_MPIManyVector(v, 0);
 }
 
 SUNErrCode N_VEnableFusedOps_MPIPlusX(N_Vector v, sunbooleantype tf)

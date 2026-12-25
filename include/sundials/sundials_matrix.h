@@ -51,6 +51,7 @@
 #include <sundials/sundials_context.h>
 #include <sundials/sundials_errors.h>
 #include <sundials/sundials_nvector.h>
+#include <sundials/sundials_precision.h>
 
 #ifdef __cplusplus /* wrapper to enable C++ usage */
 extern "C" {
@@ -102,6 +103,12 @@ struct SUNMatrix_Ops_
   SUNErrCode (*matvecsetup)(SUNMatrix);
   SUNErrCode (*matvec)(SUNMatrix, N_Vector, N_Vector);
   SUNErrCode (*mathermitiantransposevec)(SUNMatrix, N_Vector, N_Vector);
+  SUNPrecision (*getprecision)(SUNMatrix);
+  SUNMatrix (*clonewithprecision)(SUNMatrix, SUNPrecision);
+  SUNErrCode (*convert)(SUNMatrix source, SUNMatrix destination);
+  void* (*getdataraw)(SUNMatrix);
+  SUNErrCode (*scaleaddcomplex)(SUNComplexCoefficient, SUNMatrix, SUNMatrix);
+  SUNErrCode (*scaleaddicomplex)(SUNComplexCoefficient, SUNMatrix);
 };
 
 /* A matrix is a structure with an implementation-dependent
@@ -148,6 +155,21 @@ SUNErrCode SUNMatScaleAdd(sunscalartype c, SUNMatrix A, SUNMatrix B);
 SUNDIALS_EXPORT
 SUNErrCode SUNMatScaleAddI(sunscalartype c, SUNMatrix A);
 
+/* Complex-coefficient variants of SUNMatScaleAdd and SUNMatScaleAddI. A
+   dedicated operation takes precedence over the corresponding regular one.
+   Complex builds forward c unchanged. In real builds, fallback requires
+   all operands to have registered real precision domains; a nonzero imaginary
+   component targeting real storage is rejected with SUN_ERR_ARG_INCOMPATIBLE
+   in both Debug and Release builds.
+   If no applicable operation exists, returns SUN_ERR_NOT_IMPLEMENTED without
+   modifying the matrices. */
+SUNDIALS_EXPORT
+SUNErrCode SUNMatScaleAddComplex(SUNComplexCoefficient c, SUNMatrix A,
+                                 SUNMatrix B);
+
+SUNDIALS_EXPORT
+SUNErrCode SUNMatScaleAddIComplex(SUNComplexCoefficient c, SUNMatrix A);
+
 SUNDIALS_EXPORT
 SUNErrCode SUNMatMatvecSetup(SUNMatrix A);
 
@@ -156,6 +178,33 @@ SUNErrCode SUNMatMatvec(SUNMatrix A, N_Vector x, N_Vector y);
 
 SUNDIALS_EXPORT
 SUNErrCode SUNMatHermitianTransposeVec(SUNMatrix A, N_Vector x, N_Vector y);
+
+/* Returns the storage precision, WORKING if the operation is absent, or NONE
+   if A or its ops table is NULL. */
+SUNDIALS_EXPORT
+SUNPrecision SUNMatGetPrecision(SUNMatrix A);
+
+/* Clones the matrix structure without copying its entries. The target must be
+   registered in A's context. If the precision clone operation is absent, a
+   same-precision request uses the legacy clone. Returns NULL on failure. An
+   unregistered target or lack of an applicable clone operation records
+   SUN_ERR_ARG_INCOMPATIBLE; a dispatched operation reports its own errors. */
+SUNDIALS_EXPORT
+SUNMatrix SUNMatCloneWithPrecision(SUNMatrix A, SUNPrecision precision);
+
+/* Converts source entries into destination using the destination's convert
+   operation. Without it, returns SUN_ERR_ARG_INCOMPATIBLE (there is no
+   SUNMatCopy fallback), as does an unregistered precision. NULL matrices,
+   contexts, or ops tables return SUN_ERR_ARG_CORRUPT. Self-conversion returns
+   SUN_SUCCESS without dispatch. The backend checks dimensions and storage
+   constraints. */
+SUNDIALS_EXPORT
+SUNErrCode SUNMatConvert(SUNMatrix source, SUNMatrix destination);
+
+/* Returns a borrowed pointer to the backend's storage, or NULL if unavailable.
+   The pointer's type, layout, and lifetime depend on the backend. */
+SUNDIALS_EXPORT
+void* SUNMatGetDataRaw(SUNMatrix A);
 
 #ifdef __cplusplus
 }

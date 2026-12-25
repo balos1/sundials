@@ -28,6 +28,8 @@ The types that are defined are:
 
 * :c:type:`suncomplextype` -- the floating-point type used by the SUNDIALS packages for complex-valued numbers.
 
+* :c:type:`SUNComplexCoefficient` -- the C-compatible carrier for by-value complex coefficients.
+
 * :c:type:`sunscalartype` -- the floating-point type used by the SUNDIALS packages (this is an alias for one of :c:type:`sunrealtype` and :c:type:`suncomplextype`, based on how SUNDIALS is configured
 
 * :c:type:`sunindextype` -- the integer type used for vector and matrix indices
@@ -66,6 +68,37 @@ Floating point types
    ``suncomplextype``, with the default being ``sunrealtype``. The user can change
    the underlying type of floating-point numbers used in the SUNDIALS solvers at
    the configuration stage (see :cmakeop:`SUNDIALS_SCALAR_TYPE`).
+
+.. c:type:: SUNComplexCoefficient
+
+   A portable C and C++ value struct (``struct { sunrealtype re; sunrealtype im; }``)
+   used to pass complex coefficients by value across the C ABI in both REAL and
+   COMPLEX builds (for example, to :c:func:`N_VScaleComplex` and
+   :c:func:`SUNMatScaleAddComplex`). Coefficient arrays and result buffers use
+   ``suncomplextype*`` in both languages.
+
+   Helper functions in ``sundials/sundials_types.h`` convert between components,
+   :c:type:`suncomplextype`, and :c:type:`SUNComplexCoefficient`:
+
+   * ``SUNComplexCoeff(sunrealtype re, sunrealtype im)`` constructs a
+     :c:type:`SUNComplexCoefficient` from its real and imaginary parts.
+   * ``SUNComplexToCoeff(suncomplextype z)`` converts a :c:type:`suncomplextype`
+     to a :c:type:`SUNComplexCoefficient`.
+   * ``SUNComplexFromCoeff(SUNComplexCoefficient c)`` converts a
+     :c:type:`SUNComplexCoefficient` to a :c:type:`suncomplextype`.
+
+   For example, construct a coefficient for :c:func:`N_VScaleComplex` in either
+   C or C++ as follows:
+
+   .. code-block:: c
+
+      #include <sundials/sundials_nvector.h>
+
+      SUNErrCode scale_example(N_Vector x, N_Vector z)
+      {
+        return N_VScaleComplex(SUNComplexCoeff(SUN_RCONST(2.0), SUN_RCONST(-3.0)),
+                               x, z);
+      }
 
 Additionally, based on the current precision, ``sundials_types.h`` defines
 ``SUN_BIG_REAL`` to be the largest value representable as a ``sunrealtype``,

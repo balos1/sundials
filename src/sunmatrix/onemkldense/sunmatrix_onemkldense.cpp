@@ -216,7 +216,8 @@ sunrealtype* SUNMatrix_OneMklDense_Data(SUNMatrix A)
 
 SUNMemoryHelper SUNMatrix_OneMklDense_MemoryHelper(SUNMatrix A)
 {
-  if (!A || SUNMatGetID(A) != SUNMATRIX_ONEMKLDENSE || !A->content)
+  if (!A || !A->ops || !A->ops->getid || !A->content ||
+      SUNMatGetID(A) != SUNMATRIX_ONEMKLDENSE)
   {
     return NULL;
   }
@@ -225,10 +226,25 @@ SUNMemoryHelper SUNMatrix_OneMklDense_MemoryHelper(SUNMatrix A)
 
 SUNMemoryType SUNMatrix_OneMklDense_MemoryType(SUNMatrix A)
 {
+  /* There is no invalid memory type; SUNMEMTYPE_HOST is returned for an
+     invalid matrix. Check SUNMatrix_OneMklDense_MemoryHelper first. */
+  if (!A || !A->ops || !A->ops->getid || !A->content ||
+      SUNMatGetID(A) != SUNMATRIX_ONEMKLDENSE)
+  {
+    return SUNMEMTYPE_HOST;
+  }
   return MAT_MEMTYPE(A);
 }
 
-::sycl::queue* SUNMatrix_OneMklDense_Queue(SUNMatrix A) { return MAT_QUEUE(A); }
+::sycl::queue* SUNMatrix_OneMklDense_Queue(SUNMatrix A)
+{
+  if (!A || !A->ops || !A->ops->getid || !A->content ||
+      SUNMatGetID(A) != SUNMATRIX_ONEMKLDENSE)
+  {
+    return NULL;
+  }
+  return MAT_QUEUE(A);
+}
 
 sunindextype SUNMatrix_OneMklDense_BlockLData(SUNMatrix A)
 {
@@ -262,7 +278,8 @@ extern sunrealtype* SUNMatrix_OneMklDense_BlockColumn(SUNMatrix A, sunindextype 
 
 SUNErrCode SUNMatrix_OneMklDense_CopyToDevice(SUNMatrix A, sunrealtype* h_data)
 {
-  if (SUNMatGetID(A) != SUNMATRIX_ONEMKLDENSE)
+  if (SUNMatGetPrecision(A) != SUN_PRECISION_WORKING ||
+      SUNMatGetID(A) != SUNMATRIX_ONEMKLDENSE)
   {
     SUNDIALS_DEBUG_ERROR("Illegal input\n");
     return SUN_ERR_ARG_INCOMPATIBLE;
@@ -297,7 +314,8 @@ SUNErrCode SUNMatrix_OneMklDense_CopyToDevice(SUNMatrix A, sunrealtype* h_data)
 
 SUNErrCode SUNMatrix_OneMklDense_CopyFromDevice(SUNMatrix A, sunrealtype* h_data)
 {
-  if (SUNMatGetID(A) != SUNMATRIX_ONEMKLDENSE)
+  if (SUNMatGetPrecision(A) != SUN_PRECISION_WORKING ||
+      SUNMatGetID(A) != SUNMATRIX_ONEMKLDENSE)
   {
     SUNDIALS_DEBUG_ERROR("Illegal input\n");
     return SUN_ERR_ARG_INCOMPATIBLE;
@@ -434,6 +452,12 @@ SUNErrCode SUNMatZero_OneMklDense(SUNMatrix A)
 
 SUNErrCode SUNMatCopy_OneMklDense(SUNMatrix A, SUNMatrix B)
 {
+  if (SUNMatGetPrecision(A) != SUN_PRECISION_WORKING ||
+      SUNMatGetPrecision(B) != SUN_PRECISION_WORKING)
+  {
+    return SUN_ERR_ARG_INCOMPATIBLE;
+  }
+
   if (!A || !B)
   {
     SUNDIALS_DEBUG_ERROR("An input matrix is NULL\n");
@@ -475,6 +499,11 @@ SUNErrCode SUNMatCopy_OneMklDense(SUNMatrix A, SUNMatrix B)
 
 SUNErrCode SUNMatScaleAddI_OneMklDense(sunrealtype c, SUNMatrix A)
 {
+  if (SUNMatGetPrecision(A) != SUN_PRECISION_WORKING)
+  {
+    return SUN_ERR_ARG_INCOMPATIBLE;
+  }
+
   if (!A)
   {
     SUNDIALS_DEBUG_ERROR("Input matrix is NULL\n");
@@ -517,6 +546,12 @@ SUNErrCode SUNMatScaleAddI_OneMklDense(sunrealtype c, SUNMatrix A)
 
 SUNErrCode SUNMatScaleAdd_OneMklDense(sunrealtype c, SUNMatrix A, SUNMatrix B)
 {
+  if (SUNMatGetPrecision(A) != SUN_PRECISION_WORKING ||
+      SUNMatGetPrecision(B) != SUN_PRECISION_WORKING)
+  {
+    return SUN_ERR_ARG_INCOMPATIBLE;
+  }
+
   if (!A || !B)
   {
     SUNDIALS_DEBUG_ERROR("An input matrix is NULL\n");
@@ -551,6 +586,13 @@ SUNErrCode SUNMatScaleAdd_OneMklDense(sunrealtype c, SUNMatrix A, SUNMatrix B)
 
 SUNErrCode SUNMatMatvec_OneMklDense(SUNMatrix A, N_Vector x, N_Vector y)
 {
+  if (SUNMatGetPrecision(A) != SUN_PRECISION_WORKING ||
+      N_VGetPrecision(x) != SUN_PRECISION_WORKING ||
+      N_VGetPrecision(y) != SUN_PRECISION_WORKING)
+  {
+    return SUN_ERR_ARG_INCOMPATIBLE;
+  }
+
   if (!A || !x || !y)
   {
     SUNDIALS_DEBUG_ERROR("Input matrix or vectors are NULL\n");

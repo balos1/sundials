@@ -31,6 +31,41 @@
 %ignore N_VGetArrayPointer;
 %ignore N_VGetDeviceArrayPointer;
 
+// Keep the ops layout, but defer the storage precision API in Fortran.
+%ignore N_VGetPrecision;
+%ignore N_VCloneWithPrecision;
+%ignore N_VConvert;
+%ignore N_VGetArrayPointerRaw;
+%ignore N_VGetDeviceArrayPointerRaw;
+%ignore N_VSetArrayPointerRaw;
+%ignore N_VSetDeviceArrayPointerRaw;
+%ignore N_VGetArrayPointerSingle;
+%ignore N_VGetArrayPointerDouble;
+%ignore N_VGetArrayPointerComplexSingle;
+%ignore N_VGetArrayPointerComplexDouble;
+%ignore N_VGetDeviceArrayPointerSingle;
+%ignore N_VGetDeviceArrayPointerDouble;
+%ignore N_VGetDeviceArrayPointerComplexSingle;
+%ignore N_VGetDeviceArrayPointerComplexDouble;
+
+// Keep the ops layout, but defer the complex coefficient API in Fortran.
+%ignore N_VLinearSumComplex;
+%ignore N_VScaleComplex;
+%ignore N_VConstComplex;
+%ignore N_VAddConstComplex;
+%ignore N_VDotProdComplex;
+%ignore N_VDotProdLocalComplex;
+%ignore N_VDotProdMultiComplex;
+%ignore N_VDotProdMultiLocalComplex;
+%ignore N_VDotProdMultiAllReduceComplex;
+%ignore N_VLinearCombinationComplex;
+%ignore N_VScaleAddMultiComplex;
+%ignore N_VLinearSumVectorArrayComplex;
+%ignore N_VScaleVectorArrayComplex;
+%ignore N_VConstVectorArrayComplex;
+%ignore N_VScaleAddMultiVectorArrayComplex;
+%ignore N_VLinearCombinationVectorArrayComplex;
+
 // Process and wrap functions in the following files
 %include "sundials/sundials_nvector.h"
 

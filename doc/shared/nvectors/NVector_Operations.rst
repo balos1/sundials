@@ -89,6 +89,9 @@ operations below.
    ``N_Vector`` is a contiguous array of ``sunscalartype`` and is
    accessible from the CPU.
 
+   Returns ``NULL`` if the pointer is unavailable. For a non-working storage
+   format, it reports ``SUN_ERR_ARG_INCOMPATIBLE`` and returns ``NULL``.
+
    This routine is
    only used in the solver-specific interfaces to the dense and banded
    (serial) linear solvers, and in the interfaces to the banded
@@ -109,6 +112,9 @@ operations below.
    contiguous array of ``sunscalartype`` and is accessible from the device (e.g.,
    GPU).
 
+   Returns ``NULL`` if the pointer is unavailable. For a non-working storage
+   format, it reports ``SUN_ERR_ARG_INCOMPATIBLE`` and returns ``NULL``.
+
    This operation is *optional* except when using the GPU-enabled direct
    linear solvers.
 
@@ -128,6 +134,10 @@ operations below.
    dense (serial) linear solver, hence need not exist in a
    user-supplied NVECTOR module.
 
+   If the operation is absent, this routine has no effect. For a non-working
+   storage format, it reports ``SUN_ERR_ARG_INCOMPATIBLE`` without replacing
+   the pointer.
+
    Usage:
 
    .. code-block:: c
@@ -135,16 +145,18 @@ operations below.
       N_VSetArrayPointer(vdata,v);
 
 
-.. c:function:: void N_VSetDeviceArrayPointer(sunrealtype* d_vdata, N_Vector v)
+.. c:function:: void N_VSetDeviceArrayPointer(sunscalartype* d_vdata, N_Vector v)
 
    Replaces the device data array pointer in an ``N_Vector`` with a given
-   device-accessible array of ``sunrealtype``. Note that this assumes that the
-   internal data in the ``N_Vector`` is a contiguous array of ``sunrealtype``
+   device-accessible array of ``sunscalartype``. Note that this assumes that the
+   internal data in the ``N_Vector`` is a contiguous array of ``sunscalartype``
    and is accessible from the device (e.g., GPU).
 
    This operation is *optional* and is only meaningful for vector
    implementations that manage data in a device memory space. If the vector
    implementation does not define this operation, this routine has no effect.
+   For a non-working storage format, it reports ``SUN_ERR_ARG_INCOMPATIBLE``
+   without replacing the pointer.
 
    .. versionadded:: 7.9.0
 
@@ -341,10 +353,19 @@ operations below.
    Implementations provide this explicit-real operation through ``nvdotprodreal``.
    Backend-suffixed functions (for example, ``N_VDotProdReal_Serial(x, y)``)
    and this slot still return :c:type:`sunrealtype` directly. The generic wrapper
-   returns ``SUN_SUCCESS`` after storing the backend result in *result*.
-   If the slot is NULL, the generic wrapper has no fallback and returns
-   ``SUN_ERR_NOT_IMPLEMENTED`` without modifying *result*, regardless of whether
-   error checks are enabled. Check the returned status before using *result*.
+   returns ``SUN_SUCCESS`` after storing the backend result in *result*. A
+   failure that a composite vector reports through the :c:type:`SUNContext`
+   during the slot call is returned as the status. If a user error handler
+   calls :c:func:`SUNContext_GetLastError`, which clears the last error, such
+   a subvector failure can no longer be detected; on a failure, any earlier
+   pending error is overwritten.
+   If ``nvdotprodreal`` is NULL, the generic wrapper falls back to the
+   ``nvdotprodscalar`` slot and stores the real part of its result, which is the
+   exact real dot for every format. It stores *result* only on
+   ``SUN_SUCCESS`` and propagates any error from that slot. If both slots are
+   NULL, it returns ``SUN_ERR_NOT_IMPLEMENTED`` without modifying *result*,
+   regardless of whether error checks are enabled. A NULL *result* returns
+   ``SUN_ERR_ARG_CORRUPT``. Check the returned status before using *result*.
 
    Usage:
 
@@ -363,18 +384,21 @@ operations below.
    Stores the scalar-typed Hermitian inner product in *result* and returns
    a :c:type:`SUNErrCode`. The result is real or complex according to the
    configured :c:type:`sunscalartype`. Implementations provide this operation
-   through ``nvdotprod``. If that slot is NULL, real working-format
-   vectors use the exact :c:func:`N_VDotProdReal` fallback. Complex working-format
-   vectors return ``SUN_ERR_NOT_IMPLEMENTED`` without modifying *result*.
-   This behavior does not depend on whether error checks are enabled.
+   through ``nvdotprodscalar`` in *y*'s operations table. If that slot is ``NULL``,
+   the generic implementation falls back to the ``nvdotprodreal`` slot only
+   when both vectors have the same recognized real storage format. It stores
+   the real result in *result* only on ``SUN_SUCCESS`` and propagates any
+   error from that slot, including a failure that a composite vector reports
+   through the :c:type:`SUNContext`. Without a matching real format or an
+   ``nvdotprodreal`` slot, it returns ``SUN_ERR_NOT_IMPLEMENTED`` without
+   modifying *result*, even when error checks are disabled. A NULL *result*
+   returns ``SUN_ERR_ARG_CORRUPT``.
 
    .. math::
       d = \sum_{i=0}^{n-1} \overline{x}_i y_i.
 
-   Conjugation is applied to *x*, as in :c:func:`N_VDotProdReal`. The rename
-   preserves error propagation and leaves the caller's output sentinel unchanged
-   on the unsupported complex fallback path. Check the returned status before
-   using *result*.
+   Conjugation is applied to *x*, as in :c:func:`N_VDotProdReal`. Check the
+   returned status before using *result*.
 
    Usage:
 
@@ -387,11 +411,40 @@ operations below.
 
       This is a breaking change from the former two-argument, real-returning
       ``N_VDotProd(x, y)``. Use :c:func:`N_VDotProdReal` with a
-      :c:type:`sunrealtype` output pointer and check its status for a real result;
-      the former ``N_VDotProdScalar`` operation now uses the unsuffixed name.
-      This scalar-typed API is distinct from a future always-complex API.
+      :c:type:`sunrealtype` output pointer and check its status for a real result.
+      Use :c:func:`N_VDotProdComplex` for a complex result in either scalar build.
       Norm, minimum, and maximum reductions remain real-valued and are not
       converted to scalar-typed output-pointer interfaces.
+
+
+.. c:function:: sunbooleantype N_VSupportsDotProd(N_Vector v)
+
+   Returns ``SUNTRUE`` if :c:func:`N_VDotProd` can be computed for vectors
+   with the operations and storage format of *v*: the ``nvdotprodscalar`` slot is
+   set, or the ``nvdotprodreal`` slot is set and *v* stores a recognized real
+   format. The real fallback also requires the other operand to have the same
+   real format. Returns ``SUNFALSE`` for a NULL vector or operations table.
+   This query is not collective, and it uses the same rule as the dispatch in
+   :c:func:`N_VDotProd`. Solvers that call :c:func:`N_VDotProd` should use it
+   instead of testing the slots directly.
+
+   .. versionadded:: x.y.z
+
+
+.. c:function:: sunbooleantype N_VSupportsScalar(N_Vector v)
+
+   Returns ``SUNTRUE`` if the data of *v* fits the scalar domain of the build.
+   In COMPLEX builds it always returns ``SUNTRUE``. In REAL builds it returns
+   ``SUNFALSE`` if *v* may hold complex values: a complex storage format, an
+   unregistered format, or a composite vector with such a subvector (or
+   without the ``nvhascomplexdata`` operation). It checks the domain only, so
+   a NULL vector returns ``SUNTRUE``. This query is not collective: an
+   MPIManyVector (and MPIPlusX) agrees the answer across ranks when it is
+   constructed. Krylov and fixed-point solver constructors require
+   :c:func:`N_VSupportsScalar` and :c:func:`N_VSupportsDotProd` for their
+   template vector.
+
+   .. versionadded:: x.y.z
 
 
 .. c:function:: sunrealtype N_VMaxNorm(N_Vector x)
@@ -564,6 +617,123 @@ operations below.
    .. code-block:: c
 
       minq = N_VMinQuotient(num, denom);
+
+
+.. _NVectors.Ops.Precision:
+
+Storage precision operations
+----------------------------
+
+These operations use :c:type:`SUNPrecision` format IDs from the
+:ref:`precision format registry <SUNDIALS.SUNContext.PrecisionRegistry>`.
+A descriptor does not imply that a vector backend supports the format.
+The new APIs pass scalar data only by pointer, not by value; they do not
+change the by-value scalar ABI. The optional operation slots
+(``nvgetprecision``, ``nvclonewithprecision``, ``nvconvert``,
+``nvgetarraypointerraw``, ``nvgetdevicearraypointerraw``,
+``nvsetarraypointerraw``, and ``nvsetdevicearraypointerraw``) are appended
+to ``N_Vector_Ops_``. Existing members retain their offsets, but the table
+size changes. Rebuild custom implementations against the new headers. Use
+:c:func:`N_VNewEmpty` to allocate a table with the optional slots initialized
+to ``NULL`` and :c:func:`N_VCopyOps` to copy the full table in clone routines.
+
+Composite backends that report ``SUN_PRECISION_COMPOSITE`` can implement
+``nvhascomplexdata`` so real-default solvers can check their templates. The
+callback returns whether any local child contains complex data. It must not
+enter a collective. Real-default solvers reject composite templates without
+this callback.
+
+.. c:function:: SUNPrecision N_VGetPrecision(N_Vector v)
+
+   Returns the vector's storage format ID. If *v*, its operations table, or
+   its context is ``NULL``, returns ``SUN_PRECISION_NONE``. Otherwise, if
+   ``nvgetprecision`` is absent, returns ``SUN_PRECISION_WORKING``.
+
+.. c:function:: N_Vector N_VCloneWithPrecision(N_Vector v, SUNPrecision precision)
+
+   Allocates a new vector with the requested storage format and the same
+   context, without copying the entries. The target format must have a
+   descriptor in the source context. If ``nvclonewithprecision`` is absent,
+   the wrapper uses :c:func:`N_VClone` only when the target ID matches the
+   source storage ID and the legacy clone slot is available.
+
+   Returns ``NULL`` on failure. A ``NULL`` vector or context returns ``NULL``
+   directly. A missing operations table is reported as ``SUN_ERR_ARG_CORRUPT``;
+   an unregistered target or no applicable clone operation is reported as
+   ``SUN_ERR_ARG_INCOMPATIBLE``. A dispatched clone reports its own errors.
+
+.. c:function:: SUNErrCode N_VConvert(N_Vector source, N_Vector destination)
+
+   Converts entries from *source* into the existing *destination*. The
+   wrapper returns ``SUN_ERR_ARG_CORRUPT`` for a ``NULL`` vector, operations
+   table, or context, and ``SUN_ERR_ARG_INCOMPATIBLE`` if either storage ID
+   has no descriptor in its vector's context. After these checks, converting
+   a vector to itself returns ``SUN_SUCCESS`` without dispatch.
+
+   For distinct vectors, both must provide global and local length operations
+   (otherwise ``SUN_ERR_NOT_IMPLEMENTED``), and both lengths must match
+   (otherwise ``SUN_ERR_ARG_INCOMPATIBLE``). The wrapper then calls the
+   destination's ``nvconvert`` with the source first and returns its status.
+   If that slot is absent, equal storage IDs and the same non-``NULL``
+   ``nvscale`` function on both vectors allow :c:func:`N_VScale` with a
+   coefficient of one, returning ``SUN_SUCCESS``. Otherwise the wrapper
+   returns ``SUN_ERR_ARG_INCOMPATIBLE``.
+
+.. c:function:: void* N_VGetArrayPointerRaw(N_Vector v)
+                void* N_VGetDeviceArrayPointerRaw(N_Vector v)
+
+   Returns a borrowed pointer to host or device storage, respectively, or
+   ``NULL`` if unavailable. Each getter calls its raw slot if present.
+   Otherwise it uses the corresponding legacy getter only for
+   ``SUN_PRECISION_WORKING`` storage. A ``NULL`` vector or operations table
+   yields ``NULL``. These getters do not convert or move data; use the
+   backend's storage layout, memory-space, and lifetime rules.
+
+.. c:function:: SUNErrCode N_VSetArrayPointerRaw(void* data, N_Vector v)
+                SUNErrCode N_VSetDeviceArrayPointerRaw(void* data, N_Vector v)
+
+   Sets the host or device storage pointer, respectively, without changing
+   the vector's format or converting data. Supply storage appropriate for
+   the backend, memory space, and format. Ownership and pointer validity
+   requirements are backend-specific.
+
+   A ``NULL`` vector or operations table returns ``SUN_ERR_ARG_CORRUPT``.
+   If the corresponding raw setter is present, its status is returned.
+   Otherwise, the legacy setter is used only for ``SUN_PRECISION_WORKING``
+   storage, in which case the wrapper returns ``SUN_SUCCESS``. If neither
+   setter applies, it returns ``SUN_ERR_NOT_IMPLEMENTED``.
+
+.. c:function:: float* N_VGetArrayPointerSingle(N_Vector v)
+                double* N_VGetArrayPointerDouble(N_Vector v)
+                suncomplexfloat* N_VGetArrayPointerComplexSingle(N_Vector v)
+                suncomplexdouble* N_VGetArrayPointerComplexDouble(N_Vector v)
+                float* N_VGetDeviceArrayPointerSingle(N_Vector v)
+                double* N_VGetDeviceArrayPointerDouble(N_Vector v)
+                suncomplexfloat* N_VGetDeviceArrayPointerComplexSingle(N_Vector v)
+                suncomplexdouble* N_VGetDeviceArrayPointerComplexDouble(N_Vector v)
+
+   Typed host and device getters require an exact storage ID match:
+   ``SUN_PRECISION_SINGLE``, ``SUN_PRECISION_DOUBLE``,
+   ``SUN_PRECISION_COMPLEX_SINGLE``, or ``SUN_PRECISION_COMPLEX_DOUBLE``,
+   respectively. For an exact match, the corresponding raw getter supplies
+   the borrowed pointer, which may still be ``NULL``. A ``NULL`` vector or
+   operations table returns ``NULL``; a format mismatch reports
+   ``SUN_ERR_ARG_INCOMPATIBLE`` and returns ``NULL``. No conversion occurs.
+
+   In ``<sundials/sundials_nvector.hpp>``, ``sundials::GetArrayPointer<T>``
+   and ``sundials::GetDeviceArrayPointer<T>`` have the same behavior and
+   support only ``float``, ``double``, ``suncomplexfloat``, and
+   ``suncomplexdouble``.
+
+The borrowed-buffer constructors ``N_VMakeWithPrecision_Serial``,
+``N_VMakeWithPrecision_Cuda``, ``N_VMakeManagedWithPrecision_Cuda``,
+``N_VMakeWithPrecision_Hip``, and ``N_VMakeManagedWithPrecision_Hip`` accept
+only ``SUN_PRECISION_WORKING``. CUDA and HIP remain real-only. An unsupported
+format reports ``SUN_ERR_ARG_INCOMPATIBLE`` and returns ``NULL``. The caller
+retains ownership of the supplied storage: a host buffer for Serial, host
+and device buffers for CUDA and HIP Make, or one managed buffer for the
+MakeManaged variants. These constructors do not add support for any new
+storage formats. Check getter results for ``NULL`` before using them.
 
 
 .. _NVectors.Ops.Fused:
@@ -827,10 +997,16 @@ operations below.
    Implementations provide this explicit-real operation through ``nvdotprodlocalreal``.
    Backend-suffixed functions (for example, ``N_VDotProdLocalReal_Parallel(x, y)``)
    and this slot still return :c:type:`sunrealtype` directly. The generic wrapper
-   returns ``SUN_SUCCESS`` after storing the backend result in *result*.
-   If the slot is NULL, the generic wrapper has no fallback and returns
-   ``SUN_ERR_NOT_IMPLEMENTED`` without modifying *result*, regardless of whether
-   error checks are enabled. Check the returned status before using *result*.
+   returns ``SUN_SUCCESS`` after storing the backend result in *result*. A
+   failure that a composite vector reports through the :c:type:`SUNContext`
+   during the slot call is returned as the status.
+   If ``nvdotprodlocalreal`` is NULL, the generic wrapper falls back to the
+   ``nvdotprodlocalscalar`` slot and stores the real part of its result, which is
+   the exact real local dot for every format. It stores *result* only on
+   ``SUN_SUCCESS`` and propagates any error from that slot. If both slots are
+   NULL, it returns ``SUN_ERR_NOT_IMPLEMENTED`` without modifying *result*,
+   regardless of whether error checks are enabled. A NULL *result* returns
+   ``SUN_ERR_ARG_CORRUPT``. Check the returned status before using *result*.
 
    Usage:
 
@@ -847,16 +1023,21 @@ operations below.
 .. c:function:: SUNErrCode N_VDotProdLocal(N_Vector x, N_Vector y, sunscalartype* result)
 
    Stores the scalar-typed MPI task-local Hermitian inner product in *result*
-   and returns a :c:type:`SUNErrCode`. The implementation must provide
-   ``nvdotprodlocal``; this operation has no generic fallback. The result is
-   real or complex according to the configured :c:type:`sunscalartype`.
+   and returns a :c:type:`SUNErrCode`. The result is real or complex according
+   to the configured :c:type:`sunscalartype`. Implementations provide this
+   operation through ``nvdotprodlocalscalar`` in *y*'s operations table. If that
+   slot is ``NULL``, the generic implementation falls back to the
+   ``nvdotprodlocalreal`` slot only when both vectors have the same recognized
+   real storage format, as in :c:func:`N_VDotProd`. It stores the real result
+   in *result* only on ``SUN_SUCCESS`` and propagates any error from that
+   slot. Otherwise it returns ``SUN_ERR_NOT_IMPLEMENTED`` without modifying
+   *result*. A NULL *result* returns ``SUN_ERR_ARG_CORRUPT``.
 
    .. math::
       d = \sum_{i=0}^{n_{local}-1} \overline{x}_i y_i.
 
-   Conjugation is applied to *x*. Renaming the former ``N_VDotProdLocalScalar``
-   operation preserves its error propagation and output-sentinel behavior.
-   Check the returned status before using *result*.
+   Conjugation is applied to *x*. Check the returned status before using
+   *result*.
 
    Usage:
 
@@ -868,6 +1049,19 @@ operations below.
    For a real result instead of the former two-argument, real-returning local
    interface, use :c:func:`N_VDotProdLocalReal` with a :c:type:`sunrealtype`
    output pointer and check its status.
+
+
+.. c:function:: sunbooleantype N_VSupportsDotProdLocal(N_Vector v)
+
+   Returns ``SUNTRUE`` if :c:func:`N_VDotProdLocal` can be computed for
+   vectors with the operations and storage format of *v*: the
+   ``nvdotprodlocalscalar`` slot is set, or the ``nvdotprodlocalreal`` slot is set
+   and *v* stores a recognized real format. This is the same rule as
+   :c:func:`N_VSupportsDotProd`, applied to the local slots. Returns
+   ``SUNFALSE`` for a NULL vector or operations table. This query is not
+   collective.
+
+   .. versionadded:: x.y.z
 
 
 .. c:function:: sunrealtype N_VMaxNormLocal(N_Vector x)
@@ -1072,9 +1266,12 @@ communication will be required.
 
    If the fused local operation is unavailable, the generic implementation uses
    scalar local dot products and returns the first error. It conjugates each
-   vector in *Y*, matching the fused operation. A real-local fallback is permitted
-   only for real working-format vectors; an unsupported complex fallback returns
-   ``SUN_ERR_NOT_IMPLEMENTED`` without modifying *d*.
+   vector in *Y*, matching the fused operation. If neither the fused nor the
+   scalar local operation is available, the wrapper uses *x*'s
+   ``nvdotprodlocalreal`` only if that slot exists and *x* and every vector in
+   *Y* have the same real storage format.
+   If these requirements are not met, it returns ``SUN_ERR_NOT_IMPLEMENTED``
+   without modifying any entry of *d*.
 
    .. note::
 
@@ -1101,6 +1298,137 @@ communication will be required.
    .. code-block:: c
 
       retval = N_VDotProdMultiAllReduce(nv, x, d);
+
+
+.. _NVectors.Ops.Complex:
+
+Complex operations
+------------------
+
+These operations are declared in ``sundials/sundials_nvector.h`` and are
+available in both REAL and COMPLEX builds. They return :c:type:`SUNErrCode`
+and use :c:type:`SUNComplexCoefficient` for by-value coefficients and
+``suncomplextype*`` for coefficient arrays and results, independent of
+:c:type:`sunscalartype`. The corresponding regular operations are unchanged.
+
+A dedicated complex operation slot takes precedence over fallback, and its
+status is returned without retrying the regular operation. The optional slots
+are appended to ``N_Vector_Ops_``; existing member offsets are unchanged, but
+the table is larger. Rebuild custom modules against the new headers and use
+:c:func:`N_VNewEmpty` to allocate and initialize the table and
+:c:func:`N_VCopyOps` to copy it when cloning.
+
+Without a dedicated slot, COMPLEX builds use the corresponding regular
+operation with complex values unchanged. In REAL builds, fallback is available
+only when every vector operand (including outputs and array entries) has a
+registered storage format in the real domain. Unsupported or unregistered
+domains return ``SUN_ERR_NOT_IMPLEMENTED`` before any vector or result buffer
+is modified, even when error checks are disabled. The real-domain check does
+not replace the regular operation's format compatibility requirements.
+When targeting real storage, any coefficient with a nonzero imaginary part is
+rejected with ``SUN_ERR_ARG_INCOMPATIBLE`` before modifying outputs (in both
+Debug and Release builds); coefficients with zero imaginary part use their real
+part. If there is no applicable regular operation, the wrapper returns
+``SUN_ERR_NOT_IMPLEMENTED``. Status-returning fallback operations propagate
+their status.
+
+Elementwise and fused operations
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. c:function:: SUNErrCode N_VLinearSumComplex(SUNComplexCoefficient a, N_Vector x, SUNComplexCoefficient b, N_Vector y, N_Vector z)
+
+   Computes :math:`z \gets ax + by` as in :c:func:`N_VLinearSum`.
+
+.. c:function:: SUNErrCode N_VScaleComplex(SUNComplexCoefficient c, N_Vector x, N_Vector z)
+
+   Computes :math:`z \gets cx` as in :c:func:`N_VScale`.
+
+.. c:function:: SUNErrCode N_VConstComplex(SUNComplexCoefficient c, N_Vector z)
+
+   Fills *z* with *c* as in :c:func:`N_VConst`.
+
+.. c:function:: SUNErrCode N_VAddConstComplex(N_Vector x, SUNComplexCoefficient b, N_Vector z)
+
+   Adds *b* to every entry of *x*, storing the result in *z*, as in
+   :c:func:`N_VAddConst`.
+
+.. c:function:: SUNErrCode N_VLinearCombinationComplex(int nvec, suncomplextype* c_1d, N_Vector* X_1d, N_Vector z)
+
+   Combines *nvec* input vectors using *nvec* coefficients, as in
+   :c:func:`N_VLinearCombination`.
+
+.. c:function:: SUNErrCode N_VScaleAddMultiComplex(int nvec, suncomplextype* a_1d, N_Vector x, N_Vector* Y_1d, N_Vector* Z_1d)
+
+   Computes ``Z_1d[j] = a_1d[j] * x + Y_1d[j]`` for *nvec* coefficients and
+   vector pairs, as in :c:func:`N_VScaleAddMulti`.
+
+Dot products and reductions
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Dot-product wrappers write their results only on ``SUN_SUCCESS``. In REAL
+fallback, computed dot products are promoted to :c:type:`suncomplextype`
+with zero imaginary part. The allreduce instead preserves both components of
+the supplied local contributions.
+
+.. c:function:: SUNErrCode N_VDotProdComplex(N_Vector x, N_Vector y, suncomplextype* result)
+
+   Stores one global Hermitian inner product, conjugating *x* as in
+   :c:func:`N_VDotProd`.
+
+.. c:function:: SUNErrCode N_VDotProdLocalComplex(N_Vector x, N_Vector y, suncomplextype* result)
+
+   Stores one task-local Hermitian inner product without a collective,
+   conjugating *x* as in :c:func:`N_VDotProdLocal`.
+
+.. c:function:: SUNErrCode N_VDotProdMultiComplex(int nvec, N_Vector x, N_Vector* Y_1d, suncomplextype* dotprods_1d)
+
+   Stores *nvec* global inner products for the *nvec* vectors in *Y_1d*.
+   Conjugates each ``Y_1d[j]``, not *x*, as in :c:func:`N_VDotProdMulti`.
+
+.. c:function:: SUNErrCode N_VDotProdMultiLocalComplex(int nvec, N_Vector x, N_Vector* Y_1d, suncomplextype* dotprods_1d)
+
+   Stores *nvec* task-local inner products without a collective. Conjugates
+   each ``Y_1d[j]``, not *x*, as in :c:func:`N_VDotProdMultiLocal`.
+
+.. c:function:: SUNErrCode N_VDotProdMultiAllReduceComplex(int nvec_total, N_Vector x, suncomplextype* sum_1d)
+
+   Sums the *nvec_total* complex entries of *sum_1d* across the communicator
+   associated with *x*, replacing them on success as in
+   :c:func:`N_VDotProdMultiAllReduce`. This operation does not compute dot
+   products or apply conjugation. In REAL fallback it uses a single real
+   collective with count ``2 * nvec_total`` to reduce both components, even
+   when the local imaginary parts are zero. If the doubled count would
+   exceed ``INT_MAX``, it returns ``SUN_ERR_ARG_OUTOFRANGE`` before reducing.
+
+Vector-array operations
+~~~~~~~~~~~~~~~~~~~~~~~
+
+One-dimensional vector arrays contain *nvec* vectors. Two-dimensional vector
+arrays are indexed ``[sum][vector]`` and contain *nsum* arrays of *nvec* vectors.
+
+.. c:function:: SUNErrCode N_VLinearSumVectorArrayComplex(int nvec, SUNComplexCoefficient a, N_Vector* X_1d, SUNComplexCoefficient b, N_Vector* Y_1d, N_Vector* Z_1d)
+
+   Applies :c:func:`N_VLinearSumVectorArray` with the same *a* and *b* for
+   all vector pairs.
+
+.. c:function:: SUNErrCode N_VScaleVectorArrayComplex(int nvec, suncomplextype* c_1d, N_Vector* X_1d, N_Vector* Z_1d)
+
+   Applies :c:func:`N_VScaleVectorArray` with one coefficient per vector.
+
+.. c:function:: SUNErrCode N_VConstVectorArrayComplex(int nvec, SUNComplexCoefficient c, N_Vector* Z_1d)
+
+   Applies :c:func:`N_VConstVectorArray` with the same constant for all vectors.
+
+.. c:function:: SUNErrCode N_VScaleAddMultiVectorArrayComplex(int nvec, int nsum, suncomplextype* a_1d, N_Vector* X_1d, N_Vector** Y_2d, N_Vector** Z_2d)
+
+   Uses *nsum* coefficients, one per row of *Y_2d* and *Z_2d*, as in
+   :c:func:`N_VScaleAddMultiVectorArray`.
+
+.. c:function:: SUNErrCode N_VLinearCombinationVectorArrayComplex(int nvec, int nsum, suncomplextype* c_1d, N_Vector** X_2d, N_Vector* Z_1d)
+
+   Combines the rows of *X_2d* into *Z_1d* using *nsum* coefficients, as in
+   :c:func:`N_VLinearCombinationVectorArray`. If *Z_1d* aliases an input row,
+   it must be the first row.
 
 
 .. _NVectors.Ops.Exchange:

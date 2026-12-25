@@ -319,6 +319,29 @@ are appended to the user-specified compiler flags. See section
 
    Default: ``Debug``, ``Release``, ``RelWithDebInfo``, and ``MinSizeRel``
 
+Mixed-Precision Format Requests
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+``SUNDIALS_SERIAL_PRECISIONS``, ``SUNDIALS_CUDA_PRECISIONS``, and
+``SUNDIALS_SUNMATRIX_{DENSE,BAND,SPARSE}_PRECISIONS`` accept semicolon-separated
+format requests, such as ``WORKING;SINGLE;COMPLEX_SINGLE``. ``WORKING`` is the
+default and is always included. ``ESSENTIAL`` requests single and double in
+both scalar kinds, plus half and complex half for CUDA, omitting entries wider
+than the working precision. Explicit requests for wider formats are errors.
+
+The generated header distinguishes requests (``REQUEST_PRECISION``) from
+compiled storage (``HAVE_PRECISION``). Requesting formats that are not yet
+implemented by a backend emits a CMake configure-time warning and does not
+enable unimplemented kernels. The installed ``SUNDIALSConfig.cmake`` exports
+``SUNDIALS_SCALAR_TYPE`` and per-backend ``SUNDIALS_<BACKEND>_COMPILED_PRECISIONS``
+variables so downstream projects can inspect compiled formats. Complex builds do
+not support the HIP, SYCL, RAJA, or Kokkos options or the current real-only CUDA
+vector.
+
+Host and CUDA native half and bfloat16 support is checked at compile time.
+``SUNDIALS_TEST_FORCE_LOW_PRECISION_FALLBACK=ON`` selects single-precision
+compute for testing without changing the reported native capabilities.
+
 .. _Installation.Options.Compilers:
 
 Compilers and Compiler Flags
@@ -329,6 +352,32 @@ C99 standard (specifically those features implemented by Visual Studio 2015).
 A C++ compiler supporting C++17 or newer is also required for every build,
 even when C++ examples and optional C++ libraries are disabled. Applications
 using only the SUNDIALS C API do not need to enable C++ in their own builds.
+
+The SUNDIALS C++ headers, such as the C++ convenience classes, are supported
+only with C++17 or newer. C++ applications that must use an earlier C++
+standard should include only the SUNDIALS C API headers. When SUNDIALS is added
+to a parent CMake project with ``add_subdirectory`` and the parent sets
+``CMAKE_CXX_STANDARD`` below ``17``, SUNDIALS issues a warning, leaves the
+parent's setting unchanged, and still compiles the C++ sources of the SUNDIALS
+libraries as at least C++17. CUDA sources and the in-tree tests and examples
+use the parent's standard in this case.
+The SUNDIALS library targets do not pass this requirement on to code that
+links them.
+
+Some SUNDIALS libraries, including the serial ``N_Vector`` and the libraries
+that embed it, contain compiled C++ code and therefore depend on the C++
+standard library runtime (e.g., ``libstdc++`` or ``libc++``), even when only
+the C or Fortran API is used. Shared libraries record this dependency
+themselves. When linking the static libraries with a C or Fortran compiler
+driver, the C++ runtime must also be linked. The exported CMake targets add
+it automatically for C and Fortran consumers, by library name only, so the
+installed exports do not refer to toolchain directories. CMake consumers that
+enable C++ link these static libraries with the C++ compiler. Other build
+systems must add the runtime explicitly (e.g., ``-lstdc++`` or ``-lc++``) or
+link with the C++ compiler. Because the runtime is exported by name only, the
+C or Fortran compiler driver must be able to find it in its default search
+path; with mixed toolchains (e.g., a Fortran compiler from a different vendor
+than the C++ compiler) its directory may need to be added explicitly.
 
 Additional SUNDIALS features that interface with external C++ libraries or GPU
 programming models (e.g., CUDA, HIP, SYCL, Ginkgo, Trilinos, etc.) may impose
@@ -447,12 +496,21 @@ C++ Compiler
 
    Default: ``17``
 
-   Options: ``17``, ``20``, or ``23``
+   Options: ``17`` or any newer standard supported by CMake and the compiler
+   (e.g., ``20``, ``23``). A value below ``17`` is a configure error.
+
+   When SUNDIALS is built with ``add_subdirectory`` from a parent project that
+   sets this variable below ``17``, SUNDIALS warns and leaves the parent's value
+   unchanged, and the C++ sources of the SUNDIALS libraries are still compiled
+   as at least C++17 (CUDA sources and in-tree tests and examples use the
+   parent's standard).
 
 .. cmakeoption:: CMAKE_CXX_STANDARD_REQUIRED
 
    Require the selected C++ standard without falling back to an older standard.
-   This option must remain ``ON``.
+   This option must remain ``ON``. When SUNDIALS is built with
+   ``add_subdirectory`` from a parent project, SUNDIALS does not set or check
+   this variable or :cmakeop:`CMAKE_CXX_EXTENSIONS`.
 
    Default: ``ON``
 
@@ -1110,8 +1168,8 @@ Building with Ginkgo
 
 `Ginkgo <https://ginkgo-project.github.io/>`__ is a high-performance linear
 algebra library with a focus on solving sparse linear systems. It is implemented
-using modern C++ (you will need at least a C++17 compliant compiler to build
-it), with GPU kernels implemented in CUDA (for NVIDIA devices), HIP (for AMD
+using modern C++ (both Ginkgo and SUNDIALS require at least a C++17 compliant
+compiler), with GPU kernels implemented in CUDA (for NVIDIA devices), HIP (for AMD
 devices), and SYCL/DPC++ (for Intel devices and other supported
 hardware). Ginkgo can be obtained from the `Ginkgo GitHub repository
 <https://github.com/ginkgo-project/ginkgo>`__. SUNDIALS requires using Ginkgo
@@ -1248,8 +1306,9 @@ configure SUNDIALS with HIP support for a system with an MI250X GPU:
    Default: ``OFF``
 
    This option requires :cmakeop:`SUNDIALS_ENABLE_HIP` to be ``ON`` and
-   :cmakeop:`CMAKE_CXX_STANDARD` to be ``17`` or greater, since rocThrust and
-   rocPRIM require C++17. When enabled, the
+   :cmakeop:`CMAKE_CXX_STANDARD` to be ``20`` or greater (the SUNDIALS minimum),
+   which also satisfies the C++17 requirement of rocThrust and rocPRIM. When
+   enabled, the
    :cpp:func:`SUNHipThrustExecPolicy` reduction execution policy becomes
    available; see :ref:`NVectors.HIP.SUNHipExecPolicy`. Enabling this option
    does not change the default execution policies, so the Thrust

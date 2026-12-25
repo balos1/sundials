@@ -24,6 +24,7 @@
 #include <iostream>
 #include <limits>
 #include <nvector/nvector_hip_deprecated.h>
+#include <sundials/priv/sundials_errors_impl.h>
 
 #include "VectorArrayKernels.hip.hpp"
 #include "VectorKernels.hip.hpp"
@@ -495,6 +496,49 @@ N_Vector N_VMakeManaged_Hip(sunindextype length, sunrealtype* vdata,
   return (v);
 }
 
+N_Vector N_VMakeWithPrecision_Hip(sunindextype length, SUNPrecision precision,
+                                  void* h_vdata, void* d_vdata, SUNContext sunctx)
+{
+#if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
+  (void)length;
+  (void)precision;
+  (void)h_vdata;
+  (void)d_vdata;
+#else
+  if (precision == SUN_PRECISION_WORKING)
+  {
+    return N_VMake_Hip(length, static_cast<sunrealtype*>(h_vdata),
+                       static_cast<sunrealtype*>(d_vdata), sunctx);
+  }
+#endif
+
+  SUNHandleErrWithMsg(__LINE__, __func__, __FILE__,
+                      "HIP vectors require real working precision storage",
+                      SUN_ERR_ARG_INCOMPATIBLE, sunctx);
+  return NULL;
+}
+
+N_Vector N_VMakeManagedWithPrecision_Hip(sunindextype length,
+                                         SUNPrecision precision, void* vdata,
+                                         SUNContext sunctx)
+{
+#if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
+  (void)length;
+  (void)precision;
+  (void)vdata;
+#else
+  if (precision == SUN_PRECISION_WORKING)
+  {
+    return N_VMakeManaged_Hip(length, static_cast<sunrealtype*>(vdata), sunctx);
+  }
+#endif
+
+  SUNHandleErrWithMsg(__LINE__, __func__, __FILE__,
+                      "HIP vectors require real working precision storage",
+                      SUN_ERR_ARG_INCOMPATIBLE, sunctx);
+  return NULL;
+}
+
 /* ----------------------------------------------------------------------------
  * Set pointer to the raw host data. Does not free the existing pointer.
  */
@@ -580,6 +624,23 @@ sunbooleantype N_VIsManagedMemory_Hip(N_Vector x)
 
 SUNHipExecPolicy* N_VGetKernelExecPolicy_Hip(N_Vector x)
 {
+  SUNErrCode err = SUN_SUCCESS;
+  if (!x || !x->ops || !x->ops->nvgetvectorid || !x->content)
+  {
+    err = SUN_ERR_ARG_CORRUPT;
+  }
+  else if (N_VGetVectorID(x) != SUNDIALS_NVEC_HIP)
+  {
+    err = SUN_ERR_ARG_WRONGTYPE;
+  }
+  if (err != SUN_SUCCESS)
+  {
+    if (x && x->sunctx)
+    {
+      SUNHandleErrWithMsg(__LINE__, __func__, __FILE__, NULL, err, x->sunctx);
+    }
+    return NULL;
+  }
   return NVEC_HIP_CONTENT(x)->stream_exec_policy;
 }
 

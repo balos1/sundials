@@ -35,6 +35,7 @@
 #include <sunmatrix/sunmatrix_sparse.h>
 
 #include "sundials_macros.h"
+#include "sundials_precision_impl.h"
 
 #define ZERO SUN_RCONST(0.0)
 #define ONE  SUN_RCONST(1.0)
@@ -48,6 +49,26 @@ static SUNErrCode Matvec_SparseCSR(SUNMatrix A, N_Vector x, N_Vector y);
 static SUNErrCode MatTransposeVec_SparseCSC(SUNMatrix A, N_Vector x, N_Vector y);
 static SUNErrCode MatTransposeVec_SparseCSR(SUNMatrix A, N_Vector x, N_Vector y);
 static SUNErrCode format_convert(const SUNMatrix A, SUNMatrix B);
+
+static void* SUNMatGetDataRaw_Sparse(SUNMatrix A)
+{
+  return SUNSparseMatrix_Data(A);
+}
+
+static SUNErrCode SUNMatConvert_Sparse(SUNMatrix A, SUNMatrix B)
+{
+  /* Only a matrix with this backend's own operations converts here. A custom
+     matrix may not define getid, so do not call SUNMatGetID on it. The copy
+     function checks the shapes only with optional checks on, so check them
+     before writing. */
+  if (A->ops->getid != SUNMatGetID_Sparse || B->ops->getid != SUNMatGetID_Sparse ||
+      SUNMatGetPrecision(A) != SUNMatGetPrecision(B))
+  {
+    return SUN_ERR_ARG_INCOMPATIBLE;
+  }
+  if (!compatibleMatrices(A, B)) { return SUN_ERR_ARG_DIMSMISMATCH; }
+  return SUNMatCopy_Sparse(A, B);
+}
 
 /*
  * -----------------------------------------------------------------
@@ -89,10 +110,12 @@ SUNMatrix SUNSparseMatrix(sunindextype M, sunindextype N, sunindextype NNZ,
   A->ops->destroy                  = SUNMatDestroy_Sparse;
   A->ops->zero                     = SUNMatZero_Sparse;
   A->ops->copy                     = SUNMatCopy_Sparse;
+  A->ops->convert                  = SUNMatConvert_Sparse;
   A->ops->scaleadd                 = SUNMatScaleAdd_Sparse;
   A->ops->scaleaddi                = SUNMatScaleAddI_Sparse;
   A->ops->matvec                   = SUNMatMatvec_Sparse;
   A->ops->mathermitiantransposevec = SUNMatHermitianTransposeVec_Sparse;
+  A->ops->getdataraw               = SUNMatGetDataRaw_Sparse;
 
   /* Create content */
   content = NULL;
@@ -158,6 +181,9 @@ SUNMatrix SUNSparseFromDenseMatrix(SUNMatrix Ad, sunrealtype droptol,
   sunindextype M, N;
   SUNMatrix As;
 
+  SUNRequireFormat(sunMatrixHasWorkingStorage(Ad),
+                   "SUNSparseFromDenseMatrix requires working dense matrix storage",
+                   NULL);
   SUNAssertNull(SUNMatGetID(Ad) == SUNMATRIX_DENSE, SUN_ERR_ARG_WRONGTYPE);
   SUNAssertNull(sparsetype == SUN_CSC_MAT || sparsetype == SUN_CSR_MAT,
                 SUN_ERR_ARG_OUTOFRANGE);
@@ -934,6 +960,11 @@ SUNErrCode SUNMatScaleAdd_Sparse(sunscalartype c, SUNMatrix A, SUNMatrix B)
 SUNErrCode SUNMatMatvec_Sparse(SUNMatrix A, N_Vector x, N_Vector y)
 {
   SUNFunctionBegin(A->sunctx);
+  SUNRequireFormat(sunMatrixHasWorkingStorage(A) &&
+                     sunVectorHasWorkingStorage(x) &&
+                     sunVectorHasWorkingStorage(y),
+                   "Matvec requires working matrix and vector storage",
+                   SUN_ERR_ARG_INCOMPATIBLE);
   SUNAssert(SUNMatGetID(A) == SUNMATRIX_SPARSE, SUN_ERR_ARG_WRONGTYPE);
   SUNCheck(compatibleMatrixAndVectors(A, x, y), SUN_ERR_ARG_DIMSMISMATCH);
 
@@ -950,6 +981,11 @@ SUNErrCode SUNMatMatvec_Sparse(SUNMatrix A, N_Vector x, N_Vector y)
 SUNErrCode SUNMatHermitianTransposeVec_Sparse(SUNMatrix A, N_Vector x, N_Vector y)
 {
   SUNFunctionBegin(A->sunctx);
+  SUNRequireFormat(sunMatrixHasWorkingStorage(A) &&
+                     sunVectorHasWorkingStorage(x) &&
+                     sunVectorHasWorkingStorage(y),
+                   "Matvec requires working matrix and vector storage",
+                   SUN_ERR_ARG_INCOMPATIBLE);
   SUNAssert(SUNMatGetID(A) == SUNMATRIX_SPARSE, SUN_ERR_ARG_WRONGTYPE);
   SUNCheck(compatibleMatrixAndVectors(A, y, x), SUN_ERR_ARG_DIMSMISMATCH);
 

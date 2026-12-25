@@ -72,6 +72,7 @@
 #include <sundials/sundials_math.h>
 
 #include "kinsol_impl.h"
+#include "sundials_precision_impl.h"
 #include "sundials_utils.h"
 
 /*
@@ -171,6 +172,10 @@
  */
 
 static sunbooleantype KINCheckNvector(N_Vector tmpl);
+static sunbooleantype KINIsWorkingVector(KINMem kin_mem, N_Vector v,
+                                         const char* null_msg,
+                                         const char* prec_msg, int line,
+                                         const char* func);
 static sunbooleantype KINAllocVectors(KINMem kin_mem, N_Vector tmpl);
 static int KINSolInit(KINMem kin_mem);
 static int KINConstraint(KINMem kin_mem);
@@ -348,6 +353,14 @@ int KINInit(void* kinmem, KINSysFn func, N_Vector tmpl)
     return (KIN_ILL_INPUT);
   }
 
+  if (!KINIsWorkingVector(kin_mem, tmpl, "tmpl = NULL illegal.",
+                          "tmpl must use working precision.", __LINE__,
+                          __func__))
+  {
+    SUNDIALS_MARK_FUNCTION_END(KIN_PROFILER);
+    return (KIN_ILL_INPUT);
+  }
+
   /* check if all required vector operations are implemented */
 
   nvectorOK = KINCheckNvector(tmpl);
@@ -454,6 +467,20 @@ int KINSol(void* kinmem, N_Vector u, int strategy_in, N_Vector u_scale,
                     MSG_NO_MALLOC);
     SUNDIALS_MARK_FUNCTION_END(KIN_PROFILER);
     return (KIN_NO_MALLOC);
+  }
+
+  if (!KINIsWorkingVector(kin_mem, u, MSG_UU_NULL,
+                          "u must use working precision.", __LINE__,
+                          __func__) ||
+      !KINIsWorkingVector(kin_mem, u_scale, MSG_BAD_USCALE,
+                          "u_scale must use working precision.", __LINE__,
+                          __func__) ||
+      !KINIsWorkingVector(kin_mem, f_scale, MSG_BAD_FSCALE,
+                          "f_scale must use working precision.", __LINE__,
+                          __func__))
+  {
+    SUNDIALS_MARK_FUNCTION_END(KIN_PROFILER);
+    return (KIN_ILL_INPUT);
   }
 
   /* load input arguments */
@@ -808,6 +835,26 @@ static sunbooleantype KINCheckNvector(N_Vector tmpl)
     return (SUNFALSE);
   }
   else { return (SUNTRUE); }
+}
+
+/*
+ * KINIsWorkingVector
+ *
+ * Returns SUNTRUE if v is non-NULL and uses the working precision. Otherwise
+ * reports null_msg (NULL vector) or prec_msg (non-working precision) as a
+ * KIN_ILL_INPUT error from the caller func at line and returns SUNFALSE.
+ */
+
+static sunbooleantype KINIsWorkingVector(KINMem kin_mem, N_Vector v,
+                                         const char* null_msg,
+                                         const char* prec_msg, int line,
+                                         const char* func)
+{
+  SUNErrCode err = sunCheckWorkingVector(v);
+  if (err == SUN_SUCCESS) { return SUNTRUE; }
+  KINProcessError(kin_mem, KIN_ILL_INPUT, line, func, __FILE__,
+                  (err == SUN_ERR_ARG_CORRUPT) ? null_msg : prec_msg);
+  return SUNFALSE;
 }
 
 /*

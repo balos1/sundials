@@ -32,6 +32,7 @@
 #include <sunmatrix/sunmatrix_band.h>
 
 #include "sundials_macros.h"
+#include "sundials_precision_impl.h"
 
 #define ZERO SUN_RCONST(0.0)
 #define ONE  SUN_RCONST(1.0)
@@ -41,6 +42,26 @@ static sunbooleantype compatibleMatrices(SUNMatrix A, SUNMatrix B);
 static sunbooleantype compatibleMatrixAndVectors(SUNMatrix A, N_Vector x,
                                                  N_Vector y);
 static SUNErrCode SMScaleAddNew_Band(sunscalartype c, SUNMatrix A, SUNMatrix B);
+
+static void* SUNMatGetDataRaw_Band(SUNMatrix A)
+{
+  return SUNBandMatrix_Data(A);
+}
+
+static SUNErrCode SUNMatConvert_Band(SUNMatrix A, SUNMatrix B)
+{
+  /* Only a matrix with this backend's own operations converts here. A custom
+     matrix may not define getid, so do not call SUNMatGetID on it. The copy
+     function checks the shapes only with optional checks on, so check them
+     before writing. */
+  if (A->ops->getid != SUNMatGetID_Band || B->ops->getid != SUNMatGetID_Band ||
+      SUNMatGetPrecision(A) != SUNMatGetPrecision(B))
+  {
+    return SUN_ERR_ARG_INCOMPATIBLE;
+  }
+  if (!compatibleMatrices(A, B)) { return SUN_ERR_ARG_DIMSMISMATCH; }
+  return SUNMatCopy_Band(A, B);
+}
 
 /*
  * -----------------------------------------------------------------
@@ -85,10 +106,12 @@ SUNMatrix SUNBandMatrixStorage(sunindextype N, sunindextype mu, sunindextype ml,
   A->ops->destroy                  = SUNMatDestroy_Band;
   A->ops->zero                     = SUNMatZero_Band;
   A->ops->copy                     = SUNMatCopy_Band;
+  A->ops->convert                  = SUNMatConvert_Band;
   A->ops->scaleadd                 = SUNMatScaleAdd_Band;
   A->ops->scaleaddi                = SUNMatScaleAddI_Band;
   A->ops->matvec                   = SUNMatMatvec_Band;
   A->ops->mathermitiantransposevec = SUNMatHermitianTransposeVec_Band;
+  A->ops->getdataraw               = SUNMatGetDataRaw_Band;
 
   /* Create content */
   content = NULL;
@@ -397,6 +420,11 @@ SUNErrCode SUNMatMatvec_Band(SUNMatrix A, N_Vector x, N_Vector y)
   sunindextype i, j, is, ie;
   sunscalartype *col_j, *xd, *yd;
 
+  SUNRequireFormat(sunMatrixHasWorkingStorage(A) &&
+                     sunVectorHasWorkingStorage(x) &&
+                     sunVectorHasWorkingStorage(y),
+                   "Matvec requires working matrix and vector storage",
+                   SUN_ERR_ARG_INCOMPATIBLE);
   SUNCheck(compatibleMatrixAndVectors(A, x, y), SUN_ERR_ARG_DIMSMISMATCH);
 
   /* access vector data (return if failure) */
@@ -426,6 +454,11 @@ SUNErrCode SUNMatHermitianTransposeVec_Band(SUNMatrix A, N_Vector x, N_Vector y)
   sunindextype i, j, is, ie;
   sunscalartype *col_j, *xd, *yd;
 
+  SUNRequireFormat(sunMatrixHasWorkingStorage(A) &&
+                     sunVectorHasWorkingStorage(x) &&
+                     sunVectorHasWorkingStorage(y),
+                   "Matvec requires working matrix and vector storage",
+                   SUN_ERR_ARG_INCOMPATIBLE);
   SUNCheck(compatibleMatrixAndVectors(A, y, x), SUN_ERR_ARG_DIMSMISMATCH);
 
   /* access vector data (return if failure) */

@@ -30,6 +30,7 @@
 #include "sundials/priv/sundials_errors_impl.h"
 #include "sundials/sundials_errors.h"
 #include "sundials/sundials_types.h"
+#include "sundials_precision_impl.h"
 
 #if defined(SUNDIALS_ENABLE_PROFILING) && !defined(SUNDIALS_CALIPER_ENABLED)
 static inline SUNProfiler getSUNProfiler(N_Vector v)
@@ -56,108 +57,16 @@ N_Vector N_VNewEmpty(SUNContext sunctx)
   v = (N_Vector)malloc(sizeof *v);
   SUNAssertNull(v, SUN_ERR_MALLOC_FAIL);
 
-  /* create vector ops structure */
+  /* create vector ops structure, zero-initializing all operation slots */
   ops = NULL;
-  ops = (N_Vector_Ops)malloc(sizeof *ops);
+  ops = (N_Vector_Ops)calloc(1, sizeof *ops);
+  if (ops == NULL) { free(v); }
   SUNAssertNull(ops, SUN_ERR_MALLOC_FAIL);
-
-  /* initialize operations to NULL */
-
-  /*
-   * REQUIRED operations.
-   *
-   * These must be implemented by derivations of the generic N_Vector.
-   */
-
-  /* constructors, destructors, and utility operations */
-  ops->nvgetvectorid           = NULL;
-  ops->nvclone                 = NULL;
-  ops->nvcloneempty            = NULL;
-  ops->nvdestroy               = NULL;
-  ops->nvgetarraypointer       = NULL;
-  ops->nvgetdevicearraypointer = NULL;
-  ops->nvsetarraypointer       = NULL;
-  ops->nvsetdevicearraypointer = NULL;
-  ops->nvgetcommunicator       = NULL;
-  ops->nvgetlength             = NULL;
-
-  /* standard vector operations */
-  ops->nvlinearsum      = NULL;
-  ops->nvconst          = NULL;
-  ops->nvprod           = NULL;
-  ops->nvdiv            = NULL;
-  ops->nvscale          = NULL;
-  ops->nvabs            = NULL;
-  ops->nvinv            = NULL;
-  ops->nvaddconst       = NULL;
-  ops->nvdotprodreal     = NULL;
-  ops->nvdotprodscalar         = NULL;
-  ops->nvmaxnorm        = NULL;
-  ops->nvwrmsnorm       = NULL;
-  ops->nvwrmsnormmask   = NULL;
-  ops->nvmin            = NULL;
-  ops->nvwl2norm        = NULL;
-  ops->nvl1norm         = NULL;
-  ops->nvcompare        = NULL;
-  ops->nvinvtest        = NULL;
-  ops->nvconstrmask     = NULL;
-  ops->nvminquotient    = NULL;
-
-  /*
-   * OPTIONAL operations.
-   *
-   * These operations provide default implementations that may be overridden.
-   */
-
-  /* fused vector operations (optional) */
-  ops->nvlinearcombination = NULL;
-  ops->nvscaleaddmulti     = NULL;
-  ops->nvdotprodmulti      = NULL;
-
-  /* vector array operations (optional) */
-  ops->nvlinearsumvectorarray         = NULL;
-  ops->nvscalevectorarray             = NULL;
-  ops->nvconstvectorarray             = NULL;
-  ops->nvwrmsnormvectorarray          = NULL;
-  ops->nvwrmsnormmaskvectorarray      = NULL;
-  ops->nvscaleaddmultivectorarray     = NULL;
-  ops->nvlinearcombinationvectorarray = NULL;
-
-  /*
-   * OPTIONAL operations with no default implementation.
-   */
-
-  ops->nvgetlocallength = NULL;
-
-  /* local reduction operations (optional) */
-  ops->nvdotprodlocalreal    = NULL;
-  ops->nvdotprodlocalscalar        = NULL;
-  ops->nvmaxnormlocal        = NULL;
-  ops->nvminlocal            = NULL;
-  ops->nvl1normlocal         = NULL;
-  ops->nvinvtestlocal        = NULL;
-  ops->nvconstrmasklocal     = NULL;
-  ops->nvminquotientlocal    = NULL;
-  ops->nvwsqrsumlocal        = NULL;
-  ops->nvwsqrsummasklocal    = NULL;
-
-  /* single buffer reduction operations */
-  ops->nvdotprodmultilocal     = NULL;
-  ops->nvdotprodmultiallreduce = NULL;
-
-  /* XBraid interface operations */
-  ops->nvbufsize   = NULL;
-  ops->nvbufpack   = NULL;
-  ops->nvbufunpack = NULL;
-
-  /* debugging functions */
-  ops->nvprint     = NULL;
-  ops->nvprintfile = NULL;
 
   /* attach ops */
   v->ops = ops;
 
-  /* initialize content and sunctx to NULL */
+  /* initialize content and sunctx */
   v->content = NULL;
   v->sunctx  = sunctx;
 
@@ -187,96 +96,7 @@ SUNErrCode N_VCopyOps(N_Vector w, N_Vector v)
   SUNAssert(w && w->ops && v && v->ops, SUN_ERR_ARG_CORRUPT);
 
   /* Copy ops from w to v */
-
-  /*
-   * REQUIRED operations.
-   *
-   * These must be implemented by derivations of the generic N_Vector.
-   */
-
-  /* constructors, destructors, and utility operations */
-  v->ops->nvgetvectorid           = w->ops->nvgetvectorid;
-  v->ops->nvclone                 = w->ops->nvclone;
-  v->ops->nvcloneempty            = w->ops->nvcloneempty;
-  v->ops->nvdestroy               = w->ops->nvdestroy;
-  v->ops->nvgetarraypointer       = w->ops->nvgetarraypointer;
-  v->ops->nvgetdevicearraypointer = w->ops->nvgetdevicearraypointer;
-  v->ops->nvsetarraypointer       = w->ops->nvsetarraypointer;
-  v->ops->nvsetdevicearraypointer = w->ops->nvsetdevicearraypointer;
-  v->ops->nvgetcommunicator       = w->ops->nvgetcommunicator;
-  v->ops->nvgetlength             = w->ops->nvgetlength;
-  v->ops->nvgetlocallength        = w->ops->nvgetlocallength;
-
-  /* standard vector operations */
-  v->ops->nvlinearsum      = w->ops->nvlinearsum;
-  v->ops->nvconst          = w->ops->nvconst;
-  v->ops->nvprod           = w->ops->nvprod;
-  v->ops->nvdiv            = w->ops->nvdiv;
-  v->ops->nvscale          = w->ops->nvscale;
-  v->ops->nvabs            = w->ops->nvabs;
-  v->ops->nvinv            = w->ops->nvinv;
-  v->ops->nvaddconst       = w->ops->nvaddconst;
-  v->ops->nvdotprodreal     = w->ops->nvdotprodreal;
-  v->ops->nvdotprodscalar         = w->ops->nvdotprodscalar;
-  v->ops->nvmaxnorm        = w->ops->nvmaxnorm;
-  v->ops->nvwrmsnorm       = w->ops->nvwrmsnorm;
-  v->ops->nvwrmsnormmask   = w->ops->nvwrmsnormmask;
-  v->ops->nvmin            = w->ops->nvmin;
-  v->ops->nvwl2norm        = w->ops->nvwl2norm;
-  v->ops->nvl1norm         = w->ops->nvl1norm;
-  v->ops->nvcompare        = w->ops->nvcompare;
-  v->ops->nvinvtest        = w->ops->nvinvtest;
-  v->ops->nvconstrmask     = w->ops->nvconstrmask;
-  v->ops->nvminquotient    = w->ops->nvminquotient;
-
-  /*
-   * OPTIONAL operations.
-   *
-   * These operations provide default implementations that may be overridden.
-   */
-
-  /* fused vector operations */
-  v->ops->nvlinearcombination = w->ops->nvlinearcombination;
-  v->ops->nvscaleaddmulti     = w->ops->nvscaleaddmulti;
-  v->ops->nvdotprodmulti      = w->ops->nvdotprodmulti;
-
-  /* vector array operations */
-  v->ops->nvlinearsumvectorarray     = w->ops->nvlinearsumvectorarray;
-  v->ops->nvscalevectorarray         = w->ops->nvscalevectorarray;
-  v->ops->nvconstvectorarray         = w->ops->nvconstvectorarray;
-  v->ops->nvwrmsnormvectorarray      = w->ops->nvwrmsnormvectorarray;
-  v->ops->nvwrmsnormmaskvectorarray  = w->ops->nvwrmsnormmaskvectorarray;
-  v->ops->nvscaleaddmultivectorarray = w->ops->nvscaleaddmultivectorarray;
-  v->ops->nvlinearcombinationvectorarray = w->ops->nvlinearcombinationvectorarray;
-
-  /*
-   * OPTIONAL operations with no default implementation.
-   */
-
-  /* local reduction operations */
-  v->ops->nvdotprodlocalreal    = w->ops->nvdotprodlocalreal;
-  v->ops->nvdotprodlocalscalar        = w->ops->nvdotprodlocalscalar;
-  v->ops->nvmaxnormlocal        = w->ops->nvmaxnormlocal;
-  v->ops->nvminlocal            = w->ops->nvminlocal;
-  v->ops->nvl1normlocal         = w->ops->nvl1normlocal;
-  v->ops->nvinvtestlocal        = w->ops->nvinvtestlocal;
-  v->ops->nvconstrmasklocal     = w->ops->nvconstrmasklocal;
-  v->ops->nvminquotientlocal    = w->ops->nvminquotientlocal;
-  v->ops->nvwsqrsumlocal        = w->ops->nvwsqrsumlocal;
-  v->ops->nvwsqrsummasklocal    = w->ops->nvwsqrsummasklocal;
-
-  /* single buffer reduction operations */
-  v->ops->nvdotprodmultilocal     = w->ops->nvdotprodmultilocal;
-  v->ops->nvdotprodmultiallreduce = w->ops->nvdotprodmultiallreduce;
-
-  /* XBraid interface operations */
-  v->ops->nvbufsize   = w->ops->nvbufsize;
-  v->ops->nvbufpack   = w->ops->nvbufpack;
-  v->ops->nvbufunpack = w->ops->nvbufunpack;
-
-  /* debugging functions  */
-  v->ops->nvprint     = w->ops->nvprint;
-  v->ops->nvprintfile = w->ops->nvprintfile;
+  *v->ops = *w->ops;
 
   return SUN_SUCCESS;
 }
@@ -334,37 +154,242 @@ void N_VDestroy(N_Vector v)
   return;
 }
 
+SUNPrecision N_VGetPrecision(N_Vector v)
+{
+  if (!v || !v->ops || !v->sunctx) { return SUN_PRECISION_NONE; }
+  if (v->ops->nvgetprecision) { return v->ops->nvgetprecision(v); }
+  return SUN_PRECISION_WORKING;
+}
+
+N_Vector N_VCloneWithPrecision(N_Vector v, SUNPrecision precision)
+{
+  if (!v || !v->sunctx) { return NULL; }
+  if (!v->ops)
+  {
+    SUNHandleErrWithMsg(__LINE__, __func__, __FILE__, "Invalid vector operations",
+                        SUN_ERR_ARG_CORRUPT, v->sunctx);
+    return NULL;
+  }
+  if (SUNPrecision_GetDescriptor(v->sunctx, precision))
+  {
+    if (v->ops->nvclonewithprecision)
+    {
+      SUNDIALS_MARK_FUNCTION_BEGIN(getSUNProfiler(v));
+      N_Vector result = v->ops->nvclonewithprecision(v, precision);
+      SUNDIALS_MARK_FUNCTION_END(getSUNProfiler(v));
+      if (result) { result->sunctx = v->sunctx; }
+      return result;
+    }
+    if (v->ops->nvclone && precision == N_VGetPrecision(v))
+    {
+      return N_VClone(v);
+    }
+  }
+
+  SUNHandleErrWithMsg(__LINE__, __func__, __FILE__, "Unsupported clone precision",
+                      SUN_ERR_ARG_INCOMPATIBLE, v->sunctx);
+  return NULL;
+}
+
+SUNErrCode N_VConvert(N_Vector source, N_Vector destination)
+{
+  if (!source || !source->ops || !source->sunctx || !destination ||
+      !destination->ops || !destination->sunctx)
+  {
+    return SUN_ERR_ARG_CORRUPT;
+  }
+  SUNPrecision src_precision = N_VGetPrecision(source);
+  SUNPrecision dst_precision = N_VGetPrecision(destination);
+  if (!SUNPrecision_GetDescriptor(source->sunctx, src_precision) ||
+      !SUNPrecision_GetDescriptor(destination->sunctx, dst_precision))
+  {
+    return SUN_ERR_ARG_INCOMPATIBLE;
+  }
+  if (source == destination) { return SUN_SUCCESS; }
+  if (!source->ops->nvgetlength || !destination->ops->nvgetlength ||
+      !source->ops->nvgetlocallength || !destination->ops->nvgetlocallength)
+  {
+    return SUN_ERR_NOT_IMPLEMENTED;
+  }
+  if (N_VGetLength(source) != N_VGetLength(destination) ||
+      N_VGetLocalLength(source) != N_VGetLocalLength(destination))
+  {
+    return SUN_ERR_ARG_INCOMPATIBLE;
+  }
+  if (destination->ops->nvconvert)
+  {
+    SUNDIALS_MARK_FUNCTION_BEGIN(getSUNProfiler(destination));
+    SUNErrCode err = destination->ops->nvconvert(source, destination);
+    SUNDIALS_MARK_FUNCTION_END(getSUNProfiler(destination));
+    return err;
+  }
+  if (src_precision == dst_precision && destination->ops->nvscale &&
+      destination->ops->nvscale == source->ops->nvscale)
+  {
+    N_VScale(SUN_RCONST(1.0), source, destination);
+    return SUN_SUCCESS;
+  }
+
+  return SUN_ERR_ARG_INCOMPATIBLE;
+}
+
+static inline sunbooleantype nvHasWorkingPrecision(N_Vector v)
+{
+  return !v->ops->nvgetprecision ||
+         v->ops->nvgetprecision(v) == SUN_PRECISION_WORKING;
+}
+
+static inline sunbooleantype nvCheckLegacyArrayPrecision(N_Vector v,
+                                                         const char* func)
+{
+  if (!v || !v->ops) { return SUNFALSE; }
+  if (nvHasWorkingPrecision(v)) { return SUNTRUE; }
+  SUNHandleErrWithMsg(__LINE__, func, __FILE__,
+                      "Legacy array access requires working precision",
+                      SUN_ERR_ARG_INCOMPATIBLE, v->sunctx);
+  return SUNFALSE;
+}
+
 sunscalartype* N_VGetArrayPointer(N_Vector v)
 {
-  if (v->ops && v->ops->nvgetarraypointer)
+  if (!nvCheckLegacyArrayPrecision(v, __func__) || !v->ops->nvgetarraypointer)
   {
-    return (sunscalartype*)v->ops->nvgetarraypointer(v);
+    return NULL;
   }
-  else { return NULL; }
+  return v->ops->nvgetarraypointer(v);
 }
 
 sunscalartype* N_VGetDeviceArrayPointer(N_Vector v)
 {
-  if (v->ops->nvgetdevicearraypointer)
+  if (!nvCheckLegacyArrayPrecision(v, __func__) ||
+      !v->ops->nvgetdevicearraypointer)
   {
-    return ((sunscalartype*)v->ops->nvgetdevicearraypointer(v));
+    return NULL;
   }
-  else { return (NULL); }
+  return v->ops->nvgetdevicearraypointer(v);
 }
 
 void N_VSetArrayPointer(sunscalartype* v_data, N_Vector v)
 {
-  if (v->ops->nvsetarraypointer) { v->ops->nvsetarraypointer(v_data, v); }
-  return;
+  if (nvCheckLegacyArrayPrecision(v, __func__) && v->ops->nvsetarraypointer)
+  {
+    v->ops->nvsetarraypointer(v_data, v);
+  }
 }
 
 void N_VSetDeviceArrayPointer(sunscalartype* d_vdata, N_Vector v)
 {
-  if (v->ops->nvsetdevicearraypointer)
+  if (nvCheckLegacyArrayPrecision(v, __func__) && v->ops->nvsetdevicearraypointer)
   {
     v->ops->nvsetdevicearraypointer(d_vdata, v);
   }
-  return;
+}
+
+void* N_VGetArrayPointerRaw(N_Vector v)
+{
+  if (!v || !v->ops) { return NULL; }
+  if (v->ops->nvgetarraypointerraw) { return v->ops->nvgetarraypointerraw(v); }
+  return v->ops->nvgetarraypointer && nvHasWorkingPrecision(v)
+           ? v->ops->nvgetarraypointer(v)
+           : NULL;
+}
+
+void* N_VGetDeviceArrayPointerRaw(N_Vector v)
+{
+  if (!v || !v->ops) { return NULL; }
+  if (v->ops->nvgetdevicearraypointerraw)
+  {
+    return v->ops->nvgetdevicearraypointerraw(v);
+  }
+  return v->ops->nvgetdevicearraypointer && nvHasWorkingPrecision(v)
+           ? v->ops->nvgetdevicearraypointer(v)
+           : NULL;
+}
+
+static SUNErrCode nvSetArrayPointerRaw(void* data, N_Vector v,
+                                       sunbooleantype device)
+{
+  if (!v || !v->ops) { return SUN_ERR_ARG_CORRUPT; }
+  SUNErrCode (*setraw)(void*, N_Vector) =
+    device ? v->ops->nvsetdevicearraypointerraw : v->ops->nvsetarraypointerraw;
+  if (setraw) { return setraw(data, v); }
+  void (*set)(sunscalartype*, N_Vector) = device ? v->ops->nvsetdevicearraypointer
+                                                 : v->ops->nvsetarraypointer;
+  if (set && nvHasWorkingPrecision(v))
+  {
+    set(data, v);
+    return SUN_SUCCESS;
+  }
+
+  return SUN_ERR_NOT_IMPLEMENTED;
+}
+
+SUNErrCode N_VSetArrayPointerRaw(void* data, N_Vector v)
+{
+  return nvSetArrayPointerRaw(data, v, SUNFALSE);
+}
+
+SUNErrCode N_VSetDeviceArrayPointerRaw(void* data, N_Vector v)
+{
+  return nvSetArrayPointerRaw(data, v, SUNTRUE);
+}
+
+static void* nvGetArrayPointerTyped(N_Vector v, SUNPrecision precision,
+                                    sunbooleantype device, const char* func)
+{
+  if (!v || !v->ops) { return NULL; }
+  if (N_VGetPrecision(v) != precision)
+  {
+    SUNHandleErrWithMsg(__LINE__, func, __FILE__,
+                        "Vector precision does not match",
+                        SUN_ERR_ARG_INCOMPATIBLE, v->sunctx);
+    return NULL;
+  }
+  return device ? N_VGetDeviceArrayPointerRaw(v) : N_VGetArrayPointerRaw(v);
+}
+
+float* N_VGetArrayPointerSingle(N_Vector v)
+{
+  return nvGetArrayPointerTyped(v, SUN_PRECISION_SINGLE, SUNFALSE, __func__);
+}
+
+double* N_VGetArrayPointerDouble(N_Vector v)
+{
+  return nvGetArrayPointerTyped(v, SUN_PRECISION_DOUBLE, SUNFALSE, __func__);
+}
+
+suncomplexfloat* N_VGetArrayPointerComplexSingle(N_Vector v)
+{
+  return nvGetArrayPointerTyped(v, SUN_PRECISION_COMPLEX_SINGLE, SUNFALSE,
+                                __func__);
+}
+
+suncomplexdouble* N_VGetArrayPointerComplexDouble(N_Vector v)
+{
+  return nvGetArrayPointerTyped(v, SUN_PRECISION_COMPLEX_DOUBLE, SUNFALSE,
+                                __func__);
+}
+
+float* N_VGetDeviceArrayPointerSingle(N_Vector v)
+{
+  return nvGetArrayPointerTyped(v, SUN_PRECISION_SINGLE, SUNTRUE, __func__);
+}
+
+double* N_VGetDeviceArrayPointerDouble(N_Vector v)
+{
+  return nvGetArrayPointerTyped(v, SUN_PRECISION_DOUBLE, SUNTRUE, __func__);
+}
+
+suncomplexfloat* N_VGetDeviceArrayPointerComplexSingle(N_Vector v)
+{
+  return nvGetArrayPointerTyped(v, SUN_PRECISION_COMPLEX_SINGLE, SUNTRUE,
+                                __func__);
+}
+
+suncomplexdouble* N_VGetDeviceArrayPointerComplexDouble(N_Vector v)
+{
+  return nvGetArrayPointerTyped(v, SUN_PRECISION_COMPLEX_DOUBLE, SUNTRUE,
+                                __func__);
 }
 
 SUNComm N_VGetCommunicator(N_Vector v)
@@ -452,42 +477,193 @@ void N_VAddConst(N_Vector x, sunscalartype b, N_Vector z)
   return;
 }
 
-SUNErrCode N_VDotProdReal(N_Vector x, N_Vector y, sunrealtype* result)
+static SUNPrecision nvGetRealPrecision(N_Vector v)
 {
-  if (!y->ops->nvdotprodreal)
+  SUNPrecision precision = N_VGetPrecision(v);
+  if (precision == SUN_PRECISION_NONE) { return SUN_PRECISION_NONE; }
+#if defined(SUNDIALS_SCALAR_TYPE_REAL)
+  if (precision == SUN_PRECISION_WORKING) { return precision; }
+#endif
+  const SUNPrecisionDescriptor* desc = SUNPrecision_GetDescriptor(v->sunctx,
+                                                                  precision);
+  return desc && desc->domain == SUN_PRECISION_DOMAIN_REAL ? precision
+                                                           : SUN_PRECISION_NONE;
+}
+
+/* How a scalar dot (global or local) is computed for vectors like v. This one
+   rule backs both the N_VSupportsDotProd* queries and the N_VDotProd*
+   dispatch, so the two cannot drift: use the scalar slot if it exists,
+   otherwise the real slot if v stores a real format. The real path also needs
+   the other operand to have the same real format; dispatch checks that. */
+typedef enum
+{
+  NV_DOT_NONE,
+  NV_DOT_SCALAR,
+  NV_DOT_REAL
+} nvDotPath;
+
+static nvDotPath nvSelectDotPath(N_Vector v, sunbooleantype has_scalar_slot,
+                                 sunbooleantype has_real_slot)
+{
+  if (has_scalar_slot) { return NV_DOT_SCALAR; }
+  if (has_real_slot && nvGetRealPrecision(v) != SUN_PRECISION_NONE)
   {
-    SUNHandleErrWithMsg(__LINE__, __func__, __FILE__,
-                        "Real dot product is not implemented",
-                        SUN_ERR_NOT_IMPLEMENTED, x->sunctx);
-    return SUN_ERR_NOT_IMPLEMENTED;
+    return NV_DOT_REAL;
+  }
+  return NV_DOT_NONE;
+}
+
+static nvDotPath nvDotPathGlobal(N_Vector v)
+{
+  return nvSelectDotPath(v, v->ops->nvdotprodscalar != NULL,
+                         v->ops->nvdotprodreal != NULL);
+}
+
+static nvDotPath nvDotPathLocal(N_Vector v)
+{
+  return nvSelectDotPath(v, v->ops->nvdotprodlocalscalar != NULL,
+                         v->ops->nvdotprodlocalreal != NULL);
+}
+
+sunbooleantype N_VSupportsDotProd(N_Vector v)
+{
+  if (!v || !v->ops) { return SUNFALSE; }
+  return nvDotPathGlobal(v) != NV_DOT_NONE;
+}
+
+sunbooleantype N_VSupportsDotProdLocal(N_Vector v)
+{
+  if (!v || !v->ops) { return SUNFALSE; }
+  return nvDotPathLocal(v) != NV_DOT_NONE;
+}
+
+/* Scalar-domain compatibility, not the presence of an operand: a NULL vector
+   is compatible. Composite vectors answer from a value cached (and, for
+   MPIManyVector, agreed across ranks) at construction, so this never enters
+   a collective. */
+sunbooleantype N_VSupportsScalar(N_Vector v)
+{
+  return sunVectorSupportsScalar(v);
+}
+
+/* Real dot slots return a value, so composite vectors report child failures
+   through the context. Clear the last error before the call so that a
+   failure is detected even when an earlier error is still pending; a new
+   negative value is the failure. If nothing new was recorded, restore the
+   earlier value. */
+static inline sunrealtype nvCallRealDotSlot(sunrealtype (*slot)(N_Vector,
+                                                                N_Vector),
+                                            N_Vector x, N_Vector y,
+                                            SUNErrCode* err)
+{
+  SUNContext sunctx   = x->sunctx;
+  SUNErrCode saved    = sunctx->last_err;
+  sunctx->last_err    = SUN_SUCCESS;
+  sunrealtype result  = slot(x, y);
+  SUNErrCode recorded = sunctx->last_err;
+  if (recorded == SUN_SUCCESS) { sunctx->last_err = saved; }
+  *err = recorded < 0 ? recorded : SUN_SUCCESS;
+  return result;
+}
+
+#if defined(__GNUC__) || defined(__clang__)
+#define SUN_NV_NOINLINE  __attribute__((noinline))
+#define SUN_NV_LIKELY(x) __builtin_expect(!!(x), 1)
+#elif defined(_MSC_VER)
+#define SUN_NV_NOINLINE  __declspec(noinline)
+#define SUN_NV_LIKELY(x) (x)
+#else
+#define SUN_NV_NOINLINE
+#define SUN_NV_LIKELY(x) (x)
+#endif
+
+static SUN_NV_NOINLINE SUNErrCode nvDotProdRealSlow(N_Vector x, N_Vector y,
+                                                    sunrealtype* result)
+{
+  SUNErrCode err = SUN_SUCCESS;
+  if (!result)
+  {
+    SUNHandleErrWithMsg(__LINE__, "N_VDotProdReal", __FILE__, "result is NULL",
+                        SUN_ERR_ARG_CORRUPT, x->sunctx);
+    return SUN_ERR_ARG_CORRUPT;
   }
   SUNDIALS_MARK_FUNCTION_BEGIN(getSUNProfiler(x));
-  *result = y->ops->nvdotprodreal(x, y);
+  if (y->ops->nvdotprodscalar)
+  {
+    /* Re(x^H y) is the exact real dot for every format. Call the slot, not
+       N_VDotProd, which falls back to this function. */
+    sunscalartype scalar_result;
+    err = y->ops->nvdotprodscalar(x, y, &scalar_result);
+    if (err == SUN_SUCCESS) { *result = SUN_REAL(scalar_result); }
+  }
+  else
+  {
+    err = SUN_ERR_NOT_IMPLEMENTED;
+    SUNHandleErrWithMsg(__LINE__, "N_VDotProdReal", __FILE__,
+                        "Real dot product is not implemented", err, x->sunctx);
+  }
   SUNDIALS_MARK_FUNCTION_END(getSUNProfiler(x));
-  return SUN_SUCCESS;
+  return err;
+}
+
+SUNErrCode N_VDotProdReal(N_Vector x, N_Vector y, sunrealtype* result)
+{
+  if (SUN_NV_LIKELY(result && y->ops->nvdotprodreal))
+  {
+    SUNErrCode err = SUN_SUCCESS;
+    SUNDIALS_MARK_FUNCTION_BEGIN(getSUNProfiler(x));
+    sunrealtype real_result = nvCallRealDotSlot(y->ops->nvdotprodreal, x, y,
+                                                &err);
+    if (SUN_NV_LIKELY(err == SUN_SUCCESS)) { *result = real_result; }
+    SUNDIALS_MARK_FUNCTION_END(getSUNProfiler(x));
+    return err;
+  }
+  return nvDotProdRealSlow(x, y, result);
+}
+
+static SUN_NV_NOINLINE SUNErrCode nvDotProdSlow(N_Vector x, N_Vector y,
+                                                sunscalartype* result)
+{
+  SUNErrCode err = SUN_SUCCESS;
+  if (!result)
+  {
+    SUNHandleErrWithMsg(__LINE__, "N_VDotProd", __FILE__, "result is NULL",
+                        SUN_ERR_ARG_CORRUPT, x->sunctx);
+    return SUN_ERR_ARG_CORRUPT;
+  }
+  SUNDIALS_MARK_FUNCTION_BEGIN(getSUNProfiler(x));
+  nvDotPath path = nvDotPathGlobal(y);
+  /* A real dot is an exact fallback for matching real formats. The
+     build's scalar type alone cannot tell us what x and y store. Call the
+     slot, not N_VDotProdReal, which falls back to the scalar slot. */
+  if (path == NV_DOT_REAL && nvGetRealPrecision(x) == nvGetRealPrecision(y))
+  {
+    sunrealtype real_result = nvCallRealDotSlot(y->ops->nvdotprodreal, x, y,
+                                                &err);
+    if (err == SUN_SUCCESS) { *result = real_result; }
+  }
+  else
+  {
+    err = SUN_ERR_NOT_IMPLEMENTED;
+    SUNHandleErrWithMsg(__LINE__, "N_VDotProd", __FILE__,
+                        "Scalar dot fallback requires a real dot slot and "
+                        "matching real formats",
+                        err, x->sunctx);
+  }
+  SUNDIALS_MARK_FUNCTION_END(getSUNProfiler(x));
+  return err;
 }
 
 SUNErrCode N_VDotProd(N_Vector x, N_Vector y, sunscalartype* result)
 {
-  SUNErrCode err = SUN_SUCCESS;
-  SUNDIALS_MARK_FUNCTION_BEGIN(getSUNProfiler(x));
-  if (y->ops->nvdotprodscalar)
-  { err = y->ops->nvdotprodscalar(x, y, result); }
-  else
+  if (SUN_NV_LIKELY(result && y->ops->nvdotprodscalar))
   {
-    /* Legacy vectors have the configured scalar kind until format queries
-     * exist. */
-#if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
-    err = SUN_ERR_NOT_IMPLEMENTED;
-    SUNHandleErrWithMsg(__LINE__, __func__, __FILE__,
-                        "Scalar dot product is not implemented for complex data",
-                        err, x->sunctx);
-#else
-    err = N_VDotProdReal(x, y, result);
-#endif
+    SUNDIALS_MARK_FUNCTION_BEGIN(getSUNProfiler(x));
+    SUNErrCode err = y->ops->nvdotprodscalar(x, y, result);
+    SUNDIALS_MARK_FUNCTION_END(getSUNProfiler(x));
+    return err;
   }
-  SUNDIALS_MARK_FUNCTION_END(getSUNProfiler(x));
-  return err;
+  return nvDotProdSlow(x, y, result);
 }
 
 sunrealtype N_VMaxNorm(N_Vector x)
@@ -651,6 +827,8 @@ SUNErrCode N_VDotProdMulti(int nvec, N_Vector x, N_Vector* Y,
     ier = SUN_SUCCESS;
     for (i = 0; i < nvec; i++)
     {
+      /* The multi-dot conjugates each Y[i]. The scalar dot conjugates its
+         first argument, so pass Y[i] first. */
       ier = N_VDotProd(Y[i], x, &dotprods[i]);
       if (ier != SUN_SUCCESS) { break; }
     }
@@ -879,24 +1057,69 @@ SUNErrCode N_VLinearCombinationVectorArray(int nvec, int nsum, sunscalartype* c,
 
 SUNErrCode N_VDotProdLocalReal(N_Vector x, N_Vector y, sunrealtype* result)
 {
-  if (!y->ops->nvdotprodlocalreal)
+  SUNErrCode err = SUN_SUCCESS;
+  if (!result)
   {
-    SUNHandleErrWithMsg(__LINE__, __func__, __FILE__,
-                        "Real local dot product is not implemented",
-                        SUN_ERR_NOT_IMPLEMENTED, x->sunctx);
-    return SUN_ERR_NOT_IMPLEMENTED;
+    SUNHandleErrWithMsg(__LINE__, __func__, __FILE__, "result is NULL",
+                        SUN_ERR_ARG_CORRUPT, x->sunctx);
+    return SUN_ERR_ARG_CORRUPT;
   }
   SUNDIALS_MARK_FUNCTION_BEGIN(getSUNProfiler(x));
-  *result = y->ops->nvdotprodlocalreal(x, y);
+  if (y->ops->nvdotprodlocalreal)
+  {
+    sunrealtype real_result = nvCallRealDotSlot(y->ops->nvdotprodlocalreal, x,
+                                                y, &err);
+    if (err == SUN_SUCCESS) { *result = real_result; }
+  }
+  else if (y->ops->nvdotprodlocalscalar)
+  {
+    /* Re(x^H y) is the exact real dot for every format. */
+    sunscalartype scalar_result;
+    err = y->ops->nvdotprodlocalscalar(x, y, &scalar_result);
+    if (err == SUN_SUCCESS) { *result = SUN_REAL(scalar_result); }
+  }
+  else
+  {
+    err = SUN_ERR_NOT_IMPLEMENTED;
+    SUNHandleErrWithMsg(__LINE__, __func__, __FILE__,
+                        "Real local dot product is not implemented", err,
+                        x->sunctx);
+  }
   SUNDIALS_MARK_FUNCTION_END(getSUNProfiler(x));
-  return SUN_SUCCESS;
+  return err;
 }
 
 SUNErrCode N_VDotProdLocal(N_Vector x, N_Vector y, sunscalartype* result)
 {
   SUNErrCode err = SUN_SUCCESS;
+  if (!result)
+  {
+    SUNHandleErrWithMsg(__LINE__, __func__, __FILE__, "result is NULL",
+                        SUN_ERR_ARG_CORRUPT, x->sunctx);
+    return SUN_ERR_ARG_CORRUPT;
+  }
   SUNDIALS_MARK_FUNCTION_BEGIN(getSUNProfiler(x));
-  err = y->ops->nvdotprodlocalscalar(x, y, result);
+  nvDotPath path = nvDotPathLocal(y);
+  if (path == NV_DOT_SCALAR) { err = y->ops->nvdotprodlocalscalar(x, y, result); }
+  else
+  {
+    /* A real local dot is an exact fallback for matching real formats, as in
+       N_VDotProd. Call the slot, not N_VDotProdLocalReal, which falls back to
+       this slot. */
+    if (path == NV_DOT_REAL && nvGetRealPrecision(x) == nvGetRealPrecision(y))
+    {
+      sunrealtype real_result = nvCallRealDotSlot(y->ops->nvdotprodlocalreal, x,
+                                                  y, &err);
+      if (err == SUN_SUCCESS) { *result = real_result; }
+    }
+    else
+    {
+      err = SUN_ERR_NOT_IMPLEMENTED;
+      SUNHandleErrWithMsg(__LINE__, __func__, __FILE__,
+                          "Scalar local dot product is not implemented", err,
+                          x->sunctx);
+    }
+  }
   SUNDIALS_MARK_FUNCTION_END(getSUNProfiler(x));
   return (err);
 }
@@ -990,7 +1213,7 @@ SUNErrCode N_VDotProdMultiLocal(int nvec, N_Vector x, N_Vector* Y,
   {
     ier = x->ops->nvdotprodmultilocal(nvec, x, Y, dotprods);
   }
-  else if (x->ops->nvdotprodlocalscalar)
+  else if (nvDotPathLocal(x) == NV_DOT_SCALAR)
   {
     /* Multi-dot conjugates Y, unlike the scalar dot's first operand x. */
     for (i = 0; i < nvec; i++)
@@ -999,21 +1222,37 @@ SUNErrCode N_VDotProdMultiLocal(int nvec, N_Vector x, N_Vector* Y,
       if (ier != SUN_SUCCESS) { break; }
     }
   }
-#if !defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
-  else if (x->ops->nvdotprodlocalreal)
-  {
-    for (i = 0; i < nvec; i++)
-    {
-      dotprods[i] = x->ops->nvdotprodlocalreal(x, Y[i]);
-    }
-  }
-#endif
   else
   {
-    ier = SUN_ERR_NOT_IMPLEMENTED;
-    SUNHandleErrWithMsg(__LINE__, __func__, __FILE__,
-                        "Scalar local dot product is not implemented", ier,
-                        x->sunctx);
+    SUNPrecision precision = nvGetRealPrecision(x);
+    if (nvDotPathLocal(x) != NV_DOT_REAL || (nvec > 0 && !Y))
+    {
+      ier = SUN_ERR_NOT_IMPLEMENTED;
+    }
+    /* Reject the whole real fallback before writing any results. */
+    for (i = 0; ier == SUN_SUCCESS && i < nvec; i++)
+    {
+      if (precision != nvGetRealPrecision(Y[i]))
+      {
+        ier = SUN_ERR_NOT_IMPLEMENTED;
+      }
+    }
+    if (ier == SUN_SUCCESS)
+    {
+      for (i = 0; i < nvec; i++)
+      {
+        sunrealtype real_result =
+          nvCallRealDotSlot(x->ops->nvdotprodlocalreal, x, Y[i], &ier);
+        if (ier != SUN_SUCCESS) { break; }
+        dotprods[i] = real_result;
+      }
+    }
+    else
+    {
+      SUNHandleErrWithMsg(__LINE__, __func__, __FILE__,
+                          "Scalar local dot product is not implemented", ier,
+                          x->sunctx);
+    }
   }
 
   SUNDIALS_MARK_FUNCTION_END(getSUNProfiler(x));

@@ -141,7 +141,7 @@ The virtual table structure is defined as
       A NULL slot makes the generic wrapper return ``SUN_ERR_NOT_IMPLEMENTED``
       without writing the output, even when error checks are disabled.
 
-   .. c:member:: SUNErrCode (*nvdotprod)(N_Vector, N_Vector, sunscalartype*)
+   .. c:member:: SUNErrCode (*nvdotprodscalar)(N_Vector, N_Vector, sunscalartype*)
 
       The function implementing :c:func:`N_VDotProd`
 
@@ -233,7 +233,7 @@ The virtual table structure is defined as
       A NULL slot makes the generic wrapper return ``SUN_ERR_NOT_IMPLEMENTED``
       without writing the output, even when error checks are disabled.
 
-   .. c:member:: SUNErrCode (*nvdotprodlocal)(N_Vector, N_Vector, sunscalartype*)
+   .. c:member:: SUNErrCode (*nvdotprodlocalscalar)(N_Vector, N_Vector, sunscalartype*)
 
       The function implementing :c:func:`N_VDotProdLocal`
 

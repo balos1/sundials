@@ -44,12 +44,12 @@ void replace_host_array_pointer(N_Vector v, sunscalartype* ptr, nb::object owner
   auto vector_id = N_VGetVectorID(v);
   if (vector_id == SUNDIALS_NVEC_SERIAL)
   {
-    if (N_VGetLength(v) == 0 || N_VGetArrayPointer(v) == ptr) { return; }
+    if (N_VGetLength(v) == 0 || N_VGetArrayPointerRaw(v) == ptr) { return; }
 
     // Reserve the owner's entry before changing the pointer. If allocation
     // fails, the vector still points to its original array.
     nvector_detail::prepare_python_array_owners(v);
-    if (N_VReplaceArrayPointer_Serial(ptr, v) != SUN_SUCCESS)
+    if (N_VReplaceArrayPointerRaw_Serial(ptr, v) != SUN_SUCCESS)
     {
       throw sundials4py::error_returned(
         "Failed to replace the serial array pointer");
@@ -256,10 +256,30 @@ void bind_nvector(nb::module_& m)
 #include "sundials_nvector_generated.hpp"
 
   m.def(
-    "N_VDotProdComplex",
+    "N_VDotProd",
     [](N_Vector x, N_Vector y)
     {
       sunscalartype result{};
+      auto status = N_VDotProd(x, y, &result);
+      return std::make_tuple(status, result);
+    },
+    nb::arg("x"), nb::arg("y"));
+
+  m.def(
+    "N_VDotProdLocal",
+    [](N_Vector x, N_Vector y)
+    {
+      sunscalartype result{};
+      auto status = N_VDotProdLocal(x, y, &result);
+      return std::make_tuple(status, result);
+    },
+    nb::arg("x"), nb::arg("y"));
+
+  m.def(
+    "N_VDotProdComplex",
+    [](N_Vector x, N_Vector y)
+    {
+      suncomplextype result{};
       auto status = N_VDotProdComplex(x, y, &result);
       return std::make_tuple(status, result);
     },
@@ -269,7 +289,7 @@ void bind_nvector(nb::module_& m)
     "N_VDotProdLocalComplex",
     [](N_Vector x, N_Vector y)
     {
-      sunscalartype result{};
+      suncomplextype result{};
       auto status = N_VDotProdLocalComplex(x, y, &result);
       return std::make_tuple(status, result);
     },

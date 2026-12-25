@@ -28,6 +28,7 @@
 
 #include "sundials_logger_impl.h"
 #include "sundials_macros.h"
+#include "sundials_precision_impl.h"
 
 /* Internal utility routines */
 
@@ -123,12 +124,16 @@ static SUNErrCode GetUpdateNorm_FixedPoint(SUNNonlinearSolver NLS,
 SUNNonlinearSolver SUNNonlinSol_FixedPoint(N_Vector y, int m, SUNContext sunctx)
 {
   SUNFunctionBegin(sunctx);
+  SUNRequireFormat(sunVectorSupportsScalar(y) && N_VSupportsDotProd(y),
+                   "Fixed-point template requires a compatible scalar domain "
+                   "and a dot product",
+                   NULL);
   SUNNonlinearSolver NLS                       = NULL;
   SUNNonlinearSolverContent_FixedPoint content = NULL;
 
   /* Check that the supplied N_Vector supports all required operations */
   SUNAssertNull(y->ops->nvclone && y->ops->nvdestroy && y->ops->nvscale &&
-                  y->ops->nvlinearsum && y->ops->nvdotprodreal,
+                  y->ops->nvlinearsum && N_VSupportsDotProd(y),
                 SUN_ERR_ARG_INCOMPATIBLE);
 
   /* Create nonlinear linear solver */
@@ -194,6 +199,11 @@ SUNNonlinearSolver SUNNonlinSol_FixedPointSens(int count, N_Vector y, int m,
   SUNNonlinearSolver NLS = NULL;
   N_Vector w             = NULL;
 
+  SUNRequireFormat(sunVectorSupportsScalar(y) && N_VSupportsDotProd(y),
+                   "Fixed-point sensitivity template requires a compatible "
+                   "scalar domain and a dot product",
+                   NULL);
+
   /* create sensitivity vector wrapper */
   w = N_VNew_SensWrapper(count, y);
   SUNCheckLastErrNull();
@@ -251,13 +261,17 @@ SUNErrCode sunNonlinSolInitialize_FixedPoint(SUNNonlinearSolver NLS)
   by the Sys function provided to the nonlinear solver.
   ---------------------------------------------------------------------------*/
 
-int sunNonlinSolSolve_FixedPoint(SUNNonlinearSolver NLS,
-                                 SUNDIALS_MAYBE_UNUSED N_Vector y0,
+int sunNonlinSolSolve_FixedPoint(SUNNonlinearSolver NLS, N_Vector y0,
                                  N_Vector ycor, N_Vector w, sunrealtype tol,
                                  SUNDIALS_MAYBE_UNUSED sunbooleantype callSetup,
                                  void* mem)
 {
   SUNFunctionBegin(NLS->sunctx);
+  SUNRequireFormat(sunVectorSupportsScalar(y0) && sunVectorSupportsScalar(ycor) &&
+                     sunVectorSupportsScalar(w),
+                   "Incompatible solve vector scalar domain",
+                   SUN_ERR_ARG_INCOMPATIBLE);
+
   /* local variables */
   int retval;
   N_Vector yprev, gy, delta;

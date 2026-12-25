@@ -4,44 +4,77 @@
 
 ### Breaking Changes
 
-The unsuffixed dot product now has the signature
-`SUNErrCode N_VDotProd(N_Vector x, N_Vector y, sunscalartype* result)`;
-the former `N_VDotProdScalar` operation now uses this name. The former
-two-argument, direct `sunrealtype` return is replaced by
-`SUNErrCode N_VDotProdReal(N_Vector x, N_Vector y, sunrealtype* result)`, which
-stores the real part of the Hermitian inner product in every scalar
-configuration. Likewise, `N_VDotProdLocalScalar` becomes `N_VDotProdLocal`,
-and the real-valued local operation has the signature
-`SUNErrCode N_VDotProdLocalReal(N_Vector x, N_Vector y, sunrealtype* result)`.
-The same renaming applies to backend
-functions (for example, `N_VDotProd_Serial` becomes `N_VDotProdReal_Serial`
-and `N_VDotProdScalar_Serial` becomes `N_VDotProd_Serial`), and vtable slots:
-the real-returning `nvdotprod`/`nvdotprodlocal` become
-`nvdotprodreal`/`nvdotprodlocalreal`, while the status/output-pointer
-`nvdotprodscalar`/`nvdotprodlocalscalar` become `nvdotprod`/`nvdotprodlocal`.
-The native real backend functions and `nvdotprodreal`/`nvdotprodlocalreal`
-slots retain their two-argument, direct `sunrealtype` returns. Both generic
-real wrappers return `SUN_SUCCESS` after storing the backend result, or
-`SUN_ERR_NOT_IMPLEMENTED` without modifying the output
-when the corresponding slot is missing, even when error checks are disabled.
-Callers of all four generic APIs must pass an output pointer and check the
-returned status. Arithmetic and operand conjugation are preserved, as are
-scalar-API error propagation and output-sentinel behavior, including `SUN_ERR_NOT_IMPLEMENTED`
-without changing the output when the complex working-format scalar operation
-is missing. Real working-format vectors retain the exact `N_VDotProdReal`
-fallback; the local scalar operation has no generic fallback. These scalar-typed
-APIs remain separate from a future always-complex API. Norm, minimum, and
-maximum reductions are not converted to scalar-typed output-pointer interfaces.
+The unsuffixed dot products now have the signatures
+`SUNErrCode N_VDotProd(N_Vector x, N_Vector y, sunscalartype* result)` and
+`SUNErrCode N_VDotProdLocal(N_Vector x, N_Vector y, sunscalartype* result)` and
+store the scalar-typed inner product, conjugating `x`. The former two-argument,
+direct `sunrealtype` returns are replaced by
+`SUNErrCode N_VDotProdReal(N_Vector x, N_Vector y, sunrealtype* result)` and
+`SUNErrCode N_VDotProdLocalReal(N_Vector x, N_Vector y, sunrealtype* result)`,
+which store the real part of the Hermitian inner product in every scalar
+configuration. Backend functions are renamed the same way (for example, the
+former `N_VDotProd_Serial` is now `N_VDotProdReal_Serial`, and
+`N_VDotProd_Serial` is the new scalar-typed function). To eliminate silent
+function-pointer mismatches in C and Fortran, the former `nvdotprod` and
+`nvdotprodlocal` vtable slots have been removed and replaced by
+`nvdotprodscalar` and `nvdotprodlocalscalar` (which take the
+status/output-pointer scalar-typed signature), while the former real-returning
+operations move to the new `nvdotprodreal`/`nvdotprodlocalreal` slots (which
+keep the two-argument, direct `sunrealtype` return). Custom vectors must
+migrate their existing real dot functions to `nvdotprodreal` /
+`nvdotprodlocalreal` (or implement `nvdotprodscalar` /
+`nvdotprodlocalscalar`).
+When a real slot is missing, the generic real wrappers store the real part of
+the scalar operation, which is exact; with neither slot they return
+`SUN_ERR_NOT_IMPLEMENTED` without modifying the output, even when error checks
+are disabled. A failure inside a composite vector's real slot is reported
+through the returned status, and a `NULL` output pointer returns
+`SUN_ERR_ARG_CORRUPT`. Callers of all four generic APIs must pass an output
+pointer and check the returned status. Arithmetic and operand conjugation are
+preserved. Without a scalar operation, the global and local scalar wrappers
+fall back to the real operation only for matching real storage formats.
+An unavailable fallback returns `SUN_ERR_NOT_IMPLEMENTED` without changing
+the output. These scalar-typed APIs remain separate from the always-complex
+APIs. Norm, minimum, and maximum reductions are not converted to scalar-typed
+output-pointer interfaces.
 This generic-real wrapper change does not alter the unsuffixed scalar APIs.
 The Python `N_VDotProdReal(x, y)` and `N_VDotProdLocalReal(x, y)` adapters
 preserve their two-argument interfaces and Python `float` returns, converting
 non-success C status codes to exceptions rather than exposing status/output tuples.
+The Python `N_VDotProd`, `N_VDotProdLocal`, `N_VDotProdComplex`, and
+`N_VDotProdLocalComplex` bindings return `(status, result)` tuples; the complex
+variants return a Python `complex` in every build.
+
+Optional storage-precision and complex operation slots were appended to
+`N_Vector_Ops_` and `SUNMatrix_Ops_`. Existing member offsets are unchanged, but
+the tables are larger. Rebuild custom modules against the new headers and use
+`N_VNewEmpty` and `SUNMatNewEmpty` to allocate and initialize the tables, and `N_VCopyOps`
+and `SUNMatCopyOps` to copy them when cloning. The new storage-precision APIs
+expose scalar data only through pointers and make no by-value scalar ABI changes.
+
+`N_VectorContent_ManyVector_` and `N_VectorContent_MPIManyVector_` (also used
+by MPIPlusX) gained trailing cached members (`has_complex_data`, `precision`,
+and `all_local_dot`), which the constructors and clones agree across ranks.
+Rebuild code that depends on their layout. `N_VCloneWithPrecisions_ManyVector`
+and `N_VCloneWithPrecisions_MPIManyVector` take an explicit `num_subvectors`
+count to validate the `precisions` array length.
+
+`N_VectorContent_Serial` is now opaque. The Serial compatibility macros
+no longer expose writable content fields. Use `N_VGetLength` and
+`N_VGetArrayPointer` to access the length and elements,
+`N_VGetOwnData_Serial` to query ownership, and `N_VReplaceArrayPointer_Serial`
+(or `N_VReplaceArrayPointerRaw_Serial` / `N_VSetArrayPointerRaw`) to replace
+the backing array safely. The Python `N_VectorContent_Serial_` class is no
+longer exposed; the other Serial bindings are unchanged.
 
 Building SUNDIALS now requires a C++17-capable compiler in every configuration,
 including builds with C++ examples and optional C++ libraries disabled.
-`CMAKE_CXX_STANDARD` defaults to `17` and accepts `17`, `20`, or `23`;
+`CMAKE_CXX_STANDARD` defaults to `17` and accepts `17` or any newer standard;
 `CMAKE_CXX_STANDARD_REQUIRED` must be `ON`. The C API remains available to
-applications that do not enable C++.
+applications that do not enable C++. A parent project that adds SUNDIALS with
+`add_subdirectory` and sets `CMAKE_CXX_STANDARD` below `17` gets a warning
+instead of an error; its setting is left unchanged, and SUNDIALS C++ sources
+are still compiled as at least C++17.
 
 Functions marked with `SUNDIALS_DEPRECATED_EXPORT_MSG` or `[[deprecated]]` in
 prior releases have been removed and along with corresponding `_deprecated.h`
@@ -72,7 +105,112 @@ to match the configuration of the `sunscalartype` alias.
 
 ### New Features and Enhancements
 
-<<<<<<< HEAD
+ManyVector, MPIManyVector, and MPIPlusX now report their child storage formats
+and forward precision-aware cloning and conversion. A child-format mismatch
+in the query produces `SUN_PRECISION_COMPOSITE`. Packed buffers concatenate
+child payloads and still require a matching destination layout.
+
+Composite vectors forward always-complex coefficient operations to their
+children and support local and global complex dot products. MPI reductions
+use the configured complex scalar type rather than the child storage types.
+
+Serial vectors can now opt into real and complex single and double storage
+through `SUNDIALS_SERIAL_PRECISIONS`, subject to the working-precision limit.
+The default remains working-only. Tagged construction, cloning, conversion,
+and raw storage access are available through the precision APIs.
+
+Dense `SUNMatrix` objects can now opt into real and complex single and double
+storage through `SUNDIALS_SUNMATRIX_DENSE_PRECISIONS` (via
+`SUNDenseMatrixWithPrecision` or `SUNMatCloneWithPrecision`), supporting
+mixed-format `Zero`, `Copy`, `Convert`, `ScaleAdd`, `ScaleAddI`,
+`ScaleAddComplex`, `ScaleAddIComplex`, `Matvec`, and `HermitianTransposeVec`
+through the shared host storage engine. `SUNMatrixContent_Dense_` gained
+trailing `raw_data` and `precision` fields; rebuild code depending on its
+layout.
+
+Serial mixed-precision arithmetic now selects its compute width per operation.
+Scalar-carrying operations use the operand and output scalar minima, real
+reductions accumulate in working real precision, and complex dot products
+accumulate in working complex precision. Complex coefficients with a nonzero
+imaginary part targeting real storage are rejected with
+`SUN_ERR_ARG_INCOMPATIBLE` in both Debug and Release builds. Added
+`N_VReplaceArrayPointerRaw_Serial` and `N_VMakeWithPrecision_Serial`;
+`N_VSetArrayPointerRaw` uses the same ownership-safe replacement semantics
+across all storage formats.
+
+Static library targets now propagate the C++ runtime to C and Fortran
+consumers when their objects require it, including objects embedded from
+other SUNDIALS libraries. C and Fortran applications can link C++-implemented
+SUNDIALS static libraries without naming the C++ runtime themselves. The
+runtime is exported by library name only, without toolchain directories.
+
+Added 16 NVECTOR and two SUNMatrix complex operations in both REAL and
+COMPLEX builds, without changing the regular operations. By-value coefficients
+use `SUNComplexCoefficient`, a portable C/C++ `{ re, im }` value struct with
+`SUNComplexCoeff`, `SUNComplexToCoeff`, and `SUNComplexFromCoeff` helpers.
+Coefficient arrays and results use `suncomplextype*`. Dedicated slots take
+precedence and return their status. Otherwise, COMPLEX builds use the regular
+operations unchanged. REAL fallback requires registered real storage formats;
+unsupported domains return `SUN_ERR_NOT_IMPLEMENTED` before modifying outputs.
+When targeting real storage, any coefficient with a nonzero imaginary part is
+rejected with `SUN_ERR_ARG_INCOMPATIBLE` before modifying outputs; real-valued
+coefficients use their real part, and dot products are promoted with zero
+imaginary part. The complex allreduce instead preserves both components using a
+single real collective with twice the complex entry count.
+
+Added format checks at package initialization and solver boundaries. Package
+state inputs (templates, initial conditions, tolerance, constraint, and id
+vectors, and solution output vectors) and third-party backends require the
+working format. In REAL builds the built-in iterative and fixed-point solvers
+reject complex templates at construction, and complex operands at solve start
+and when scaling vectors are set, rather than applying real scalar arithmetic
+to them. The Gram-Schmidt and QR utilities (`SUNModifiedGS`, `SUNClassicalGS`,
+and `SUNQRAdd_*`) do not check operand formats; callers must pass vectors in
+the build's scalar domain.
+In REAL builds, a vector that reports a non-working precision that is not
+registered in its `SUNContext`, or that has no `SUNContext`, is now treated as
+complex data and is rejected by solver constructors.
+
+Added `N_VSupportsDotProd` and `N_VSupportsDotProdLocal`, non-collective
+queries that report whether `N_VDotProd` or `N_VDotProdLocal` can be computed
+for vectors like a given vector: the scalar operation exists, or the real
+operation exists and the vector stores a real format. They use the same rule
+as the dot dispatch, and solvers should use them instead of testing the
+operation slots directly.
+
+Added `N_VSupportsScalar`, a non-collective query that reports whether a
+vector's data fits the build's scalar domain (always true in COMPLEX builds).
+In REAL builds the Krylov, fixed-point, and Auto solver constructors require
+`N_VSupportsScalar` and `N_VSupportsDotProd` for their template, and the
+Newton constructors require `N_VSupportsScalar`. These checks are not
+collective: MPIManyVector and MPIPlusX agree their complex-data status across
+ranks when they are constructed, and the `nvhascomplexdata` operation of a
+custom composite vector must return the same value on every rank.
+
+Added per-backend mixed-precision format requests and compile-time half and
+bfloat16 capability probes. Requested formats are reported separately from
+formats implemented by the current kernels.
+
+Added a `SUNContext` precision format registry in `sundials/sundials_precision.h`
+for looking up built-in format descriptors and registering custom descriptors.
+The registry provides metadata only: it does not imply backend format support,
+change vectors, or provide host conversion hooks.
+
+Added generic NVECTOR and SUNMatrix APIs to query storage formats, clone at a
+requested format without copying values, convert into an existing destination,
+and access raw storage. Conversion dispatches to the destination backend, which
+checks dimensions before modifying the destination; the generic APIs do not
+expand backend format support. NVECTOR also has raw host
+and device setters and exact-match typed getters for `float`, `double`,
+`suncomplexfloat`, and `suncomplexdouble`, with matching C++ helpers. Storage
+pointer getters can return `NULL`, even for a supported format.
+
+Added `N_VMakeWithPrecision_Serial`, `N_VMakeWithPrecision_Cuda`,
+`N_VMakeManagedWithPrecision_Cuda`, `N_VMakeWithPrecision_Hip`, and
+`N_VMakeManagedWithPrecision_Hip`. These constructors borrow the supplied
+storage and accept only the configured working format; CUDA and HIP remain
+real-only.
+
 Migrated KINSOL examples from vector/matrix content macros to accessor
 functions, including OpenMP and SuperLU_MT variants.
 
@@ -84,7 +222,8 @@ functions, preserving cached data pointers and matrix column indexing.
 
 Migrated CVODE and CVODES examples from vector/matrix content macros to
 accessor functions, preferring generic N_Vector routines where available.
-Content macro definitions and public structs remain pending separate removal.
+Except for the now-opaque Serial content (see Breaking Changes), content macro
+definitions and public structs remain pending separate removal.
 
 Migrated unit-test and benchmark vector/matrix content accesses to accessor
 functions, preferring generic N_Vector routines where available. The Trilinos
@@ -112,22 +251,11 @@ Added borrowed execution-policy getters for CUDA/HIP vectors and a SYCL queue
 getter. CVODE fused GPU kernels and SYCL consumers now use these accessors
 instead of reading vector content structs.
 
-Added `N_VGetNumThreads_OpenMP` and `N_VGetNumThreads_Pthreads` to query
-vector thread counts without accessing content macros or structs.
+Added `N_VGetNumThreads_OpenMP` to query vector thread counts without accessing
+content macros or structs.
 Added SuperLU_MT linear solver support in sundials4py.
 
-Renamed the unreleased scalar-typed dot-product APIs to `N_VDotProdScalar`
-and `N_VDotProdLocalScalar`, including their N_Vector operation slots.
-Their result type remains `sunscalartype`. Added `N_VDotProdReal` and
-`N_VDotProdLocalReal` as explicit aliases for the existing real-part dot
-products. Arithmetic and fallback behavior are unchanged.
-
->>>>>>> 03c6a9e65 (NVector: Finalize scalar and real dot-product APIs)
-=======
-Added a `SUNContext` precision format registry in `sundials/sundials_precision.h`
-for looking up built-in format descriptors and registering custom descriptors.
-The registry provides metadata only: it does not imply backend format support,
-change vectors, or provide host conversion hooks.Reorganized the ARKODE, CVODE(S), IDA(S), and KINSOL examples by problem with
+Reorganized the ARKODE, CVODE(S), IDA(S), and KINSOL examples by problem with
 subdirectories for each problem variant. The subdirectories contain the example
 source, input files, scripts, and reference output. The old example Makefiles
 are no longer installed; use the installed CMakeLists.txt files instead.
@@ -142,7 +270,7 @@ useful when using the Fortran 2003 interfaces.
 Added optional Thrust based reduction implementations to the HIP `N_Vector`.
 These are enabled by setting the new CMake option
 `SUNDIALS_ENABLE_THRUST_REDUCTIONS` to `ON`, which requires building with C++17
-or later, and are used by selecting the new `SUNHipThrustExecPolicy` reduction
+or later (the SUNDIALS minimum), and are used by selecting the new `SUNHipThrustExecPolicy` reduction
 execution policy.
 
 Updated `ARKodeGetReturnFlagName`, `CVodeGetReturnFlagName`,
@@ -176,12 +304,19 @@ ManyVector local dot product returns `SUN_ERR_NOT_IMPLEMENTED` when a
 distributed subvector has no local dot product, instead of calling a
 collective operation.
 
-The scalar dot product now reports `SUN_ERR_NOT_IMPLEMENTED` when a complex
-working-format vector lacks its scalar-dot operation, instead of silently
-discarding imaginary contributions. Real working-format vectors retain the
-exact real-dot fallback. Multi-dot and ManyVector forwarding propagate these
-errors even when error checks are disabled; collective subvector fallbacks
-are called by all participating ranks.
+Scalar dot products no longer fall back to real-dot operations for complex
+or mismatched storage formats. `N_VDotProdMultiLocal` checks every input
+format before using the real-local fallback, returning `SUN_ERR_NOT_IMPLEMENTED`
+without writing any results if the fallback is unsupported. Multi-dot and
+ManyVector forwarding propagate scalar-dot errors even when error checks are
+disabled; collective subvector fallbacks are called by all participating ranks.
+
+In Serial builds with more than one storage format, disabling the fused and
+vector array operations no longer bypasses the working-format kernels when
+every operand has the working format, so it no longer changes behavior. The
+one exception is `N_VDotProdMulti` with `nvec == 0`, which returns
+`SUN_SUCCESS` without checking its operands when fused operations are
+disabled.
 
 The Newton nonlinear solver now reports missing required callbacks during
 initialization in all build configurations, preventing NULL callback crashes
@@ -863,7 +998,6 @@ in ARKODE to utilize more efficient methods:
 | 5th Order Implicit | `ARKODE_ARK548L2SA_DIRK_8_4_5`                                   | `ARKODE_ESDIRK547L2SA2_7_4_5`                                      |
 | 4th Order ARK      | `ARKODE_ARK436L2SA_ERK_6_3_4` and `ARKODE_ARK436L2SA_DIRK_6_3_4` | `ARKODE_ARK437L2SA_ERK_7_3_4` and `ARKODE_ARK437L2SA_DIRK_7_3_4`   |
 | 5th Order ARK      | `ARKODE_ARK548L2SA_ERK_8_4_5` and `ARKODE_ARK548L2SA_DIRK_8_4_5` | `ARKODE_ARK548L2SAb_ERK_8_4_5` and `ARKODE_ARK548L2SAb_DIRK_8_4_5` |
-
 
 The old default methods can be loaded using the functions `ERKStepSetTableName`
 or `ERKStepSetTableNum` with ERKStep and `ARKStepSetTableName` or

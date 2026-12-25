@@ -242,10 +242,16 @@ int main(int argc, char* argv[])
   {
     sunrealtype (*global)(N_Vector, N_Vector) = Y->ops->nvdotprodreal;
     sunrealtype (*local)(N_Vector, N_Vector) = Y->ops->nvdotprodlocalreal;
+    SUNErrCode (*scalar_global)(N_Vector, N_Vector, sunscalartype*) =
+      Y->ops->nvdotprodscalar;
+    SUNErrCode (*scalar_local)(N_Vector, N_Vector, sunscalartype*) =
+      Y->ops->nvdotprodlocalscalar;
     sunrealtype dot = SUN_RCONST(-1.0);
 
     Y->ops->nvdotprodreal = NULL;
     Y->ops->nvdotprodlocalreal = NULL;
+    Y->ops->nvdotprodscalar = NULL;
+    Y->ops->nvdotprodlocalscalar = NULL;
     fails += N_VDotProdReal(X, Y, &dot) != SUN_ERR_NOT_IMPLEMENTED;
     fails += dot != SUN_RCONST(-1.0);
     fails += SUNContext_GetLastError(sunctx) != SUN_ERR_NOT_IMPLEMENTED;
@@ -254,6 +260,8 @@ int main(int argc, char* argv[])
     fails += SUNContext_GetLastError(sunctx) != SUN_ERR_NOT_IMPLEMENTED;
     Y->ops->nvdotprodreal = global;
     Y->ops->nvdotprodlocalreal = local;
+    Y->ops->nvdotprodscalar = scalar_global;
+    Y->ops->nvdotprodlocalscalar = scalar_local;
   }
 
   /* Standard vector operation tests */

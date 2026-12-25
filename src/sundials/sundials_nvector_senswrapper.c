@@ -25,7 +25,15 @@
 #include <sundials/sundials_nvector.h>
 #include <sundials/sundials_nvector_senswrapper.h>
 
+#include "sundials_precision_impl.h"
+
 #define ZERO SUN_RCONST(0.0)
+
+static SUNComm nvGetCommunicator_SensWrapper(N_Vector v);
+static SUNPrecision nvGetPrecision_SensWrapper(N_Vector v);
+#if defined(SUNDIALS_SCALAR_TYPE_REAL)
+static sunbooleantype nvHasComplexData_SensWrapper(N_Vector v);
+#endif
 
 /*==============================================================================
   Constructors
@@ -50,9 +58,14 @@ N_Vector N_VNewEmpty_SensWrapper(int nvecs, SUNContext sunctx)
 
   /* Attach operations */
 
-  v->ops->nvclone      = N_VClone_SensWrapper;
-  v->ops->nvcloneempty = N_VCloneEmpty_SensWrapper;
-  v->ops->nvdestroy    = N_VDestroy_SensWrapper;
+  v->ops->nvclone           = N_VClone_SensWrapper;
+  v->ops->nvcloneempty      = N_VCloneEmpty_SensWrapper;
+  v->ops->nvdestroy         = N_VDestroy_SensWrapper;
+  v->ops->nvgetcommunicator = nvGetCommunicator_SensWrapper;
+  v->ops->nvgetprecision    = nvGetPrecision_SensWrapper;
+#if defined(SUNDIALS_SCALAR_TYPE_REAL)
+  v->ops->nvhascomplexdata = nvHasComplexData_SensWrapper;
+#endif
 
   /* standard vector operations */
   v->ops->nvlinearsum      = N_VLinearSum_SensWrapper;
@@ -63,7 +76,7 @@ N_Vector N_VNewEmpty_SensWrapper(int nvecs, SUNContext sunctx)
   v->ops->nvabs            = N_VAbs_SensWrapper;
   v->ops->nvinv            = N_VInv_SensWrapper;
   v->ops->nvaddconst       = N_VAddConst_SensWrapper;
-  v->ops->nvdotprodreal        = N_VDotProdReal_SensWrapper;
+  v->ops->nvdotprodreal   = N_VDotProdReal_SensWrapper;
   v->ops->nvdotprodscalar = N_VDotProd_SensWrapper;
   v->ops->nvmaxnorm        = N_VMaxNorm_SensWrapper;
   v->ops->nvwrmsnormmask   = N_VWrmsNormMask_SensWrapper;
@@ -133,6 +146,49 @@ N_Vector N_VNew_SensWrapper(int count, N_Vector w)
   return (v);
 }
 
+/* Return the communicator of the first wrapped vector that has one. Sensitivity
+   wrappers clone one template, so their children share a communicator. */
+static SUNComm nvGetCommunicator_SensWrapper(N_Vector v)
+{
+  for (int i = 0; i < NV_NVECS_SW(v); i++)
+  {
+    N_Vector child = NV_VEC_SW(v, i);
+    if (child)
+    {
+      SUNComm comm = N_VGetCommunicator(child);
+      if (comm != SUN_COMM_NULL) { return comm; }
+    }
+  }
+  return SUN_COMM_NULL;
+}
+
+static SUNPrecision nvGetPrecision_SensWrapper(N_Vector v)
+{
+  SUNPrecision common = SUN_PRECISION_NONE;
+  for (int i = 0; i < NV_NVECS_SW(v); i++)
+  {
+    N_Vector child = NV_VEC_SW(v, i);
+    if (!child) { continue; }
+    SUNPrecision p = N_VGetPrecision(child);
+    if (p == SUN_PRECISION_NONE) { return SUN_PRECISION_NONE; }
+    if (common == SUN_PRECISION_NONE) { common = p; }
+    else if (common != p) { return SUN_PRECISION_COMPOSITE; }
+  }
+  return common == SUN_PRECISION_NONE ? SUN_PRECISION_WORKING : common;
+}
+
+#if defined(SUNDIALS_SCALAR_TYPE_REAL)
+/* This is a local query. It must not enter a collective. */
+static sunbooleantype nvHasComplexData_SensWrapper(N_Vector v)
+{
+  for (int i = 0; i < NV_NVECS_SW(v); i++)
+  {
+    if (!sunVectorSupportsScalar(NV_VEC_SW(v, i))) { return SUNTRUE; }
+  }
+  return SUNFALSE;
+}
+#endif
+
 /*==============================================================================
   Clone operations
   ============================================================================*/
@@ -165,50 +221,8 @@ N_Vector N_VCloneEmpty_SensWrapper(N_Vector w)
     return (NULL);
   }
 
-  ops->nvgetvectorid           = w->ops->nvgetvectorid;
-  ops->nvclone                 = w->ops->nvclone;
-  ops->nvcloneempty            = w->ops->nvcloneempty;
-  ops->nvdestroy               = w->ops->nvdestroy;
-  ops->nvgetarraypointer       = w->ops->nvgetarraypointer;
-  ops->nvgetdevicearraypointer = w->ops->nvgetdevicearraypointer;
-  ops->nvsetarraypointer       = w->ops->nvsetarraypointer;
-  ops->nvsetdevicearraypointer = w->ops->nvsetdevicearraypointer;
-
-  /* standard vector operations */
-  ops->nvlinearsum      = w->ops->nvlinearsum;
-  ops->nvconst          = w->ops->nvconst;
-  ops->nvprod           = w->ops->nvprod;
-  ops->nvdiv            = w->ops->nvdiv;
-  ops->nvscale          = w->ops->nvscale;
-  ops->nvabs            = w->ops->nvabs;
-  ops->nvinv            = w->ops->nvinv;
-  ops->nvaddconst       = w->ops->nvaddconst;
-  ops->nvdotprodreal        = w->ops->nvdotprodreal;
-  ops->nvdotprodscalar = w->ops->nvdotprodscalar;
-  ops->nvmaxnorm        = w->ops->nvmaxnorm;
-  ops->nvwrmsnormmask   = w->ops->nvwrmsnormmask;
-  ops->nvwrmsnorm       = w->ops->nvwrmsnorm;
-  ops->nvmin            = w->ops->nvmin;
-  ops->nvwl2norm        = w->ops->nvwl2norm;
-  ops->nvl1norm         = w->ops->nvl1norm;
-  ops->nvcompare        = w->ops->nvcompare;
-  ops->nvinvtest        = w->ops->nvinvtest;
-  ops->nvconstrmask     = w->ops->nvconstrmask;
-  ops->nvminquotient    = w->ops->nvminquotient;
-
-  /* fused vector operations */
-  ops->nvlinearcombination = w->ops->nvlinearcombination;
-  ops->nvscaleaddmulti     = w->ops->nvscaleaddmulti;
-  ops->nvdotprodmulti      = w->ops->nvdotprodmulti;
-
-  /* vector array operations */
-  ops->nvlinearsumvectorarray         = w->ops->nvlinearsumvectorarray;
-  ops->nvscalevectorarray             = w->ops->nvscalevectorarray;
-  ops->nvconstvectorarray             = w->ops->nvconstvectorarray;
-  ops->nvwrmsnormvectorarray          = w->ops->nvwrmsnormvectorarray;
-  ops->nvwrmsnormmaskvectorarray      = w->ops->nvwrmsnormmaskvectorarray;
-  ops->nvscaleaddmultivectorarray     = w->ops->nvscaleaddmultivectorarray;
-  ops->nvlinearcombinationvectorarray = w->ops->nvlinearcombinationvectorarray;
+  /* Copy all operation slots from w to v */
+  *ops = *(w->ops);
 
   /* Create content */
   content = NULL;
@@ -235,9 +249,11 @@ N_Vector N_VCloneEmpty_SensWrapper(N_Vector w)
   /* initialize vector array to null */
   for (i = 0; i < NV_NVECS_SW(w); i++) { content->vecs[i] = NULL; }
 
-  /* Attach content and ops */
+  /* Attach content and ops. The clone shares the wrapper's context. Generic
+     functions read it, and malloc does not initialize it. */
   v->content = content;
   v->ops     = ops;
+  v->sunctx  = w->sunctx;
 
   return (v);
 }
@@ -307,20 +323,39 @@ void N_VDestroy_SensWrapper(N_Vector v)
 
 N_Vector N_VGetSubvector_SensWrapper(N_Vector v, int i)
 {
+  if (!v || !v->content || i < 0 || i >= NV_NVECS_SW(v))
+  {
+    if (v && v->sunctx)
+    {
+      const sunbooleantype corrupt = !v->content;
+      SUNHandleErrWithMsg(__LINE__, __func__, __FILE__,
+                          corrupt ? "Invalid wrapper" : "Invalid subvector index",
+                          corrupt ? SUN_ERR_ARG_CORRUPT : SUN_ERR_ARG_OUTOFRANGE,
+                          v->sunctx);
+    }
+    return NULL;
+  }
   return NV_VEC_SW(v, i);
 }
 
 N_Vector* N_VGetSubvectors_SensWrapper(N_Vector v)
 {
+  if (!v || !v->content)
+  {
+    if (v && v->sunctx)
+    {
+      SUNHandleErrWithMsg(__LINE__, __func__, __FILE__, NULL,
+                          SUN_ERR_ARG_CORRUPT, v->sunctx);
+    }
+    return NULL;
+  }
   return NV_VECS_SW(v);
 }
 
 SUNErrCode N_VSetSubvector_SensWrapper(N_Vector v, int i, N_Vector subvector)
 {
-  if (!v || !v->content || i < 0 || i >= NV_NVECS_SW(v))
-  {
-    return SUN_ERR_ARG_OUTOFRANGE;
-  }
+  if (!v || !v->content) { return SUN_ERR_ARG_CORRUPT; }
+  if (i < 0 || i >= NV_NVECS_SW(v)) { return SUN_ERR_ARG_OUTOFRANGE; }
   /* An owning wrapper would lose its current vector and later destroy the
      borrowed replacement. */
   if (NV_OWN_VECS_SW(v)) { return SUN_ERR_ARG_INCOMPATIBLE; }

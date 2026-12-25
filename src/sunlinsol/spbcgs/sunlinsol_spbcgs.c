@@ -31,6 +31,7 @@
 
 #include "sundials_cli.h"
 #include "sundials_macros.h"
+#include "sundials_precision_impl.h"
 
 #define ZERO SUN_RCONST(0.0)
 #define ONE  SUN_RCONST(1.0)
@@ -107,6 +108,10 @@ SUNLinearSolver SUNLinSol_SPBCGS(N_Vector y, int pretype, int maxl,
                                  SUNContext sunctx)
 {
   SUNFunctionBegin(sunctx);
+  SUNRequireFormat(sunVectorSupportsScalar(y) && N_VSupportsDotProd(y),
+                   "SPBCGS template requires a compatible scalar domain and "
+                   "a dot product",
+                   NULL);
   SUNLinearSolver S;
   SUNLinearSolverContent_SPBCGS content;
 
@@ -121,7 +126,7 @@ SUNLinearSolver SUNLinSol_SPBCGS(N_Vector y, int pretype, int maxl,
   /* check that the supplied N_Vector supports all requisite operations */
   SUNAssertNull((y->ops->nvclone) && (y->ops->nvdestroy) &&
                   (y->ops->nvlinearsum) && (y->ops->nvprod) &&
-                  (y->ops->nvdiv) && (y->ops->nvscale) && (y->ops->nvdotprodreal),
+                  (y->ops->nvdiv) && (y->ops->nvscale) && N_VSupportsDotProd(y),
                 SUN_ERR_ARG_INCOMPATIBLE);
 
   /* Create linear solver */
@@ -383,6 +388,10 @@ SUNErrCode sunLinSolSetScalingVectors_SPBCGS(SUNLinearSolver S, N_Vector s1,
                                              N_Vector s2)
 {
   SUNFunctionBegin(S->sunctx);
+  SUNRequireFormat(sunVectorSupportsScalar(s1) && sunVectorSupportsScalar(s2),
+                   "Incompatible scaling vector scalar domain",
+                   SUN_ERR_ARG_INCOMPATIBLE);
+
   /* set N_Vector pointers to integrator-supplied scaling vectors,
      and return with success */
   SPBCGS_CONTENT(S)->s1 = s1;
@@ -431,6 +440,10 @@ int sunLinSolSolve_SPBCGS(SUNLinearSolver S, SUNDIALS_MAYBE_UNUSED SUNMatrix A,
                           N_Vector x, N_Vector b, sunrealtype delta)
 {
   SUNFunctionBegin(S->sunctx);
+
+  SUNRequireFormat(sunVectorSupportsScalar(x) && sunVectorSupportsScalar(b),
+                   "Incompatible solve vector scalar domain",
+                   SUN_ERR_ARG_INCOMPATIBLE);
 
   /* local data and shortcut variables */
   sunscalartype alpha, beta, omega, omega_denom, beta_denom, beta_num;

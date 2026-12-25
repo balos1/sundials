@@ -73,6 +73,17 @@ foreach(example_tuple ${sunmatrix_dense_examples})
 
 endforeach(example_tuple ${sunmatrix_dense_examples})
 
+# Mixed-precision dense SUNMatrix unit test
+sundials_add_executable(test_sunmatrix_dense_formats
+                        test_sunmatrix_dense_formats.cpp)
+target_link_libraries(
+  test_sunmatrix_dense_formats PRIVATE sundials_nvecserial
+                                       sundials_sunmatrixdense
+                                       sundials_sunmatrixsparse)
+sundials_add_test(
+  test_sunmatrix_dense_formats test_sunmatrix_dense_formats
+  NO_DIFF)
+
 # Add the build and install targets for each example
 foreach(example_tuple ${sunmatrix_dense_fortran_examples})
 

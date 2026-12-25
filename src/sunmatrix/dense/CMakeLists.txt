@@ -23,7 +23,7 @@ install(CODE "MESSAGE(\"\nInstall SUNMATRIX_DENSE\n\")")
 # Add the sunmatrix_dense library
 sundials_add_library(
   sundials_sunmatrixdense
-  SOURCES sunmatrix_dense.c
+  SOURCES sunmatrix_dense.c sunmatrix_dense.cpp sunmatrix_dense_kernels.cpp
   HEADERS ${SUNDIALS_SOURCE_DIR}/include/sunmatrix/sunmatrix_dense.h
   INCLUDE_SUBDIR sunmatrix
   LINK_LIBRARIES PUBLIC sundials_core

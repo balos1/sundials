@@ -28,9 +28,11 @@ defines the *content* field of ``SUNMatrix`` to be the following structure:
    struct SUNMatrixContent_Dense_ {
      sunindextype M;
      sunindextype N;
-     sunrealtype *data;
+     sunscalartype *data;
      sunindextype ldata;
-     sunrealtype **cols;
+     sunscalartype **cols;
+     void *raw_data;
+     SUNPrecision precision;
    };
 
 These entries of the *content* field contain the following information:
@@ -211,8 +213,28 @@ following additional user-callable routines:
 .. c:function:: SUNMatrix SUNDenseMatrix(sunindextype M, sunindextype N, SUNContext sunctx)
 
    This constructor function creates and allocates memory for a dense
-   ``SUNMatrix``.  Its arguments are the number of rows, ``M``, and
-   columns, ``N``, for the dense matrix.
+   ``SUNMatrix`` at working precision.  Its arguments are the number of rows,
+   ``M``, and columns, ``N``, for the dense matrix.
+
+
+.. c:function:: SUNMatrix SUNDenseMatrixWithPrecision(sunindextype M, sunindextype N, SUNPrecision precision, SUNContext sunctx)
+
+   Allocates a zero-initialized dense ``SUNMatrix`` in a compiled storage
+   format. Additional single, double, complex single, and complex double
+   formats are selected with ``SUNDIALS_SUNMATRIX_DENSE_PRECISIONS``.
+   Unavailable formats return ``NULL`` and report ``SUN_ERR_ARG_INCOMPATIBLE``.
+
+   Legacy typed accessors (:c:func:`SUNDenseMatrix_Data`,
+   :c:func:`SUNDenseMatrix_Cols`, :c:func:`SUNDenseMatrix_Column`) require
+   working-precision storage; use :c:func:`SUNMatGetDataRaw` for non-working
+   storage. In builds with multiple dense formats, :c:func:`SUNMatZero`,
+   :c:func:`SUNMatCopy`, :c:func:`SUNMatConvert`, :c:func:`SUNMatScaleAdd`,
+   :c:func:`SUNMatScaleAddI`, :c:func:`SUNMatScaleAddComplex`,
+   :c:func:`SUNMatScaleAddIComplex`, :c:func:`SUNMatMatvec`, and
+   :c:func:`SUNMatHermitianTransposeVec` support mixed-format operands (width
+   changes and real-to-complex promotion) and reject complex-to-real projection
+   or nonzero imaginary coefficients targeting real storage with
+   ``SUN_ERR_ARG_INCOMPATIBLE``.
 
 
 .. c:function:: void SUNDenseMatrix_Print(SUNMatrix A, FILE* outfile)

@@ -52,6 +52,8 @@ struct SUNMatrixContent_Dense_
   sunscalartype* data;
   sunindextype ldata;
   sunscalartype** cols;
+  void* raw_data;
+  SUNPrecision precision;
 };
 
 typedef struct SUNMatrixContent_Dense_* SUNMatrixContent_Dense;
@@ -82,6 +84,19 @@ typedef struct SUNMatrixContent_Dense_* SUNMatrixContent_Dense;
 
 SUNDIALS_EXPORT SUNMatrix SUNDenseMatrix(sunindextype M, sunindextype N,
                                          SUNContext sunctx);
+
+/* Allocate a zero-initialized dense matrix in a compiled storage format
+   (configured via SUNDIALS_SUNMATRIX_DENSE_PRECISIONS). Legacy typed accessors
+   (SUNDenseMatrix_Data, SUNDenseMatrix_Cols, SUNDenseMatrix_Column) require
+   working precision; use SUNMatGetDataRaw for non-working storage.
+   Mixed-format arithmetic (Copy, ScaleAdd, ScaleAddI, Matvec,
+   HermitianTransposeVec) and SUNMatConvert allow width changes and
+   real-to-complex promotion, and reject complex-to-real projection or nonzero
+   imaginary coefficients targeting real storage with SUN_ERR_ARG_INCOMPATIBLE. */
+SUNDIALS_EXPORT SUNMatrix SUNDenseMatrixWithPrecision(sunindextype M,
+                                                      sunindextype N,
+                                                      SUNPrecision precision,
+                                                      SUNContext sunctx);
 
 SUNDIALS_EXPORT void SUNDenseMatrix_Print(SUNMatrix A, FILE* outfile);
 

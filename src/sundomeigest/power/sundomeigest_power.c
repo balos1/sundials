@@ -26,6 +26,7 @@
 
 #include "sundials_logger_impl.h"
 #include "sundials_macros.h"
+#include "sundials_precision_impl.h"
 
 #ifndef MAX_DQITERS
 #define MAX_DQITERS 3
@@ -86,11 +87,15 @@ SUNDomEigEstimator SUNDomEigEstimator_Power(N_Vector q, long int max_iters,
   /* Input vector must be non-NULL */
   SUNAssertNull(q, SUN_ERR_ARG_CORRUPT);
   SUNAssertNull(q->ops, SUN_ERR_ARG_CORRUPT);
+  SUNRequireFormat(sunVectorSupportsScalar(q) && N_VSupportsDotProd(q),
+                   "Power estimator template requires a compatible scalar "
+                   "domain and a dot product",
+                   NULL);
 
   /* Check for required vector operations */
   SUNAssertNull(q->ops->nvclone, SUN_ERR_ARG_INCOMPATIBLE);
   SUNAssertNull(q->ops->nvdestroy, SUN_ERR_ARG_INCOMPATIBLE);
-  SUNAssertNull(q->ops->nvdotprodreal, SUN_ERR_ARG_INCOMPATIBLE);
+  SUNAssertNull(N_VSupportsDotProd(q), SUN_ERR_ARG_INCOMPATIBLE);
   SUNAssertNull(q->ops->nvscale, SUN_ERR_ARG_INCOMPATIBLE);
 
   /* Check if q != 0 vector */

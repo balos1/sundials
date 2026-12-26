@@ -53,6 +53,7 @@
 #include <sundials/sundials_config.h>
 #include <sundials/sundials_context.h>
 #include <sundials/sundials_errors.h>
+#include <sundials/sundials_precision.h>
 #include <sundials/sundials_types.h>
 
 #ifdef __cplusplus /* wrapper to enable C++ usage */
@@ -197,6 +198,53 @@ struct N_Vector_Ops_
   /* Debugging functions (called when SUNDIALS_DEBUG_PRINTVEC is defined). */
   void (*nvprint)(N_Vector);
   void (*nvprintfile)(N_Vector, FILE*);
+
+  /* Optional storage precision operations. Conversion dispatches on the
+     destination, but takes the source as its first argument. */
+  SUNPrecision (*nvgetprecision)(N_Vector);
+  N_Vector (*nvclonewithprecision)(N_Vector, SUNPrecision);
+  SUNErrCode (*nvconvert)(N_Vector, N_Vector);
+  void* (*nvgetarraypointerraw)(N_Vector);
+  void* (*nvgetdevicearraypointerraw)(N_Vector);
+  SUNErrCode (*nvsetarraypointerraw)(void*, N_Vector);
+  SUNErrCode (*nvsetdevicearraypointerraw)(void*, N_Vector);
+
+  /* Optional complex-coefficient and complex-result operations. */
+  SUNErrCode (*nvlinearsumcomplex)(SUNComplexCoefficient, N_Vector,
+                                   SUNComplexCoefficient, N_Vector, N_Vector);
+  SUNErrCode (*nvscalecomplex)(SUNComplexCoefficient, N_Vector, N_Vector);
+  SUNErrCode (*nvconstcomplex)(SUNComplexCoefficient, N_Vector);
+  SUNErrCode (*nvaddconstcomplex)(N_Vector, SUNComplexCoefficient, N_Vector);
+  SUNErrCode (*nvdotprodcomplex)(N_Vector, N_Vector, suncomplextype*);
+  SUNErrCode (*nvdotprodlocalcomplex)(N_Vector, N_Vector, suncomplextype*);
+  SUNErrCode (*nvdotprodmulticomplex)(int, N_Vector, N_Vector*, suncomplextype*);
+  SUNErrCode (*nvdotprodmultilocalcomplex)(int, N_Vector, N_Vector*,
+                                           suncomplextype*);
+  SUNErrCode (*nvdotprodmultiallreducecomplex)(int, N_Vector, suncomplextype*);
+  SUNErrCode (*nvlinearcombinationcomplex)(int, suncomplextype*, N_Vector*,
+                                           N_Vector);
+  SUNErrCode (*nvscaleaddmulticomplex)(int, suncomplextype*, N_Vector,
+                                       N_Vector*, N_Vector*);
+  SUNErrCode (*nvlinearsumvectorarraycomplex)(int, SUNComplexCoefficient,
+                                              N_Vector*, SUNComplexCoefficient,
+                                              N_Vector*, N_Vector*);
+  SUNErrCode (*nvscalevectorarraycomplex)(int, suncomplextype*, N_Vector*,
+                                          N_Vector*);
+  SUNErrCode (*nvconstvectorarraycomplex)(int, SUNComplexCoefficient, N_Vector*);
+  SUNErrCode (*nvscaleaddmultivectorarraycomplex)(int, int, suncomplextype*,
+                                                  N_Vector*, N_Vector**,
+                                                  N_Vector**);
+  SUNErrCode (*nvlinearcombinationvectorarraycomplex)(int, int, suncomplextype*,
+                                                      N_Vector**, N_Vector*);
+
+  /* Optional local domain query for composite or format-aware vectors.
+     This callback must not enter a collective. */
+  sunbooleantype (*nvhascomplexdata)(N_Vector);
+
+  /* Optional local, non-collective capability query: returns SUNTRUE iff
+     this vector's backend can construct/clone vectors with the requested
+     storage format. */
+  sunbooleantype (*nvsupportsprecision)(N_Vector, SUNPrecision);
 };
 
 /* A vector is a structure with an implementation-dependent
@@ -234,6 +282,97 @@ SUNDIALS_EXPORT SUNComm N_VGetCommunicator(N_Vector v);
 SUNDIALS_EXPORT sunindextype N_VGetLength(N_Vector v);
 SUNDIALS_EXPORT sunindextype N_VGetLocalLength(N_Vector v);
 
+/* Storage precision operations. Legacy vectors default to working precision. */
+SUNDIALS_EXPORT SUNPrecision N_VGetPrecision(N_Vector v);
+/* Non-collective: returns SUNTRUE iff v's backend supports the requested
+   storage format (for construction/cloning). */
+SUNDIALS_EXPORT sunbooleantype N_VSupportsPrecision(N_Vector v,
+                                                    SUNPrecision precision);
+SUNDIALS_EXPORT N_Vector N_VCloneWithPrecision(N_Vector v,
+                                               SUNPrecision precision);
+SUNDIALS_EXPORT SUNErrCode N_VConvert(N_Vector source, N_Vector destination);
+SUNDIALS_EXPORT void* N_VGetArrayPointerRaw(N_Vector v);
+SUNDIALS_EXPORT void* N_VGetDeviceArrayPointerRaw(N_Vector v);
+SUNDIALS_EXPORT SUNErrCode N_VSetArrayPointerRaw(void* data, N_Vector v);
+SUNDIALS_EXPORT SUNErrCode N_VSetDeviceArrayPointerRaw(void* data, N_Vector v);
+
+/* Precision-checked raw getters require an exact storage precision match. */
+SUNDIALS_EXPORT SUNErrCode N_VGetArrayPointerForPrecision(
+  N_Vector v, SUNPrecision precision, void** data_out);
+SUNDIALS_EXPORT SUNErrCode N_VGetDeviceArrayPointerForPrecision(
+  N_Vector v, SUNPrecision precision, void** data_out);
+
+#if !defined(__cplusplus) && !defined(SWIG)
+#if defined(WIN32) || defined(_WIN32)
+typedef _Lcomplex suncomplexextended_;
+#else
+typedef long double _Complex suncomplexextended_;
+#endif
+
+/* C11 type-generic helpers that verify storage precision against *ptr_out. */
+#define SUN_PTR_PRECISION_(ptr_out)                                 \
+  _Generic(*(ptr_out),                                              \
+    float*: SUN_PRECISION_SINGLE,                                   \
+    double*: SUN_PRECISION_DOUBLE,                                  \
+    long double*: SUN_PRECISION_EXTENDED,                           \
+    suncomplexfloat*: SUN_PRECISION_COMPLEX_SINGLE,                 \
+    suncomplexdouble*: SUN_PRECISION_COMPLEX_DOUBLE,                \
+    suncomplexextended_*: SUN_PRECISION_COMPLEX_EXTENDED)
+
+#define SUN_NV_PTR_PRECISION_(ptr_out) SUN_PTR_PRECISION_(ptr_out)
+
+#define SUN_NV_DEFINE_GET_PTR_AS_(suffix, T, prec)                             \
+  static inline SUNErrCode sunNVGetArrayPointerAs_##suffix(N_Vector v,         \
+                                                           T** ptr_out)        \
+  {                                                                            \
+    if (!ptr_out) { return N_VGetArrayPointerForPrecision(v, (prec), NULL); }  \
+    void* raw      = NULL;                                                     \
+    SUNErrCode err = N_VGetArrayPointerForPrecision(v, (prec), &raw);          \
+    *ptr_out       = (err == SUN_SUCCESS) ? (T*)raw : NULL;                    \
+    return err;                                                                \
+  }                                                                            \
+  static inline SUNErrCode sunNVGetDeviceArrayPointerAs_##suffix(N_Vector v,   \
+                                                                 T** ptr_out)  \
+  {                                                                            \
+    if (!ptr_out)                                                              \
+    {                                                                          \
+      return N_VGetDeviceArrayPointerForPrecision(v, (prec), NULL);            \
+    }                                                                          \
+    void* raw      = NULL;                                                     \
+    SUNErrCode err = N_VGetDeviceArrayPointerForPrecision(v, (prec), &raw);    \
+    *ptr_out       = (err == SUN_SUCCESS) ? (T*)raw : NULL;                    \
+    return err;                                                                \
+  }
+
+SUN_NV_DEFINE_GET_PTR_AS_(f32, float, SUN_PRECISION_SINGLE)
+SUN_NV_DEFINE_GET_PTR_AS_(f64, double, SUN_PRECISION_DOUBLE)
+SUN_NV_DEFINE_GET_PTR_AS_(ext, long double, SUN_PRECISION_EXTENDED)
+SUN_NV_DEFINE_GET_PTR_AS_(cf32, suncomplexfloat, SUN_PRECISION_COMPLEX_SINGLE)
+SUN_NV_DEFINE_GET_PTR_AS_(cf64, suncomplexdouble, SUN_PRECISION_COMPLEX_DOUBLE)
+SUN_NV_DEFINE_GET_PTR_AS_(cext, suncomplexextended_,
+                          SUN_PRECISION_COMPLEX_EXTENDED)
+
+#undef SUN_NV_DEFINE_GET_PTR_AS_
+
+#define N_VGetArrayPointerAs(v, ptr_out)                        \
+  _Generic(*(ptr_out),                                          \
+    float*: sunNVGetArrayPointerAs_f32,                         \
+    double*: sunNVGetArrayPointerAs_f64,                        \
+    long double*: sunNVGetArrayPointerAs_ext,                   \
+    suncomplexfloat*: sunNVGetArrayPointerAs_cf32,              \
+    suncomplexdouble*: sunNVGetArrayPointerAs_cf64,             \
+    suncomplexextended_*: sunNVGetArrayPointerAs_cext)((v), (ptr_out))
+
+#define N_VGetDeviceArrayPointerAs(v, ptr_out)                        \
+  _Generic(*(ptr_out),                                                \
+    float*: sunNVGetDeviceArrayPointerAs_f32,                         \
+    double*: sunNVGetDeviceArrayPointerAs_f64,                        \
+    long double*: sunNVGetDeviceArrayPointerAs_ext,                   \
+    suncomplexfloat*: sunNVGetDeviceArrayPointerAs_cf32,              \
+    suncomplexdouble*: sunNVGetDeviceArrayPointerAs_cf64,             \
+    suncomplexextended_*: sunNVGetDeviceArrayPointerAs_cext)((v), (ptr_out))
+#endif /* !__cplusplus && !SWIG */
+
 /* standard vector operations */
 SUNDIALS_EXPORT void N_VLinearSum(sunscalartype a, N_Vector x, sunscalartype b,
                                   N_Vector y, N_Vector z);
@@ -248,6 +387,11 @@ SUNDIALS_EXPORT SUNErrCode N_VDotProdReal(N_Vector x, N_Vector y,
                                           sunrealtype* result);
 SUNDIALS_EXPORT SUNErrCode N_VDotProd(N_Vector x, N_Vector y,
                                       sunscalartype* result);
+/* Non-collective: SUNTRUE if N_VDotProd can be computed for vectors like v */
+SUNDIALS_EXPORT sunbooleantype N_VSupportsDotProd(N_Vector v);
+/* Non-collective: SUNTRUE if v's data fits the build's scalar domain (always
+   in COMPLEX builds; in REAL builds, v cannot hold complex values) */
+SUNDIALS_EXPORT sunbooleantype N_VSupportsScalar(N_Vector v);
 SUNDIALS_EXPORT sunrealtype N_VMaxNorm(N_Vector x);
 SUNDIALS_EXPORT sunrealtype N_VWrmsNorm(N_Vector x, N_Vector w);
 SUNDIALS_EXPORT sunrealtype N_VWrmsNormMask(N_Vector x, N_Vector w, N_Vector id);
@@ -316,6 +460,9 @@ SUNDIALS_EXPORT SUNErrCode N_VDotProdLocalReal(N_Vector x, N_Vector y,
                                                sunrealtype* result);
 SUNDIALS_EXPORT SUNErrCode N_VDotProdLocal(N_Vector x, N_Vector y,
                                            sunscalartype* result);
+/* Non-collective: SUNTRUE if N_VDotProdLocal can be computed for vectors like
+   v */
+SUNDIALS_EXPORT sunbooleantype N_VSupportsDotProdLocal(N_Vector v);
 SUNDIALS_EXPORT sunrealtype N_VMaxNormLocal(N_Vector x);
 SUNDIALS_EXPORT sunrealtype N_VMinLocal(N_Vector x);
 SUNDIALS_EXPORT sunrealtype N_VL1NormLocal(N_Vector x);
@@ -333,6 +480,51 @@ SUNDIALS_EXPORT SUNErrCode N_VDotProdMultiLocal(int nvec, N_Vector x,
                                                 sunscalartype* dotprods_1d);
 SUNDIALS_EXPORT SUNErrCode N_VDotProdMultiAllReduce(int nvec_total, N_Vector x,
                                                     sunscalartype* sum_1d);
+
+/* Complex operations. Without a dedicated operation, REAL builds require
+   registered real storage for every vector and use real coefficient parts. */
+SUNDIALS_EXPORT SUNErrCode N_VLinearSumComplex(SUNComplexCoefficient a,
+                                               N_Vector x,
+                                               SUNComplexCoefficient b,
+                                               N_Vector y, N_Vector z);
+SUNDIALS_EXPORT SUNErrCode N_VScaleComplex(SUNComplexCoefficient c, N_Vector x,
+                                           N_Vector z);
+SUNDIALS_EXPORT SUNErrCode N_VConstComplex(SUNComplexCoefficient c, N_Vector z);
+SUNDIALS_EXPORT SUNErrCode N_VAddConstComplex(N_Vector x, SUNComplexCoefficient b,
+                                              N_Vector z);
+SUNDIALS_EXPORT SUNErrCode N_VDotProdComplex(N_Vector x, N_Vector y,
+                                             suncomplextype* result);
+SUNDIALS_EXPORT SUNErrCode N_VDotProdLocalComplex(N_Vector x, N_Vector y,
+                                                  suncomplextype* result);
+SUNDIALS_EXPORT SUNErrCode N_VDotProdMultiComplex(int nvec, N_Vector x,
+                                                  N_Vector* Y_1d,
+                                                  suncomplextype* dotprods_1d);
+SUNDIALS_EXPORT SUNErrCode N_VDotProdMultiLocalComplex(
+  int nvec, N_Vector x, N_Vector* Y_1d, suncomplextype* dotprods_1d);
+SUNDIALS_EXPORT SUNErrCode N_VDotProdMultiAllReduceComplex(
+  int nvec_total, N_Vector x, suncomplextype* sum_1d);
+SUNDIALS_EXPORT SUNErrCode N_VLinearCombinationComplex(int nvec,
+                                                       suncomplextype* c_1d,
+                                                       N_Vector* X_1d,
+                                                       N_Vector z);
+SUNDIALS_EXPORT SUNErrCode N_VScaleAddMultiComplex(int nvec, suncomplextype* a_1d,
+                                                   N_Vector x, N_Vector* Y_1d,
+                                                   N_Vector* Z_1d);
+SUNDIALS_EXPORT SUNErrCode N_VLinearSumVectorArrayComplex(
+  int nvec, SUNComplexCoefficient a, N_Vector* X_1d, SUNComplexCoefficient b,
+  N_Vector* Y_1d, N_Vector* Z_1d);
+SUNDIALS_EXPORT SUNErrCode N_VScaleVectorArrayComplex(int nvec,
+                                                      suncomplextype* c_1d,
+                                                      N_Vector* X_1d,
+                                                      N_Vector* Z_1d);
+SUNDIALS_EXPORT SUNErrCode N_VConstVectorArrayComplex(int nvec,
+                                                      SUNComplexCoefficient c,
+                                                      N_Vector* Z_1d);
+SUNDIALS_EXPORT SUNErrCode N_VScaleAddMultiVectorArrayComplex(
+  int nvec, int nsum, suncomplextype* a_1d, N_Vector* X_1d, N_Vector** Y_2d,
+  N_Vector** Z_2d);
+SUNDIALS_EXPORT SUNErrCode N_VLinearCombinationVectorArrayComplex(
+  int nvec, int nsum, suncomplextype* c_1d, N_Vector** X_2d, N_Vector* Z_1d);
 
 /* XBraid interface operations */
 SUNDIALS_EXPORT SUNErrCode N_VBufSize(N_Vector x, sunindextype* size);

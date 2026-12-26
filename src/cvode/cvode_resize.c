@@ -25,6 +25,7 @@
 
 #include "cvode/cvode.h"
 #include "cvode_impl.h"
+#include "sundials_precision_impl.h"
 
 #define ZERO SUN_RCONST(0.0) /* real 0.0 */
 #define ONE  SUN_RCONST(1.0) /* real 1.0 */
@@ -230,43 +231,42 @@ int CVodeResizeHistory(void* cvode_mem, sunrealtype* t_hist, N_Vector* y_hist,
 
   /* Check that the input history is sufficient for the current (next) order */
   int n_hist = SUNMIN(cv_mem->cv_q + 1, cv_mem->cv_qmax);
+  int n_y    = (cv_mem->cv_lmm == CV_ADAMS) ? 2 : n_hist;
+  int n_f    = (cv_mem->cv_lmm == CV_ADAMS) ? n_hist : 2;
 
-  if (cv_mem->cv_lmm == CV_ADAMS)
+  if (num_y_hist < n_y || num_f_hist < n_f)
   {
-    if (num_y_hist < 2)
+    cvProcessError(cv_mem, CV_ILL_INPUT, __LINE__, __func__, __FILE__,
+                   num_y_hist < n_y ? "Insufficient solution history"
+                                    : "Insufficient right-hand side history");
+    return CV_ILL_INPUT;
+  }
+
+  for (int i = 0; i < n_y; i++)
+  {
+    SUNErrCode errcode = sunCheckWorkingVector(y_hist[i]);
+    if (errcode != SUN_SUCCESS)
     {
       cvProcessError(cv_mem, CV_ILL_INPUT, __LINE__, __func__, __FILE__,
-                     "Insufficient solution history");
+                     errcode == SUN_ERR_ARG_CORRUPT
+                       ? "y_hist[%d] = NULL illegal."
+                       : "y_hist[%d] must use working precision.",
+                     i);
       return CV_ILL_INPUT;
-    }
-
-    for (int i = 0; i < n_hist; i++)
-    {
-      if (!f_hist[i])
-      {
-        cvProcessError(cv_mem, CV_ILL_INPUT, __LINE__, __func__, __FILE__,
-                       "Insufficient right-hand side history");
-        return CV_ILL_INPUT;
-      }
     }
   }
-  else
+
+  for (int i = 0; i < n_f; i++)
   {
-    if (num_f_hist < 2)
+    SUNErrCode errcode = sunCheckWorkingVector(f_hist[i]);
+    if (errcode != SUN_SUCCESS)
     {
       cvProcessError(cv_mem, CV_ILL_INPUT, __LINE__, __func__, __FILE__,
-                     "Insufficient right-hand side history");
+                     errcode == SUN_ERR_ARG_CORRUPT
+                       ? "f_hist[%d] = NULL illegal."
+                       : "f_hist[%d] must use working precision.",
+                     i);
       return CV_ILL_INPUT;
-    }
-
-    for (int i = 0; i < n_hist; i++)
-    {
-      if (!y_hist[i])
-      {
-        cvProcessError(cv_mem, CV_ILL_INPUT, __LINE__, __func__, __FILE__,
-                       "Insufficient solution history");
-        return CV_ILL_INPUT;
-      }
     }
   }
 

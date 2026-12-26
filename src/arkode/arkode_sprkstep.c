@@ -31,6 +31,7 @@
 #include "arkode_impl.h"
 #include "arkode_interp_impl.h"
 #include "arkode_sprkstep_impl.h"
+#include "sundials_precision_impl.h"
 
 /*===============================================================
   Exported functions
@@ -59,10 +60,10 @@ void* SPRKStepCreate(ARKRhsFn f1, ARKRhsFn f2, sunrealtype t0, N_Vector y0,
   }
 
   /* Check for legal input parameters */
-  if (!y0)
+  if (sunCheckWorkingVector(y0) != SUN_SUCCESS)
   {
     arkProcessError(NULL, ARK_ILL_INPUT, __LINE__, __func__, __FILE__,
-                    MSG_ARK_NULL_Y0);
+                    y0 ? MSG_ARK_PRECISION_Y0 : MSG_ARK_NULL_Y0);
     return (NULL);
   }
 
@@ -204,11 +205,11 @@ int SPRKStepReInit(void* arkode_mem, ARKRhsFn f1, ARKRhsFn f2, sunrealtype t0,
     return (ARK_ILL_INPUT);
   }
 
-  /* Check that y0 is supplied */
-  if (!y0)
+  /* Check the initial solution vector */
+  if (sunCheckWorkingVector(y0) != SUN_SUCCESS)
   {
     arkProcessError(ark_mem, ARK_ILL_INPUT, __LINE__, __func__, __FILE__,
-                    MSG_ARK_NULL_Y0);
+                    y0 ? MSG_ARK_PRECISION_Y0 : MSG_ARK_NULL_Y0);
     return (ARK_ILL_INPUT);
   }
 

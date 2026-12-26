@@ -64,6 +64,84 @@ target_link_libraries(test_sundials_precision_header PRIVATE sundials_core)
 add_test(NAME test_sundials_precision_header
          COMMAND test_sundials_precision_header)
 
+add_executable(test_sundials_precision_api test_sundials_precision_api.c
+                                           test_sundials_precision_api.cpp)
+target_include_directories(test_sundials_precision_api
+                           PRIVATE ${PROJECT_SOURCE_DIR}/src/sundials)
+
+target_link_libraries(
+  test_sundials_precision_api
+  PRIVATE sundials_core sundials_nvecserial sundials_sunmatrixband
+          sundials_sunmatrixdense sundials_sunmatrixsparse)
+add_test(NAME test_sundials_precision_api COMMAND test_sundials_precision_api)
+
+add_executable(test_sundials_complex_api test_sundials_complex_api.c
+                                         test_sundials_complex_api.cpp)
+# Keep the C and C++ ABI callers in separate translation units.
+set_target_properties(
+  test_sundials_complex_api
+  PROPERTIES C_EXTENSIONS OFF CXX_EXTENSIONS OFF
+             INTERPROCEDURAL_OPTIMIZATION OFF UNITY_BUILD OFF)
+target_link_libraries(
+  test_sundials_complex_api PRIVATE sundials_core sundials_nvecserial
+                                    sundials_sunmatrixdense)
+add_test(NAME test_sundials_complex_api COMMAND test_sundials_complex_api)
+
+if(TARGET sundials_nvecparallel AND MPIEXEC_EXECUTABLE)
+  add_executable(test_sundials_complex_api_mpi test_sundials_complex_api_mpi.c)
+  target_link_libraries(test_sundials_complex_api_mpi
+                        PRIVATE sundials_nvecparallel)
+  add_test(NAME test_sundials_complex_api_mpi
+           COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 2
+                   ${MPIEXEC_PREFLAGS} $<TARGET_FILE:test_sundials_complex_api_mpi>
+                   ${MPIEXEC_POSTFLAGS})
+  set_tests_properties(test_sundials_complex_api_mpi PROPERTIES PROCESSORS 2)
+endif()
+
+add_executable(test_sundials_format_guards test_sundials_format_guards.c)
+target_include_directories(test_sundials_format_guards
+                           PRIVATE ${PROJECT_SOURCE_DIR}/src/sundials)
+target_link_libraries(
+  test_sundials_format_guards
+  PRIVATE sundials_core
+          sundials_nvecserial
+          sundials_sunlinsoldense
+          sundials_sunlinsolpcg
+          sundials_sunlinsolspbcgs
+          sundials_sunlinsolspfgmr
+          sundials_sunlinsolspgmr
+          sundials_sunlinsolsptfqmr
+          sundials_sunnonlinsolauto
+          sundials_sunnonlinsolfixedpoint
+          sundials_sunnonlinsolnewton)
+add_test(NAME test_sundials_format_guards COMMAND test_sundials_format_guards)
+
+# CVODE/CVODES and IDA/IDAS export the same init symbols.
+foreach(package arkode cvode cvodes ida idas kinsol)
+  if(TARGET sundials_${package})
+    set(test test_sundials_format_guards_${package})
+    string(TOUPPER "${package}" package_upper)
+    add_executable(${test} test_sundials_format_guards.c)
+    target_compile_definitions(${test} PRIVATE TEST_${package_upper})
+    target_link_libraries(${test} PRIVATE sundials_${package} sundials_nvecserial)
+    add_test(NAME ${test} COMMAND ${test})
+  endif()
+endforeach()
+
+# Probe the compiler's C-compatible carrier independently of SUNDIALS scalar
+# configuration. On MSVC-compatible toolchains use the CRT complex structs.
+if(MSVC OR (NOT WIN32
+            AND CMAKE_C_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$"
+            AND CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$"))
+  add_executable(test_sundials_complex_abi test_sundials_complex_abi.c
+                                          test_sundials_complex_abi.cpp)
+  set_target_properties(
+    test_sundials_complex_abi
+    PROPERTIES C_EXTENSIONS OFF CXX_EXTENSIONS OFF
+               INTERPROCEDURAL_OPTIMIZATION OFF UNITY_BUILD OFF)
+  add_test(NAME test_sundials_complex_abi COMMAND test_sundials_complex_abi)
+endif()
+
 # List of test tuples of the form "name\;args"
 set(unit_tests "test_sundials_QRfactorization\;" 
                "test_sundials_GramSchmidt\;ClassicalGS\;"

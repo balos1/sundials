@@ -45,16 +45,17 @@
 SUNErrCode SUNModifiedGS(N_Vector* v, sunscalartype** h, int k, int p,
                          sunrealtype* new_vk_norm)
 {
-  SUNFunctionBegin(v[0]->sunctx);
+  SUNFunctionBegin(v[k]->sunctx);
 
   int i, k_minus_1, i0;
   sunscalartype new_product, temp;
   sunrealtype new_norm_2, vk_norm;
 
-  SUNCheckCall(N_VDotProd(v[k], v[k], &temp));
-  vk_norm   = SUNRsqrt(SUN_REAL(temp));
   k_minus_1 = k - 1;
   i0        = SUNMAX(k - p, 0);
+
+  SUNCheckCall(N_VDotProd(v[k], v[k], &temp));
+  vk_norm = SUNRsqrt(SUN_REAL(temp));
 
   /* Perform modified Gram-Schmidt */
 
@@ -119,7 +120,7 @@ SUNErrCode SUNClassicalGS(N_Vector* v, sunscalartype** h, int k, int p,
                           sunrealtype* new_vk_norm, sunscalartype* stemp,
                           N_Vector* vtemp)
 {
-  SUNFunctionBegin(v[0]->sunctx);
+  SUNFunctionBegin(v[k]->sunctx);
   int i, i0, k_minus_1;
   sunscalartype temp;
   sunrealtype vk_norm;
@@ -129,13 +130,14 @@ SUNErrCode SUNClassicalGS(N_Vector* v, sunscalartype** h, int k, int p,
 
   /* Perform Classical Gram-Schmidt */
 
-  N_VDotProdMulti(k - i0 + 1, v[k], v + i0, stemp);
-  vk_norm = SUNabs(stemp[k - i0]);
+  SUNCheckCall(N_VDotProdMulti(k - i0 + 1, v[k], v + i0, stemp));
+  /* stemp[k - i0] = <v[k], v[k]> is the squared norm */
+  vk_norm = SUNRsqrt(SUN_REAL(stemp[k - i0]));
   for (i = k - i0 - 1; i >= 0; i--)
   {
-    h[i][k_minus_1] = stemp[i];
-    stemp[i + 1]    = -stemp[i];
-    vtemp[i + 1]    = v[i];
+    h[i0 + i][k_minus_1] = stemp[i];
+    stemp[i + 1]         = -stemp[i];
+    vtemp[i + 1]         = v[i0 + i];
   }
   stemp[0] = ONE;
   vtemp[0] = v[k];
@@ -159,10 +161,10 @@ SUNErrCode SUNClassicalGS(N_Vector* v, sunscalartype** h, int k, int p,
     {
       h[i][k_minus_1] += stemp[i - i0 + 1];
       stemp[i - i0 + 1] = -stemp[i - i0 + 1];
-      vtemp[i - i0 + 1] = v[i - i0];
+      vtemp[i - i0 + 1] = v[i];
     }
 
-    SUNCheckCall(N_VLinearCombination(k + 1, stemp, vtemp, v[k]));
+    SUNCheckCall(N_VLinearCombination(k - i0 + 1, stemp, vtemp, v[k]));
 
     SUNCheckCall(N_VDotProd(v[k], v[k], &temp));
     *new_vk_norm = SUNRsqrt(SUN_REAL(temp));

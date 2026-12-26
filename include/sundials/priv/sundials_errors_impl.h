@@ -524,6 +524,25 @@ static inline void SUNHandleErrWithMsg(int line, const char* func,
 #define SUNAssertVoid(expr, code)
 #endif
 
+/*
+  SUNRequireMsg enforces a runtime precondition even when optional error checks
+  are disabled. On failure it always invokes SUNHandleErrWithMsg (setting
+  sunctx->last_err and calling registered error handlers) and returns retval.
+*/
+#define SUNRequireMsg(cond, code, msg, retval)                          \
+  do {                                                                  \
+    if (SUNHintFalse(!(cond)))                                          \
+    {                                                                   \
+      if (SUNCTX_)                                                      \
+      {                                                                 \
+        SUNHandleErrWithMsg(__LINE__, __func__, __FILE__, (msg), (code), \
+                            SUNCTX_);                                   \
+      }                                                                 \
+      return (retval);                                                  \
+    }                                                                   \
+  }                                                                     \
+  while (0)
+
 #ifdef __cplusplus
 }
 #endif

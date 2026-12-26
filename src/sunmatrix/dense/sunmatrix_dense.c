@@ -30,6 +30,7 @@
 #include <sunmatrix/sunmatrix_dense.h>
 
 #include "sundials_macros.h"
+#include "sundials_precision_impl.h"
 
 #define ZERO SUN_RCONST(0.0)
 #define ONE  SUN_RCONST(1.0)
@@ -38,6 +39,29 @@
 static sunbooleantype compatibleMatrices(SUNMatrix A, SUNMatrix B);
 static sunbooleantype compatibleMatrixAndVectors(SUNMatrix A, N_Vector x,
                                                  N_Vector y);
+
+static void* SUNMatGetDataRaw_Dense(SUNMatrix A)
+{
+  return SUNDenseMatrix_Data(A);
+}
+
+static SUNErrCode SUNMatConvert_Dense(SUNMatrix A, SUNMatrix B)
+{
+  SUNFunctionBegin(B->sunctx);
+  /* Only a matrix with this backend's own operations converts here. A custom
+     matrix may not define getid, so do not call SUNMatGetID on it. The copy
+     function checks the shapes only with optional checks on, so check them
+     before writing. */
+  SUNRequireMsg(A->ops->getid == SUNMatGetID_Dense &&
+                  B->ops->getid == SUNMatGetID_Dense &&
+                  SUNMatGetPrecision(A) == SUNMatGetPrecision(B),
+                SUN_ERR_ARG_INCOMPATIBLE,
+                "Incompatible matrix type or storage precision",
+                SUN_ERR_ARG_INCOMPATIBLE);
+  SUNRequireMsg(compatibleMatrices(A, B), SUN_ERR_ARG_DIMSMISMATCH,
+                "Incompatible matrix dimensions", SUN_ERR_ARG_DIMSMISMATCH);
+  return SUNMatCopy_Dense(A, B);
+}
 
 /*
  * -----------------------------------------------------------------
@@ -70,10 +94,12 @@ SUNMatrix SUNDenseMatrix(sunindextype M, sunindextype N, SUNContext sunctx)
   A->ops->destroy                  = SUNMatDestroy_Dense;
   A->ops->zero                     = SUNMatZero_Dense;
   A->ops->copy                     = SUNMatCopy_Dense;
+  A->ops->convert                  = SUNMatConvert_Dense;
   A->ops->scaleadd                 = SUNMatScaleAdd_Dense;
   A->ops->scaleaddi                = SUNMatScaleAddI_Dense;
   A->ops->matvec                   = SUNMatMatvec_Dense;
   A->ops->mathermitiantransposevec = SUNMatHermitianTransposeVec_Dense;
+  A->ops->getdataraw               = SUNMatGetDataRaw_Dense;
 
   /* Create content */
   content = NULL;
@@ -313,6 +339,11 @@ SUNErrCode SUNMatMatvec_Dense(SUNMatrix A, N_Vector x, N_Vector y)
   sunscalartype *xd, *yd;
 
   SUNAssert(SUNMatGetID(A) == SUNMATRIX_DENSE, SUN_ERR_ARG_WRONGTYPE);
+  SUNRequireFormat(sunMatrixHasWorkingStorage(A) &&
+                     sunVectorHasWorkingStorage(x) &&
+                     sunVectorHasWorkingStorage(y),
+                   "SUNMatMatvec_Dense requires working-format storage",
+                   SUN_ERR_ARG_INCOMPATIBLE);
   SUNCheck(compatibleMatrixAndVectors(A, x, y), SUN_ERR_ARG_DIMSMISMATCH);
 
   /* access vector data (return if NULL data pointers) */
@@ -343,6 +374,12 @@ SUNErrCode SUNMatHermitianTransposeVec_Dense(SUNMatrix A, N_Vector x, N_Vector y
   SUNFunctionBegin(A->sunctx);
 
   SUNAssert(SUNMatGetID(A) == SUNMATRIX_DENSE, SUN_ERR_ARG_WRONGTYPE);
+  SUNRequireFormat(sunMatrixHasWorkingStorage(A) &&
+                     sunVectorHasWorkingStorage(x) &&
+                     sunVectorHasWorkingStorage(y),
+                   "SUNMatHermitianTransposeVec_Dense requires working-format "
+                   "storage",
+                   SUN_ERR_ARG_INCOMPATIBLE);
   SUNCheck(compatibleMatrixAndVectors(A, y, x), SUN_ERR_ARG_DIMSMISMATCH);
 
   /* access vector data (return if NULL data pointers) */

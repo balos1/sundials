@@ -190,8 +190,10 @@ The module NVECTOR_OPENMP provides the following additional user-callable routin
 
 .. c:function:: int N_VGetNumThreads_OpenMP(N_Vector v)
 
-   This function returns the number of OpenMP threads configured for the
-   OpenMP vector ``v``.
+   This function returns the number of OpenMP threads used by the vector. If
+   *v* is ``NULL``, invalid, or not an OpenMP vector, it returns ``-1`` and,
+   when the vector has a :c:type:`SUNContext`, reports ``SUN_ERR_ARG_CORRUPT``
+   or ``SUN_ERR_ARG_WRONGTYPE`` through the SUNDIALS error handler.
 
    .. versionadded:: x.y.z
 

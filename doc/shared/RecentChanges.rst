@@ -3,10 +3,11 @@
 
 **Breaking Changes**
 
-The unsuffixed dot product now has the signature
+The unsuffixed dot products now have the signatures
 ``SUNErrCode N_VDotProd(N_Vector x, N_Vector y, sunscalartype* result)`` and
-``SUNErrCode N_VDotProdLocal(N_Vector x, N_Vector y, sunscalartype* result)``.
-The former two-argument, direct :c:type:`sunrealtype` return is replaced by
+``SUNErrCode N_VDotProdLocal(N_Vector x, N_Vector y, sunscalartype* result)``
+and store the scalar-typed inner product, conjugating ``x``. The former
+two-argument, direct :c:type:`sunrealtype` returns are replaced by
 ``SUNErrCode N_VDotProdReal(N_Vector x, N_Vector y, sunrealtype* result)`` and
 ``SUNErrCode N_VDotProdLocalReal(N_Vector x, N_Vector y, sunrealtype* result)``,
 which store the real part of the Hermitian inner product in every scalar
@@ -16,13 +17,24 @@ slots: ``nvdotprodreal``/``nvdotprodlocalreal``
 (``SUNErrCode (*)(N_Vector, N_Vector, sunrealtype*)``) and
 ``nvdotprodscalar``/``nvdotprodlocalscalar``
 (``SUNErrCode (*)(N_Vector, N_Vector, sunscalartype*)``). Deprecated backend
-functions (e.g., ``N_VDotProdReal_Serial``) are updated to match. When a scalar
-slot is ``NULL``, real working-format vectors fall back to the corresponding
-real dot slot, while complex working-format vectors return
-``SUN_ERR_NOT_IMPLEMENTED`` without modifying ``result``. The Python
+functions (e.g., ``N_VDotProdReal_Serial``) are updated to match. When a real
+slot is ``NULL``, :c:func:`N_VDotProdReal` and :c:func:`N_VDotProdLocalReal`
+fall back to the real part of the scalar slot. When a scalar slot is ``NULL``,
+:c:func:`N_VDotProd` and :c:func:`N_VDotProdLocal` fall back to the real slot
+only for matching recognized real storage formats, returning
+``SUN_ERR_NOT_IMPLEMENTED`` without modifying ``result`` otherwise. The Python
 ``N_VDotProdReal(x, y)`` and ``N_VDotProdLocalReal(x, y)`` adapters preserve
 their two-argument Python ``float`` returns (raising on non-success status),
-while ``N_VDotProd`` and ``N_VDotProdLocal`` return ``(status, result)`` tuples.
+while ``N_VDotProd``, ``N_VDotProdLocal``, ``N_VDotProdComplex``, and
+``N_VDotProdLocalComplex`` return ``(status, result)`` tuples.
+
+Optional storage-precision and complex operation slots were appended to
+``N_Vector_Ops_`` and ``SUNMatrix_Ops_``. Existing member offsets are unchanged,
+but the tables are larger. Rebuild custom modules against the new headers and
+use :c:func:`N_VNewEmpty` and :c:func:`SUNMatNewEmpty` to allocate and
+initialize the tables, and :c:func:`N_VCopyOps` and :c:func:`SUNMatCopyOps` to
+copy them when cloning. The new storage-precision APIs expose scalar data only
+through pointers and make no by-value scalar ABI changes.
 
 Building SUNDIALS now requires a C11-capable C compiler (e.g., MSVC v1928 /
 Visual Studio 2019 16.8+) and a C++17-capable C++ compiler in every
@@ -69,6 +81,39 @@ C11 ``_Generic`` helper ``SUNComplexCoeffFrom``), and CMake precision-selection
 infrastructure (``SUNDIALS_PRECISIONS``, ``SUNDIALS_NVECTOR_SERIAL_PRECISIONS``,
 ``SUNDIALS_SUNMATRIX_DENSE_PRECISIONS``).
 
+Added 16 :ref:`NVECTOR <NVectors.Ops.Complex>` and two
+:ref:`SUNMatrix <SUNMatrix.Ops.Complex>` always-complex operations in both REAL
+and COMPLEX builds, without changing the regular operations. By-value
+coefficients use :c:type:`SUNComplexCoefficient`, and coefficient arrays and
+results use ``suncomplextype*``. Dedicated slots take precedence; otherwise
+COMPLEX builds use the regular operations unchanged, and REAL fallback requires
+registered real storage formats and rejects coefficients with nonzero imaginary
+parts with ``SUN_ERR_ARG_INCOMPATIBLE`` before modifying outputs.
+
+Added :ref:`NVECTOR <NVectors.Ops.Precision>` and
+:ref:`SUNMatrix <SUNMatrix.Ops.Precision>` storage-precision operations to query
+formats, clone at a requested format without copying values, convert into an
+existing destination, and access raw storage, along with
+:c:func:`N_VGetArrayPointerForPrecision` /
+:c:func:`N_VGetDeviceArrayPointerForPrecision`, C11 ``_Generic`` helpers
+``N_VGetArrayPointerAs`` / ``N_VGetDeviceArrayPointerAs``, and C++17
+``sundials::GetArrayPointer<T>`` / ``sundials::GetDeviceArrayPointer<T>``.
+Added borrowed-buffer working-precision constructors
+``N_VMakeWithPrecision_Serial``, ``N_VMakeWithPrecision_Cuda``,
+``N_VMakeManagedWithPrecision_Cuda``, ``N_VMakeWithPrecision_Hip``, and
+``N_VMakeManagedWithPrecision_Hip``.
+
+Added format checks at package initialization and solver boundaries (always
+enforced and reporting through the :c:type:`SUNContext` error handler in both
+Debug and Release builds; callers recovering from an expected rejection should
+drain the error with :c:func:`SUNContext_GetLastError`). Package state inputs
+and third-party backends require the working format. In REAL builds, built-in
+iterative and fixed-point solvers reject complex templates and operands, while
+Gram-Schmidt and QR utilities (``SUNModifiedGS``, ``SUNClassicalGS``,
+``SUNQRAdd_*``) rely on callers to pass vectors in the build's scalar domain.
+Added non-collective queries :c:func:`N_VSupportsDotProd`,
+:c:func:`N_VSupportsDotProdLocal`, and :c:func:`N_VSupportsScalar`.
+
 Migrated KINSOL examples from vector/matrix content macros to accessor
 functions, including OpenMP and SuperLU_MT variants.
 
@@ -112,7 +157,6 @@ Added ``N_VGetNumThreads_OpenMP`` to query vector thread counts without
 accessing content macros or structs.
 
 Added SuperLU_MT linear solver support in sundials4py.
-
 Reorganized the ARKODE, CVODE(S), IDA(S), and KINSOL examples by problem with
 subdirectories for each problem variant. The subdirectories contain the example
 source, input files, scripts, and reference output. The old example Makefiles
@@ -128,7 +172,7 @@ pointers. This is useful when using the Fortran 2003 interfaces.
 Added optional Thrust based reduction implementations to the :ref:`HIP NVector
 <NVectors.HIP>`. These are enabled by setting the new CMake option
 :cmakeop:`SUNDIALS_ENABLE_THRUST_REDUCTIONS` to ``ON``, which requires building
-with C++17 or later, and are used by selecting the new
+with C++17 or later (the SUNDIALS minimum), and are used by selecting the new
 :cpp:func:`SUNHipThrustExecPolicy` reduction execution policy.
 
 Updated :c:func:`ARKodeGetReturnFlagName`, :c:func:`CVodeGetReturnFlagName`,
@@ -163,12 +207,19 @@ checks off. A ManyVector local dot product returns
 ``SUN_ERR_NOT_IMPLEMENTED`` when a distributed subvector has no local dot
 product, instead of calling a collective operation.
 
-The scalar dot product now reports ``SUN_ERR_NOT_IMPLEMENTED`` when a complex
-working-format vector lacks its scalar-dot operation, instead of silently
-discarding imaginary contributions. Real working-format vectors retain the
-exact real-dot fallback. Multi-dot and ManyVector forwarding propagate these
-errors even when error checks are disabled; collective subvector fallbacks
-are called by all participating ranks.
+Scalar dot products no longer fall back to real-dot operations for complex
+or mismatched storage formats. :c:func:`N_VDotProdMultiLocal` checks every input
+format before using the real-local fallback, returning ``SUN_ERR_NOT_IMPLEMENTED``
+without writing any results if the fallback is unsupported. Multi-dot and
+ManyVector forwarding propagate scalar-dot errors even when error checks are
+disabled; collective subvector fallbacks are called by all participating ranks.
+
+In Serial builds with more than one storage format, disabling the fused and
+vector array operations no longer bypasses the working-format kernels when
+every operand has the working format, so it no longer changes behavior. The
+one exception is ``N_VDotProdMulti`` with ``nvec == 0``, which returns
+``SUN_SUCCESS`` without checking its operands when fused operations are
+disabled.
 
 The Newton nonlinear solver now reports missing required callbacks during
 initialization in all build configurations, preventing NULL callback crashes

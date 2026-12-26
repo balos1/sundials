@@ -147,26 +147,16 @@ NVECTOR_CUDA provides the following additional user-callable routines:
 
 The module NVECTOR_CUDA also provides the following user-callable routines:
 
-.. c:function:: SUNErrCode N_VReplaceArrayPointer_Cuda(sunrealtype* h_data, sunrealtype* d_data, N_Vector v)
+.. c:function:: SUNCudaExecPolicy* N_VGetKernelExecPolicy_Cuda(N_Vector v)
 
-   This function replaces the host and/or device data array pointers of a CUDA
-   vector ``v`` without transferring ownership of the replacement buffers. Any
-   changed pointer frees previously owned storage for that space; passing the
-   currently attached pointer preserves its ownership.
+   This function returns the streaming execution policy attached to the
+   vector. The policy is borrowed: it remains owned by the vector and is valid
+   until the policy is replaced (e.g., by :c:func:`N_VSetKernelExecPolicy_Cuda`)
+   or the vector is destroyed.
 
-   .. versionadded:: x.y.z
-
-.. c:function:: SUNErrCode N_VCopyFromArray_Cuda(const sunrealtype* data, N_Vector v)
-
-   This function copies data from a host array ``data`` into the CUDA vector
-   ``v`` (host and device storage as appropriate).
-
-   .. versionadded:: x.y.z
-
-.. c:function:: SUNCudaExecPolicy* N_VGetKernelExecPolicy_Cuda(N_Vector x)
-
-   This function returns a pointer to the streaming execution policy attached
-   to the CUDA vector ``x`` (or ``NULL`` if ``x`` is invalid).
+   If *v* is ``NULL``, invalid, or not a CUDA vector, this function returns
+   ``NULL`` and reports ``SUN_ERR_ARG_CORRUPT`` or ``SUN_ERR_ARG_WRONGTYPE``
+   through the SUNDIALS error handler.
 
    .. versionadded:: x.y.z
 
@@ -198,6 +188,58 @@ The module NVECTOR_CUDA also provides the following user-callable routines:
 .. c:function:: sunscalartype* N_VCopyToDevice_Cuda(N_Vector v)
 
    This function copies host vector data to the device.
+
+
+.. c:function:: SUNErrCode N_VReplaceArrayPointer_Cuda(sunrealtype* h_data, sunrealtype* d_data, N_Vector v)
+
+   Replace the host and device arrays of a CUDA vector without changing its
+   length or copying elements.
+
+   A pointer equal to the current host (device) array leaves that array and
+   its ownership unchanged. A different pointer is borrowed: the vector
+   releases the previous array if it owned it and wraps the new one, which the
+   caller must keep valid while the vector uses it. A ``NULL`` pointer detaches
+   (and, if owned, releases) that array. A replacement must not point into an
+   owned array that this call releases.
+
+   For a vector that uses managed memory, *h_data* and *d_data* must be equal.
+   Synchronize any outstanding work on the vector before replacing its storage.
+
+   If releasing an old array fails, no new pointer is attached, and any array
+   already released by the call is left ``NULL``. A custom memory helper whose
+   deallocation fails must keep the allocation and its ``SUNMemory`` descriptor
+   so the call can be retried or the vector destroyed.
+
+   Returns ``SUN_SUCCESS`` on success. Otherwise it returns
+   ``SUN_ERR_ARG_CORRUPT`` (invalid vector), ``SUN_ERR_ARG_WRONGTYPE`` (not a
+   CUDA vector), ``SUN_ERR_ARG_INCOMPATIBLE`` (managed vector with different
+   pointers, or a replacement inside an owned array being released),
+   ``SUN_ERR_MALLOC_FAIL``, or the error from the memory helper's deallocation.
+
+   .. versionadded:: x.y.z
+
+
+.. c:function:: SUNErrCode N_VCopyFromArray_Cuda(const sunrealtype* data, SUNMemoryType source_type, N_Vector v)
+
+   Copy the vector's length of real values from *data* into the vector's
+   existing device (or managed) array without changing ownership.
+   *source_type* gives the memory type of *data* and must be
+   ``SUNMEMTYPE_HOST``, ``SUNMEMTYPE_PINNED``, ``SUNMEMTYPE_DEVICE``, or
+   ``SUNMEMTYPE_UVM``.
+
+   Synchronize prior accesses to the vector before calling. The copy may be
+   asynchronous on the stream of the vector's streaming execution policy: keep
+   *data* alive and synchronize that stream before using the result or
+   releasing *data*.
+
+   Returns ``SUN_SUCCESS`` on success. Otherwise it returns
+   ``SUN_ERR_ARG_CORRUPT`` (invalid vector, or ``NULL`` *data* for a nonempty
+   vector), ``SUN_ERR_ARG_WRONGTYPE`` (not a CUDA vector),
+   ``SUN_ERR_ARG_OUTOFRANGE`` (unsupported *source_type* or invalid length),
+   ``SUN_ERR_ARG_INCOMPATIBLE`` (the vector has no device or managed array), or
+   the error from the memory helper's copy.
+
+   .. versionadded:: x.y.z
 
 
 .. c:function:: sunscalartype* N_VCopyFromDevice_Cuda(N_Vector v)

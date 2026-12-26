@@ -25,11 +25,25 @@
 #include <sundials/sundials_base.hpp>
 #include <sundials/sundials_classview.hpp>
 #include <sundials/sundials_matrix.h>
+#include <sundials/sundials_nvector.hpp>
 
 namespace sundials {
 namespace impl {
 using BaseMatrix = BaseObject<SUNMatrix_, SUNMatrix_Ops_>;
 } // namespace impl
+
+// Precision-checked typed getter backed by SUNMatGetDataForPrecision.
+template<class T>
+inline T* GetData(SUNMatrix A)
+{
+  void* ptr = nullptr;
+  if (SUNMatGetDataForPrecision(A, impl::ArrayPointerPrecision<T>::value,
+                                &ptr) != SUN_SUCCESS)
+  {
+    return nullptr;
+  }
+  return static_cast<T*>(ptr);
+}
 
 namespace experimental {
 struct SUNMatrixDeleter

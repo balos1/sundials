@@ -31,7 +31,71 @@
 namespace sundials {
 namespace impl {
 using BaseNVector = BaseObject<N_Vector_, N_Vector_Ops_>;
+
+template<class T>
+struct ArrayPointerPrecision;
+
+template<>
+struct ArrayPointerPrecision<float>
+{
+  static constexpr SUNPrecision value = SUN_PRECISION_SINGLE;
+};
+
+template<>
+struct ArrayPointerPrecision<double>
+{
+  static constexpr SUNPrecision value = SUN_PRECISION_DOUBLE;
+};
+
+template<>
+struct ArrayPointerPrecision<long double>
+{
+  static constexpr SUNPrecision value = SUN_PRECISION_EXTENDED;
+};
+
+template<>
+struct ArrayPointerPrecision<suncomplexfloat>
+{
+  static constexpr SUNPrecision value = SUN_PRECISION_COMPLEX_SINGLE;
+};
+
+template<>
+struct ArrayPointerPrecision<suncomplexdouble>
+{
+  static constexpr SUNPrecision value = SUN_PRECISION_COMPLEX_DOUBLE;
+};
+
+template<>
+struct ArrayPointerPrecision<std::complex<long double>>
+{
+  static constexpr SUNPrecision value = SUN_PRECISION_COMPLEX_EXTENDED;
+};
 } // namespace impl
+
+// Precision-checked typed getters backed by N_VGet(Device)ArrayPointerForPrecision.
+template<class T>
+inline T* GetArrayPointer(N_Vector v)
+{
+  void* ptr = nullptr;
+  if (N_VGetArrayPointerForPrecision(v, impl::ArrayPointerPrecision<T>::value,
+                                     &ptr) != SUN_SUCCESS)
+  {
+    return nullptr;
+  }
+  return static_cast<T*>(ptr);
+}
+
+template<class T>
+inline T* GetDeviceArrayPointer(N_Vector v)
+{
+  void* ptr = nullptr;
+  if (N_VGetDeviceArrayPointerForPrecision(
+        v, impl::ArrayPointerPrecision<T>::value, &ptr) != SUN_SUCCESS)
+  {
+    return nullptr;
+  }
+  return static_cast<T*>(ptr);
+}
 
 namespace experimental {
 

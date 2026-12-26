@@ -44,7 +44,7 @@ void replace_host_array_pointer(N_Vector v, sunscalartype* ptr, nb::object owner
   auto vector_id = N_VGetVectorID(v);
   if (vector_id == SUNDIALS_NVEC_SERIAL)
   {
-    if (N_VGetLength(v) == 0 || N_VGetArrayPointer(v) == ptr) { return; }
+    if (N_VGetLength(v) == 0 || N_VGetArrayPointerRaw(v) == ptr) { return; }
 
     if (nvector_detail::has_active_host_views(v))
     {
@@ -278,6 +278,26 @@ void bind_nvector(nb::module_& m)
     {
       sunscalartype result{};
       auto status = N_VDotProdLocal(x, y, &result);
+      return std::make_tuple(status, result);
+    },
+    nb::arg("x"), nb::arg("y"));
+
+  m.def(
+    "N_VDotProdComplex",
+    [](N_Vector x, N_Vector y)
+    {
+      suncomplextype result{};
+      auto status = N_VDotProdComplex(x, y, &result);
+      return std::make_tuple(status, result);
+    },
+    nb::arg("x"), nb::arg("y"));
+
+  m.def(
+    "N_VDotProdLocalComplex",
+    [](N_Vector x, N_Vector y)
+    {
+      suncomplextype result{};
+      auto status = N_VDotProdLocalComplex(x, y, &result);
       return std::make_tuple(status, result);
     },
     nb::arg("x"), nb::arg("y"));

@@ -247,6 +247,54 @@ not adhere to all of these rules.
       typedef enum ARKRelaxSolver ARKRelaxSolver;
       #endif
 
+#. **Mixed-precision and scalar-domain boundaries (two-tier model).** Everyday
+   package and solver code remains ordinary C using ``sunrealtype``,
+   ``sunscalartype``, and standard ``N_V*`` / ``SUNMat*`` calls; runtime
+   precision-mixing machinery is isolated inside core vector/matrix engines
+   (such as ``src/sundials/sundials_blas1.hpp`` and
+   ``src/sundials/sundials_blas2.hpp``).
+
+   - Packages work in the working format. Every vector a package clones (a
+     template), or stores and later combines with its working vectors
+     (tolerance vectors, constraints, id vectors, user output vectors), must
+     use working storage. Check such vectors with ``sunCheckWorkingVector``
+     from ``src/sundials/sundials_precision_impl.h`` when they are passed in.
+     It returns ``SUN_ERR_ARG_CORRUPT`` for ``NULL`` and
+     ``SUN_ERR_ARG_INCOMPATIBLE`` for a non-working format; map the code to the
+     package's own error message, which names the argument. Do not copy
+     ``N_VGetPrecision`` comparisons into packages.
+   - Format guards and capability queries (``sunCheckWorkingVector``,
+     ``sunVectorSupportsScalar``, ``N_VSupportsScalar``,
+     ``N_VSupportsDotProd``, ``N_VGetPrecision``, ``N_VSupportsPrecision``,
+     ``SUNMatGetPrecision``, ``SUNMatSupportsPrecision``) must **never** enter
+     an MPI collective. Composite MPI vectors must agree their cached format and
+     domain metadata across ranks at construction/clone time so queries remain
+     local and deadlock-free.
+   - Always-complex APIs pass coefficients by value as
+     :c:type:`SUNComplexCoefficient` (using ``SUNComplexCoeff`` /
+     ``SUNComplexToCoeff`` / ``SUNComplexFromCoeff``) and strictly reject a
+     nonzero imaginary part targeting real storage with
+     ``SUN_ERR_ARG_INCOMPATIBLE`` in both Debug and Release builds.
+   - When implementing a new contiguous ``N_Vector`` or ``SUNMatrix`` backend
+     or adding an operation, reuse the device-agnostic STL/Thrust-style BLAS-1
+     primitives in ``src/sundials/sundials_blas1.hpp`` (``transform``,
+     ``transform_real``, ``transform_strided``, ``transform_if``,
+     ``transform_and_reduce``, ``transform_and_reduce_real``,
+     ``transform_reduce``, ``transform_reduce_final``, ``transform_reduce_if``,
+     ``linear_combination``, ``linear_combination_array``, ``convert``), the
+     shared ``N_Vector`` BLAS-1 op set in
+     ``src/sundials/sundials_nvector_blas1_ops.hpp``, and the BLAS-2
+     matrix-vector primitives in ``src/sundials/sundials_blas2.hpp``, paired
+     with an execution policy (``exec::Serial`` in
+     ``src/sundials/sundials_blas_exec_serial.hpp`` or another target
+     backend's ``Exec`` policy). Always annotate kernel lambdas with
+     ``SUNDIALS_LAMBDA`` and call ``blas::*`` math helpers (``blas::abs``,
+     ``blas::real``, ``blas::imag``, ``blas::conj``, ``blas::norm``,
+     ``blas::sqrt``, ``blas::make_pair``) instead of ``std::*`` so every
+     kernel stays portable across CPU and GPU execution policies. Adding a new
+     operation only requires writing a lambda -- never modifying the engine
+     headers or duplicating format-dispatch tables.
+
 #. Use the print functions, format macros, and output guidelines detailed in
    :ref:`Style.Output`.
 

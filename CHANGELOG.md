@@ -73,6 +73,12 @@ to match the configuration of the `sunscalartype` alias.
 
 ### New Features and Enhancements
 
+Added device-agnostic BLAS-1 (`src/sundials/sundials_blas1.hpp`), BLAS-2
+(`src/sundials/sundials_blas2.hpp`), shared `N_Vector` BLAS-1 lambda ops
+(`src/sundials/sundials_nvector_blas1_ops.hpp`), and sequential CPU execution
+(`src/sundials/sundials_blas_exec_serial.hpp`) engines for runtime
+mixed-precision vector and dense matrix kernels.
+
 Added a `SUNContext` precision format registry in `sundials/sundials_precision.h`
 for looking up built-in format descriptors and registering custom descriptors,
 host+device C++17 format traits (`sundials/sundials_precision.hpp`),

@@ -225,10 +225,21 @@ SUNMemoryHelper SUNMatrix_OneMklDense_MemoryHelper(SUNMatrix A)
 
 SUNMemoryType SUNMatrix_OneMklDense_MemoryType(SUNMatrix A)
 {
+  if (!A || SUNMatGetID(A) != SUNMATRIX_ONEMKLDENSE || !A->content)
+  {
+    return SUNMEMTYPE_HOST;
+  }
   return MAT_MEMTYPE(A);
 }
 
-::sycl::queue* SUNMatrix_OneMklDense_Queue(SUNMatrix A) { return MAT_QUEUE(A); }
+::sycl::queue* SUNMatrix_OneMklDense_Queue(SUNMatrix A)
+{
+  if (!A || SUNMatGetID(A) != SUNMATRIX_ONEMKLDENSE || !A->content)
+  {
+    return NULL;
+  }
+  return MAT_QUEUE(A);
+}
 
 sunindextype SUNMatrix_OneMklDense_BlockLData(SUNMatrix A)
 {

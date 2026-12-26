@@ -263,9 +263,15 @@ private:
 template<typename GkoMatType>
 std::shared_ptr<GkoMatType> GetMatrix(SUNMatrix A)
 {
-  using Wrapper =
-    typename std::conditional<std::is_base_of<gko::LinOp, GkoMatType>::value,
-                              Matrix<GkoMatType>, BatchMatrix<GkoMatType>>::type;
+  if (!A || !A->content) { return nullptr; }
+  constexpr bool is_single = std::is_base_of<gko::LinOp, GkoMatType>::value;
+  if (SUNMatGetID(A) !=
+      (is_single ? SUNMATRIX_GINKGO : SUNMATRIX_GINKGOBATCH))
+  {
+    return nullptr;
+  }
+  using Wrapper = typename std::conditional<is_single, Matrix<GkoMatType>,
+                                            BatchMatrix<GkoMatType>>::type;
   return static_cast<Wrapper*>(A->content)->GkoMtx();
 }
 

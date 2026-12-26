@@ -30,6 +30,8 @@
 // nvector_impl macro defines some ignore and inserts with the vector name appended
 %nvector_impl(Serial)
 
+%ignore N_VReplaceArrayPointer_Serial;
+
 // Process and wrap functions in the following files
 %include "nvector/nvector_serial.h"
 

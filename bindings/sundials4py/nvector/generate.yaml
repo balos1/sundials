@@ -91,8 +91,10 @@ modules:
     headers:
     - ../../include/nvector/nvector_serial.h
     fn_exclude_by_name__regex:
-    # N_VMake_Serial borrows its data pointer and must retain the Python owner.
+    # N_VMake_Serial and N_VReplaceArrayPointer_Serial borrow raw data pointers
+    # and require custom Python owner tracking.
     - "^N_VMake_Serial$"
+    - "^N_VReplaceArrayPointer_Serial$"
   nvector_manyvector:
     path: nvector/nvector_manyvector_generated.hpp
     headers:
@@ -121,12 +123,15 @@ modules:
     - "^N_VMakeManaged_Cuda$"
     - "^N_VSetHostArrayPointer_Cuda$"
     - "^N_VSetDeviceArrayPointer_Cuda$"
+    - "^N_VReplaceArrayPointer_Cuda$"
     - "^N_VGetHostArrayPointer_Cuda$"
     - "^N_VGetDeviceArrayPointer_Cuda$"
     # Array accessors synchronize host/device data without exposing explicit
     # transfer operations in Python.
     - "^N_VCopyToDevice_Cuda$"
     - "^N_VCopyFromDevice_Cuda$"
+    - "^N_VCopyFromArray_Cuda$"
     # Kernel execution policies are C++ CUDA objects that are not currently
     # exposed through sundials4py.
+    - "^N_VGetKernelExecPolicy_Cuda$"
     - "^N_VSetKernelExecPolicy_Cuda$"

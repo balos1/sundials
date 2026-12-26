@@ -147,6 +147,29 @@ NVECTOR_CUDA provides the following additional user-callable routines:
 
 The module NVECTOR_CUDA also provides the following user-callable routines:
 
+.. c:function:: SUNErrCode N_VReplaceArrayPointer_Cuda(sunrealtype* h_data, sunrealtype* d_data, N_Vector v)
+
+   This function replaces the host and/or device data array pointers of a CUDA
+   vector ``v`` without transferring ownership of the replacement buffers. Any
+   changed pointer frees previously owned storage for that space; passing the
+   currently attached pointer preserves its ownership.
+
+   .. versionadded:: x.y.z
+
+.. c:function:: SUNErrCode N_VCopyFromArray_Cuda(const sunrealtype* data, N_Vector v)
+
+   This function copies data from a host array ``data`` into the CUDA vector
+   ``v`` (host and device storage as appropriate).
+
+   .. versionadded:: x.y.z
+
+.. c:function:: SUNCudaExecPolicy* N_VGetKernelExecPolicy_Cuda(N_Vector x)
+
+   This function returns a pointer to the streaming execution policy attached
+   to the CUDA vector ``x`` (or ``NULL`` if ``x`` is invalid).
+
+   .. versionadded:: x.y.z
+
 .. c:function:: void N_VSetKernelExecPolicy_Cuda(N_Vector v, SUNCudaExecPolicy* stream_exec_policy, SUNCudaExecPolicy* reduce_exec_policy)
 
    This function sets the execution policies which control the kernel parameters

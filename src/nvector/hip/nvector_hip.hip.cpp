@@ -580,6 +580,11 @@ sunbooleantype N_VIsManagedMemory_Hip(N_Vector x)
 
 SUNHipExecPolicy* N_VGetKernelExecPolicy_Hip(N_Vector x)
 {
+  if (!x || !x->ops || !x->ops->nvgetvectorid || !x->content ||
+      N_VGetVectorID(x) != SUNDIALS_NVEC_HIP)
+  {
+    return NULL;
+  }
   return NVEC_HIP_CONTENT(x)->stream_exec_policy;
 }
 

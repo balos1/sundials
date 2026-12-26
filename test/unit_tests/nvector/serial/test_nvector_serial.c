@@ -27,6 +27,12 @@
 
 #include "test_nvector.h"
 
+static N_Vector_ID N_VGetVectorID_Custom(N_Vector v)
+{
+  (void)v;
+  return SUNDIALS_NVEC_CUSTOM;
+}
+
 /* ----------------------------------------------------------------------
  * Main NVector Testing Routine
  * --------------------------------------------------------------------*/
@@ -123,6 +129,32 @@ int main(int argc, char* argv[])
       fails += N_VReplaceArrayPointer_Serial(second, borrowed) != SUN_SUCCESS;
       fails += N_VGetArrayPointer(borrowed) != second;
       fails += N_VReplaceArrayPointer_Serial(NULL, empty) != SUN_SUCCESS;
+      fails += N_VReplaceArrayPointer_Serial(first, NULL) != SUN_ERR_ARG_CORRUPT;
+      fails += N_VReplaceArrayPointer_Serial(NULL, borrowed) !=
+               SUN_ERR_ARG_CORRUPT;
+      {
+        N_Vector sw = N_VNewEmpty_SensWrapper(1, sunctx);
+        fails += sw == NULL;
+        if (sw)
+        {
+          fails += N_VReplaceArrayPointer_Serial(first, sw) !=
+                   SUN_ERR_ARG_CORRUPT;
+          N_VDestroy(sw);
+        }
+        N_Vector other = N_VNewEmpty(sunctx);
+        fails += other == NULL;
+        if (other)
+        {
+          static const char dummy_content = 0;
+          other->content                  = (void*)&dummy_content;
+          other->ops->nvgetvectorid       = N_VGetVectorID_Custom;
+          fails += N_VReplaceArrayPointer_Serial(first, other) !=
+                   SUN_ERR_ARG_WRONGTYPE;
+          other->content = NULL;
+          N_VFreeEmpty(other);
+        }
+      }
+      (void)SUNContext_GetLastError(sunctx);
     }
     N_VDestroy(owned);
     N_VDestroy(borrowed);
@@ -145,6 +177,8 @@ int main(int argc, char* argv[])
       fails += N_VGetSubvector_SensWrapper(wrapper, 0) != X;
       fails += N_VSetSubvector_SensWrapper(wrapper, 2, W) !=
                SUN_ERR_ARG_OUTOFRANGE;
+      fails += N_VSetSubvector_SensWrapper(NULL, 0, W) != SUN_ERR_ARG_CORRUPT;
+      (void)SUNContext_GetLastError(sunctx);
       N_VDestroy(wrapper);
       fails += N_VGetArrayPointer(X) == NULL;
     }
@@ -155,6 +189,7 @@ int main(int argc, char* argv[])
       N_Vector owned = N_VGetSubvector_SensWrapper(wrapper, 0);
       fails += N_VSetSubvector_SensWrapper(wrapper, 0, W) !=
                SUN_ERR_ARG_INCOMPATIBLE;
+      (void)SUNContext_GetLastError(sunctx);
       fails += N_VGetSubvector_SensWrapper(wrapper, 0) != owned;
       N_VDestroy(wrapper);
       fails += N_VGetArrayPointer(W) == NULL;

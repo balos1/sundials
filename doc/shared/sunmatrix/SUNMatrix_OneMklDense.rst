@@ -312,6 +312,26 @@ Copy Data
         ``SUNMATRIX_ONEMKLDENSE`` matrix.
       * ``SUN_ERR_MEM_FAIL`` -- if the copy fails.
 
+.. c:function:: SUNMemoryHelper SUNMatrix_OneMklDense_MemoryHelper(SUNMatrix A)
+
+   Returns the :c:type:`SUNMemoryHelper` associated with ``A`` (or ``NULL`` if
+   ``A`` is invalid).
+
+   .. versionadded:: x.y.z
+
+.. c:function:: SUNMemoryType SUNMatrix_OneMklDense_MemoryType(SUNMatrix A)
+
+   Returns the :c:type:`SUNMemoryType` of the matrix storage in ``A``.
+
+   .. versionadded:: x.y.z
+
+.. cpp:function:: ::sycl::queue* SUNMatrix_OneMklDense_Queue(SUNMatrix A)
+
+   Returns the SYCL queue associated with ``A`` (or ``NULL`` if ``A`` is
+   invalid).
+
+   .. versionadded:: x.y.z
+
 SUNMATRIX_ONEMKLDENSE Usage Notes
 ---------------------------------
 

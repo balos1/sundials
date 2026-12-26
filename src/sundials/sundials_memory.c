@@ -46,7 +46,7 @@ SUNMemory SUNMemoryNewEmpty(SUNContext sunctx)
   if (!mem)
   {
     SUNHandleErrWithMsg(__LINE__, __func__, __FILE__, NULL, SUN_ERR_MALLOC_FAIL,
-                        sunctx);
+                        SUNCTX_);
     return NULL;
   }
 

@@ -163,6 +163,17 @@ user-callable routines:
    (This function does *not* allocate memory for ``v_data`` itself.)
 
 
+.. c:function:: SUNErrCode N_VReplaceArrayPointer_Serial(sunscalartype* v_data, N_Vector v)
+
+   This function replaces the data array pointer of a serial vector ``v`` with
+   the user-provided array ``v_data``. If ``v_data`` differs from the current
+   data pointer, any previously owned array is freed and ``v`` borrows
+   ``v_data`` without taking ownership. Passing the currently attached pointer
+   preserves existing ownership.
+
+   .. versionadded:: x.y.z
+
+
 By default all fused and vector array operations are disabled in the NVECTOR_SERIAL
 module. The following additional user-callable routines are provided to
 enable or disable fused and vector array operations for a specific vector. To

@@ -174,3 +174,10 @@ In this section we list the public API of the ``sundials::ginkgo::Matrix`` class
       .. versionadded:: 7.6.0
       
          Replaces the ``Convert`` method which was deprecated.
+
+.. cpp:function:: template<typename GkoMatType> std::shared_ptr<GkoMatType> sundials::ginkgo::GetMatrix(SUNMatrix A)
+
+   Returns the underlying Ginkgo matrix wrapped by ``A`` (or ``nullptr`` if
+   ``A`` is null or does not match the expected Ginkgo matrix type).
+
+   .. versionadded:: x.y.z

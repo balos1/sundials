@@ -188,6 +188,14 @@ The module NVECTOR_OPENMP provides the following additional user-callable routin
    (This function does *not* allocate memory for ``v_data`` itself.)
 
 
+.. c:function:: int N_VGetNumThreads_OpenMP(N_Vector v)
+
+   This function returns the number of OpenMP threads configured for the
+   OpenMP vector ``v``.
+
+   .. versionadded:: x.y.z
+
+
 By default all fused and vector array operations are disabled in the NVECTOR_OPENMP
 module. The following additional user-callable routines are provided to
 enable or disable fused and vector array operations for a specific vector. To

@@ -193,10 +193,15 @@ int IDASetNonlinearSolverSensStg(void* ida_mem, SUNNonlinearSolver NLS)
   /* attach vectors to vector wrappers */
   for (is = 0; is < IDA_mem->ida_Ns; is++)
   {
-    N_VSetSubvector_SensWrapper(IDA_mem->ypredictStg, is,
-                              IDA_mem->ida_yySpredict[is]);
-    N_VSetSubvector_SensWrapper(IDA_mem->ycorStg, is, IDA_mem->ida_eeS[is]);
-    N_VSetSubvector_SensWrapper(IDA_mem->ewtStg, is, IDA_mem->ida_ewtS[is]);
+    if (N_VSetSubvector_SensWrapper(IDA_mem->ypredictStg, is,
+                                    IDA_mem->ida_yySpredict[is]) ||
+        N_VSetSubvector_SensWrapper(IDA_mem->ycorStg, is,
+                                    IDA_mem->ida_eeS[is]) ||
+        N_VSetSubvector_SensWrapper(IDA_mem->ewtStg, is,
+                                    IDA_mem->ida_ewtS[is]))
+    {
+      return (IDA_VECTOROP_ERR);
+    }
   }
 
   return (IDA_SUCCESS);

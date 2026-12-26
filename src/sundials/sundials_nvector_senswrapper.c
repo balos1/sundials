@@ -21,6 +21,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sundials/priv/sundials_errors_impl.h>
 #include <sundials/sundials_nvector.h>
 #include <sundials/sundials_nvector_senswrapper.h>
 
@@ -316,13 +317,33 @@ N_Vector* N_VGetSubvectors_SensWrapper(N_Vector v)
 
 SUNErrCode N_VSetSubvector_SensWrapper(N_Vector v, int i, N_Vector subvector)
 {
-  if (!v || !v->content || i < 0 || i >= NV_NVECS_SW(v))
+  SUNFunctionBegin(v ? v->sunctx : NULL);
+  if (!v || !v->content)
   {
+    if (SUNCTX_)
+    {
+      SUNHandleErrWithMsg(__LINE__, __func__, __FILE__,
+                          "SensWrapper vector is NULL or has no content",
+                          SUN_ERR_ARG_CORRUPT, SUNCTX_);
+    }
+    return SUN_ERR_ARG_CORRUPT;
+  }
+  if (i < 0 || i >= NV_NVECS_SW(v))
+  {
+    SUNHandleErrWithMsg(__LINE__, __func__, __FILE__,
+                        "subvector index out of range",
+                        SUN_ERR_ARG_OUTOFRANGE, SUNCTX_);
     return SUN_ERR_ARG_OUTOFRANGE;
   }
   /* An owning wrapper would lose its current vector and later destroy the
      borrowed replacement. */
-  if (NV_OWN_VECS_SW(v)) { return SUN_ERR_ARG_INCOMPATIBLE; }
+  if (NV_OWN_VECS_SW(v))
+  {
+    SUNHandleErrWithMsg(__LINE__, __func__, __FILE__,
+                        "cannot replace subvector in an owning SensWrapper",
+                        SUN_ERR_ARG_INCOMPATIBLE, SUNCTX_);
+    return SUN_ERR_ARG_INCOMPATIBLE;
+  }
   NV_VEC_SW(v, i) = subvector;
   return SUN_SUCCESS;
 }

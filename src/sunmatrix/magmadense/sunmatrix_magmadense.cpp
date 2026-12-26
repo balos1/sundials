@@ -271,6 +271,10 @@ SUNMemoryHelper SUNMatrix_MagmaDense_MemoryHelper(SUNMatrix Amat)
 
 magma_queue_t SUNMatrix_MagmaDense_Queue(SUNMatrix Amat)
 {
+  if (!Amat || SUNMatGetID(Amat) != SUNMATRIX_MAGMADENSE || !Amat->content)
+  {
+    return NULL;
+  }
   return SMLD_CONTENT(Amat)->q;
 }
 

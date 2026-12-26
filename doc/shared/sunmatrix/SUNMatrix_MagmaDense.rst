@@ -289,6 +289,20 @@ implementation specific functions:
         ``SUNMATRIX_MAGMADENSE`` matrix.
       * ``SUN_ERR_MEM_FAIL`` -- if the copy fails.
 
+.. c:function:: SUNMemoryHelper SUNMatrix_MagmaDense_MemoryHelper(SUNMatrix A)
+
+   Returns the :c:type:`SUNMemoryHelper` associated with ``A`` (or ``NULL`` if
+   ``A`` is invalid).
+
+   .. versionadded:: x.y.z
+
+.. c:function:: magma_queue_t SUNMatrix_MagmaDense_Queue(SUNMatrix A)
+
+   Returns the MAGMA queue associated with ``A`` (or ``NULL`` if ``A`` is
+   invalid).
+
+   .. versionadded:: x.y.z
+
 SUNMATRIX_MAGMADENSE Usage Notes
 -----------------------------------
 

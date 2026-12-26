@@ -214,9 +214,12 @@ int CVodeSetNonlinearSolverSensStg(void* cvode_mem, SUNNonlinearSolver NLS)
   /* attach vectors to vector wrappers */
   for (is = 0; is < cv_mem->cv_Ns; is++)
   {
-    N_VSetSubvector_SensWrapper(cv_mem->zn0Stg, is, cv_mem->cv_znS[0][is]);
-    N_VSetSubvector_SensWrapper(cv_mem->ycorStg, is, cv_mem->cv_acorS[is]);
-    N_VSetSubvector_SensWrapper(cv_mem->ewtStg, is, cv_mem->cv_ewtS[is]);
+    if (N_VSetSubvector_SensWrapper(cv_mem->zn0Stg, is, cv_mem->cv_znS[0][is]) ||
+        N_VSetSubvector_SensWrapper(cv_mem->ycorStg, is, cv_mem->cv_acorS[is]) ||
+        N_VSetSubvector_SensWrapper(cv_mem->ewtStg, is, cv_mem->cv_ewtS[is]))
+    {
+      return (CV_VECTOROP_ERR);
+    }
   }
 
   /* Reset the acnrmScur flag to SUNFALSE */

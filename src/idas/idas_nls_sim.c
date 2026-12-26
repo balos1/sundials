@@ -192,16 +192,25 @@ int IDASetNonlinearSolverSensSim(void* ida_mem, SUNNonlinearSolver NLS)
   }
 
   /* attach vectors to vector wrappers */
-  N_VSetSubvector_SensWrapper(IDA_mem->ypredictSim, 0, IDA_mem->ida_yypredict);
-  N_VSetSubvector_SensWrapper(IDA_mem->ycorSim, 0, IDA_mem->ida_ee);
-  N_VSetSubvector_SensWrapper(IDA_mem->ewtSim, 0, IDA_mem->ida_ewt);
+  if (N_VSetSubvector_SensWrapper(IDA_mem->ypredictSim, 0,
+                                  IDA_mem->ida_yypredict) ||
+      N_VSetSubvector_SensWrapper(IDA_mem->ycorSim, 0, IDA_mem->ida_ee) ||
+      N_VSetSubvector_SensWrapper(IDA_mem->ewtSim, 0, IDA_mem->ida_ewt))
+  {
+    return (IDA_VECTOROP_ERR);
+  }
 
   for (is = 0; is < IDA_mem->ida_Ns; is++)
   {
-    N_VSetSubvector_SensWrapper(IDA_mem->ypredictSim, is + 1,
-                              IDA_mem->ida_yySpredict[is]);
-    N_VSetSubvector_SensWrapper(IDA_mem->ycorSim, is + 1, IDA_mem->ida_eeS[is]);
-    N_VSetSubvector_SensWrapper(IDA_mem->ewtSim, is + 1, IDA_mem->ida_ewtS[is]);
+    if (N_VSetSubvector_SensWrapper(IDA_mem->ypredictSim, is + 1,
+                                    IDA_mem->ida_yySpredict[is]) ||
+        N_VSetSubvector_SensWrapper(IDA_mem->ycorSim, is + 1,
+                                    IDA_mem->ida_eeS[is]) ||
+        N_VSetSubvector_SensWrapper(IDA_mem->ewtSim, is + 1,
+                                    IDA_mem->ida_ewtS[is]))
+    {
+      return (IDA_VECTOROP_ERR);
+    }
   }
 
   /* Set the nonlinear system RES function */

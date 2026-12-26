@@ -224,15 +224,23 @@ int CVodeSetNonlinearSolverSensSim(void* cvode_mem, SUNNonlinearSolver NLS)
   }
 
   /* attach vectors to vector wrappers */
-  N_VSetSubvector_SensWrapper(cv_mem->zn0Sim, 0, cv_mem->cv_zn[0]);
-  N_VSetSubvector_SensWrapper(cv_mem->ycorSim, 0, cv_mem->cv_acor);
-  N_VSetSubvector_SensWrapper(cv_mem->ewtSim, 0, cv_mem->cv_ewt);
+  if (N_VSetSubvector_SensWrapper(cv_mem->zn0Sim, 0, cv_mem->cv_zn[0]) ||
+      N_VSetSubvector_SensWrapper(cv_mem->ycorSim, 0, cv_mem->cv_acor) ||
+      N_VSetSubvector_SensWrapper(cv_mem->ewtSim, 0, cv_mem->cv_ewt))
+  {
+    return (CV_VECTOROP_ERR);
+  }
 
   for (is = 0; is < cv_mem->cv_Ns; is++)
   {
-    N_VSetSubvector_SensWrapper(cv_mem->zn0Sim, is + 1, cv_mem->cv_znS[0][is]);
-    N_VSetSubvector_SensWrapper(cv_mem->ycorSim, is + 1, cv_mem->cv_acorS[is]);
-    N_VSetSubvector_SensWrapper(cv_mem->ewtSim, is + 1, cv_mem->cv_ewtS[is]);
+    if (N_VSetSubvector_SensWrapper(cv_mem->zn0Sim, is + 1,
+                                    cv_mem->cv_znS[0][is]) ||
+        N_VSetSubvector_SensWrapper(cv_mem->ycorSim, is + 1,
+                                    cv_mem->cv_acorS[is]) ||
+        N_VSetSubvector_SensWrapper(cv_mem->ewtSim, is + 1, cv_mem->cv_ewtS[is]))
+    {
+      return (CV_VECTOROP_ERR);
+    }
   }
 
   /* Reset the acnrmcur flag to SUNFALSE */

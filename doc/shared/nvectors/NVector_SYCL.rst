@@ -155,6 +155,14 @@ The following user-callable function is provided to set the execution policies
 for how SYCL kernels are launched on a device.
 
 
+.. cpp:function:: ::sycl::queue* N_VGetQueue_Sycl(N_Vector x)
+
+   This function returns a pointer to the SYCL queue attached to the vector
+   ``x`` (or ``NULL`` if ``x`` is invalid).
+
+   .. versionadded:: x.y.z
+
+
 .. cpp:function:: SUNErrCode N_VSetKernelExecPolicy_Sycl(N_Vector v, SUNSyclExecPolicy *stream_exec_policy, SUNSyclExecPolicy *reduce_exec_policy)
 
    This function sets the execution policies which control the kernel parameters

@@ -130,6 +130,13 @@ NVECTOR_HIP provides the following additional user-callable routines:
 
 The module NVECTOR_HIP also provides the following user-callable routines:
 
+.. c:function:: SUNHipExecPolicy* N_VGetKernelExecPolicy_Hip(N_Vector x)
+
+   This function returns a pointer to the streaming execution policy attached
+   to the HIP vector ``x`` (or ``NULL`` if ``x`` is invalid).
+
+   .. versionadded:: x.y.z
+
 .. c:function:: void N_VSetKernelExecPolicy_Hip(N_Vector v, SUNHipExecPolicy* stream_exec_policy, SUNHipExecPolicy* reduce_exec_policy)
 
    This function sets the execution policies which control the kernel parameters

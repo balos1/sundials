@@ -70,6 +70,16 @@ target_include_directories(test_sundials_blas_exec
 target_link_libraries(test_sundials_blas_exec PRIVATE sundials_core)
 add_test(NAME test_sundials_blas_exec COMMAND test_sundials_blas_exec)
 
+if(SUNDIALS_ENABLE_CUDA)
+  add_executable(test_sundials_blas_exec_cuda test_sundials_blas_exec_cuda.cu)
+  target_include_directories(test_sundials_blas_exec_cuda
+                             PRIVATE ${PROJECT_SOURCE_DIR}/src/sundials)
+  target_link_libraries(test_sundials_blas_exec_cuda PRIVATE sundials_core
+                                                            CUDA::cudart)
+  add_test(NAME test_sundials_blas_exec_cuda
+           COMMAND test_sundials_blas_exec_cuda)
+endif()
+
 add_executable(test_sundials_precision_api test_sundials_precision_api.c
                                            test_sundials_precision_api.cpp)
 target_include_directories(test_sundials_precision_api

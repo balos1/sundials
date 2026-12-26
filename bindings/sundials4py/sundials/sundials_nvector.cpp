@@ -263,21 +263,21 @@ void bind_nvector(nb::module_& m)
 #include "sundials_nvector_generated.hpp"
 
   m.def(
-    "N_VDotProdComplex",
+    "N_VDotProd",
     [](N_Vector x, N_Vector y)
     {
       sunscalartype result{};
-      auto status = N_VDotProdComplex(x, y, &result);
+      auto status = N_VDotProd(x, y, &result);
       return std::make_tuple(status, result);
     },
     nb::arg("x"), nb::arg("y"));
 
   m.def(
-    "N_VDotProdLocalComplex",
+    "N_VDotProdLocal",
     [](N_Vector x, N_Vector y)
     {
       sunscalartype result{};
-      auto status = N_VDotProdLocalComplex(x, y, &result);
+      auto status = N_VDotProdLocal(x, y, &result);
       return std::make_tuple(status, result);
     },
     nb::arg("x"), nb::arg("y"));

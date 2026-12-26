@@ -57,6 +57,22 @@ def test_create_manyvector(sunctx):
     assert_allclose(3.0, zarr)
 
 
+def test_real_dot_products(sunctx):
+    x = N_VNew_Serial(5, sunctx)
+    y = N_VNew_Serial(5, sunctx)
+    N_VConst(2.0, x)
+    N_VConst(3.0, y)
+
+    dot = N_VDotProdReal(x, y)
+    local_dot = N_VDotProdLocalReal(x, y)
+    assert isinstance(dot, float) and dot == 30.0
+    assert isinstance(local_dot, float) and local_dot == 30.0
+    status, scalar_dot = N_VDotProd(x, y)
+    assert status == SUN_SUCCESS and scalar_dot == 30.0
+    status, local_scalar_dot = N_VDotProdLocal(x, y)
+    assert status == SUN_SUCCESS and local_scalar_dot == 30.0
+
+
 @pytest.mark.parametrize("vector_type", ["serial"])
 def test_create_nvector(vector_type, sunctx):
     if vector_type == "serial":

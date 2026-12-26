@@ -3,6 +3,35 @@
 
 **Breaking Changes**
 
+The unsuffixed dot product now has the signature
+``SUNErrCode N_VDotProd(N_Vector x, N_Vector y, sunscalartype* result)`` and
+``SUNErrCode N_VDotProdLocal(N_Vector x, N_Vector y, sunscalartype* result)``.
+The former two-argument, direct :c:type:`sunrealtype` return is replaced by
+``SUNErrCode N_VDotProdReal(N_Vector x, N_Vector y, sunrealtype* result)`` and
+``SUNErrCode N_VDotProdLocalReal(N_Vector x, N_Vector y, sunrealtype* result)``,
+which store the real part of the Hermitian inner product in every scalar
+configuration. In ``struct _generic_N_Vector_Ops``, the former ``nvdotprod``
+and ``nvdotprodlocal`` slots are replaced by four ``SUNErrCode``-returning
+slots: ``nvdotprodreal``/``nvdotprodlocalreal``
+(``SUNErrCode (*)(N_Vector, N_Vector, sunrealtype*)``) and
+``nvdotprodscalar``/``nvdotprodlocalscalar``
+(``SUNErrCode (*)(N_Vector, N_Vector, sunscalartype*)``). Deprecated backend
+functions (e.g., ``N_VDotProdReal_Serial``) are updated to match. When a scalar
+slot is ``NULL``, real working-format vectors fall back to the corresponding
+real dot slot, while complex working-format vectors return
+``SUN_ERR_NOT_IMPLEMENTED`` without modifying ``result``. The Python
+``N_VDotProdReal(x, y)`` and ``N_VDotProdLocalReal(x, y)`` adapters preserve
+their two-argument Python ``float`` returns (raising on non-success status),
+while ``N_VDotProd`` and ``N_VDotProdLocal`` return ``(status, result)`` tuples.
+
+Building SUNDIALS now requires a C11-capable C compiler (e.g., MSVC v1928 /
+Visual Studio 2019 16.8+) and a C++17-capable C++ compiler in every
+configuration, including builds with C++ examples and optional C++ libraries
+disabled. ``CMAKE_C_STANDARD`` defaults to ``11`` (``11``, ``17``, or ``23``)
+and ``CMAKE_CXX_STANDARD`` defaults to ``17`` (``>= 17``);
+``CMAKE_C_STANDARD_REQUIRED`` and ``CMAKE_CXX_STANDARD_REQUIRED`` are ``ON``.
+The C API remains available to applications that do not enable C++.
+
 Functions marked with ``SUNDIALS_DEPRECATED_EXPORT_MSG`` or ``[[deprecated]]``
 in prior releases have been removed and along with corresponding
 ``_deprecated.h`` header files.
@@ -72,8 +101,9 @@ Added borrowed execution-policy getters for CUDA/HIP vectors and a SYCL queue
 getter. CVODE fused GPU kernels and SYCL consumers now use these accessors
 instead of reading vector content structs.
 
-Added ``N_VGetNumThreads_OpenMP`` and ``N_VGetNumThreads_Pthreads`` to query
-vector thread counts without accessing content macros or structs.
+Added ``N_VGetNumThreads_OpenMP`` to query vector thread counts without
+accessing content macros or structs.
+
 Added SuperLU_MT linear solver support in sundials4py.
 
 Reorganized the ARKODE, CVODE(S), IDA(S), and KINSOL examples by problem with
@@ -116,6 +146,22 @@ entries, while ``sunrealtype`` remains the dtype for times, tolerances, and
 norms.
 
 **Bug Fixes**
+
+The complex ``N_VDotProdMulti`` result for a single output and for the
+ManyVector, MPIManyVector, MPIPlusX, Parallel, Serial, and OpenMP vectors now
+conjugates each ``Y[j]`` as documented. Before, these paths conjugated ``x``,
+so the imaginary part had the wrong sign. ManyVector fused and array
+operations now return the first error from a subvector with optional error
+checks off. A ManyVector local dot product returns
+``SUN_ERR_NOT_IMPLEMENTED`` when a distributed subvector has no local dot
+product, instead of calling a collective operation.
+
+The scalar dot product now reports ``SUN_ERR_NOT_IMPLEMENTED`` when a complex
+working-format vector lacks its scalar-dot operation, instead of silently
+discarding imaginary contributions. Real working-format vectors retain the
+exact real-dot fallback. Multi-dot and ManyVector forwarding propagate these
+errors even when error checks are disabled; collective subvector fallbacks
+are called by all participating ranks.
 
 The Newton nonlinear solver now reports missing required callbacks during
 initialization in all build configurations, preventing NULL callback crashes

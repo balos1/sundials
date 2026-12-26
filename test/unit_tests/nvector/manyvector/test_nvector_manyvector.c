@@ -27,6 +27,8 @@
 
 #include "test_nvector.h"
 
+static int Test_ChildErrorPropagation(N_Vector X);
+
 /* ----------------------------------------------------------------------
  * Main NVector Testing Routine
  * --------------------------------------------------------------------*/
@@ -147,6 +149,69 @@ int main(int argc, char* argv[])
     Test_Abort(1);
   }
 
+  /* Composite operations must propagate a subvector's missing scalar
+   * operation. */
+  {
+    N_Vector suby                           = N_VGetSubvector_ManyVector(Y, 0);
+    SUNErrCode (*saved_dot)(N_Vector, N_Vector,
+                            sunscalartype*) = suby->ops->nvdotprodscalar;
+    SUNErrCode (*saved_local)(N_Vector, N_Vector,
+                              sunscalartype*) = suby->ops->nvdotprodlocalscalar;
+    SUNErrCode (*saved_multi)(int, N_Vector, N_Vector*,
+                              sunscalartype*) = X->ops->nvdotprodmulti;
+    sunscalartype dot, dots[2];
+    N_Vector inputs[2] = {Y, Y};
+#if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
+    N_VConst(ONE + SUN_I, X);
+    N_VConst(ONE - SUN_I, Y);
+#else
+    N_VConst(TWO, X);
+    N_VConst(SUN_RCONST(3.0), Y);
+#endif
+    suby->ops->nvdotprodscalar      = NULL;
+    suby->ops->nvdotprodlocalscalar = NULL;
+    for (int local = 0; local < 2; local++)
+    {
+      dot    = -ONE;
+      retval = local ? N_VDotProdLocal(X, Y, &dot) : N_VDotProd(X, Y, &dot);
+#if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
+      fails += retval != SUN_ERR_NOT_IMPLEMENTED;
+      fails += SUNCompare(dot, -ONE);
+      fails += SUNContext_GetLastError(sunctx) != SUN_ERR_NOT_IMPLEMENTED;
+#else
+      fails += retval != SUN_SUCCESS;
+      fails += SUNCompare(dot, SUN_RCONST(6.0) * length);
+#endif
+    }
+    /* The multi-dot calls the scalar dot as N_VDotProdLocal(Y[i], X), which
+     * dispatches on X's subvector, so remove its dot products as well. */
+    N_Vector subx                            = N_VGetSubvector_ManyVector(X, 0);
+    SUNErrCode (*saved_xdot)(N_Vector, N_Vector,
+                             sunscalartype*) = subx->ops->nvdotprodscalar;
+    SUNErrCode (*saved_xlocal)(N_Vector, N_Vector,
+                               sunscalartype*) = subx->ops->nvdotprodlocalscalar;
+    subx->ops->nvdotprodscalar                       = NULL;
+    subx->ops->nvdotprodlocalscalar                  = NULL;
+    fails += N_VEnableDotProdMulti_ManyVector(X, SUNTRUE) != SUN_SUCCESS;
+    dots[0] = -ONE;
+    dots[1] = -TWO;
+    retval  = N_VDotProdMulti(2, X, inputs, dots);
+#if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
+    fails += retval != SUN_ERR_NOT_IMPLEMENTED;
+    fails += SUNCompare(dots[0], -ONE) + SUNCompare(dots[1], -TWO);
+    fails += SUNContext_GetLastError(sunctx) != SUN_ERR_NOT_IMPLEMENTED;
+#else
+    fails += retval != SUN_SUCCESS;
+    fails += SUNCompare(dots[0], SUN_RCONST(6.0) * length);
+    fails += SUNCompare(dots[1], SUN_RCONST(6.0) * length);
+#endif
+    X->ops->nvdotprodmulti    = saved_multi;
+    subx->ops->nvdotprodscalar      = saved_xdot;
+    subx->ops->nvdotprodlocalscalar = saved_xlocal;
+    suby->ops->nvdotprodscalar      = saved_dot;
+    suby->ops->nvdotprodlocalscalar = saved_local;
+  }
+
   /* Standard vector operation tests */
   printf("\nTesting standard vector operations:\n\n");
 
@@ -158,8 +223,8 @@ int main(int argc, char* argv[])
   fails += Test_N_VAbs(X, Z, length, 0);
   fails += Test_N_VInv(X, Z, length, 0);
   fails += Test_N_VAddConst(X, Z, length, 0);
+  fails += Test_N_VDotProdReal(X, Y, length, 0);
   fails += Test_N_VDotProd(X, Y, length, 0);
-  fails += Test_N_VDotProdComplex(X, Y, length, 0);
   fails += Test_N_VMaxNorm(X, length, 0);
   fails += Test_N_VWrmsNorm(X, Y, length, 0);
   fails += Test_N_VWrmsNormMask(X, Y, Z, length, 0);
@@ -235,8 +300,8 @@ int main(int argc, char* argv[])
   /* local reduction operations */
   printf("\nTesting local reduction operations:\n\n");
 
+  fails += Test_N_VDotProdLocalReal(X, Y, length, 0);
   fails += Test_N_VDotProdLocal(X, Y, length, 0);
-  fails += Test_N_VDotProdLocalComplex(X, Y, length, 0);
   fails += Test_N_VMaxNormLocal(X, length, 0);
   fails += Test_N_VMinLocal(X, length, 0);
   fails += Test_N_VL1NormLocal(X, length, 0);
@@ -249,6 +314,9 @@ int main(int argc, char* argv[])
   /* local fused reduction operations */
   printf("\nTesting local fused reduction operations:\n\n");
   fails += Test_N_VDotProdMultiLocal(V, length, 0);
+
+  /* child failures must reach the caller */
+  fails += Test_ChildErrorPropagation(V);
 
   /* XBraid interface operations */
   printf("\nTesting XBraid interface operations:\n\n");
@@ -273,6 +341,79 @@ int main(int argc, char* argv[])
 
   Test_Finalize();
   return (fails);
+}
+
+/* ----------------------------------------------------------------------
+ * Check that a failing subvector operation is returned by the ManyVector
+ * fused operations (also when error checks are disabled)
+ * --------------------------------------------------------------------*/
+static SUNErrCode failing_linearcombination(int nvec, sunscalartype* c,
+                                            N_Vector* X, N_Vector z)
+{
+  return SUN_ERR_OP_FAIL;
+}
+
+static SUNErrCode failing_scaleaddmulti(int nvec, sunscalartype* a, N_Vector x,
+                                        N_Vector* Y, N_Vector* Z)
+{
+  return SUN_ERR_OP_FAIL;
+}
+
+static int Test_ChildErrorPropagation(N_Vector X)
+{
+  int fails          = 0;
+  sunscalartype c[2] = {SUN_RCONST(1.0), SUN_RCONST(2.0)};
+  N_Vector Vs[2], Zs[2], child;
+  SUNErrCode (*saved_lc)(int, sunscalartype*, N_Vector*, N_Vector);
+  SUNErrCode (*saved_sam)(int, sunscalartype*, N_Vector, N_Vector*, N_Vector*);
+  int i;
+
+  for (i = 0; i < 2; i++)
+  {
+    Vs[i] = N_VClone(X);
+    Zs[i] = N_VClone(X);
+    N_VConst(SUN_RCONST(1.0), Vs[i]);
+    N_VConst(SUN_RCONST(0.0), Zs[i]);
+  }
+
+  /* fail only in the second subvector */
+  child                           = N_VGetSubvector_ManyVector(Zs[0], 1);
+  saved_lc                        = child->ops->nvlinearcombination;
+  child->ops->nvlinearcombination = failing_linearcombination;
+  if (N_VLinearCombination(2, c, Vs, Zs[0]) != SUN_ERR_OP_FAIL)
+  {
+    printf(">>> FAILED test -- ManyVector N_VLinearCombination dropped a "
+           "child error\n");
+    fails++;
+  }
+  child->ops->nvlinearcombination = saved_lc;
+
+  child                       = N_VGetSubvector_ManyVector(Vs[0], 1);
+  saved_sam                   = child->ops->nvscaleaddmulti;
+  child->ops->nvscaleaddmulti = failing_scaleaddmulti;
+  if (N_VScaleAddMulti(2, c, Vs[0], Vs, Zs) != SUN_ERR_OP_FAIL)
+  {
+    printf(">>> FAILED test -- ManyVector N_VScaleAddMulti dropped a child "
+           "error\n");
+    fails++;
+  }
+  child->ops->nvscaleaddmulti = saved_sam;
+
+  /* with the original child operations the calls succeed */
+  if (N_VLinearCombination(2, c, Vs, Zs[0]) != SUN_SUCCESS) { fails++; }
+  if (N_VScaleAddMulti(2, c, Vs[0], Vs, Zs) != SUN_SUCCESS) { fails++; }
+
+  for (i = 0; i < 2; i++)
+  {
+    N_VDestroy(Vs[i]);
+    N_VDestroy(Zs[i]);
+  }
+
+  if (fails == 0)
+  {
+    printf("PASSED test -- ManyVector child error propagation\n");
+  }
+  return fails;
 }
 
 /* ----------------------------------------------------------------------

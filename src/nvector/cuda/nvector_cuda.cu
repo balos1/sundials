@@ -61,7 +61,7 @@ static void nvDestroy_Cuda(N_Vector v);
 static void nvDiv_Cuda(N_Vector x, N_Vector y, N_Vector z);
 static SUNErrCode nvDotProdMulti_Cuda(int nvec, N_Vector x, N_Vector* Y,
                                       sunrealtype* dotprods);
-static sunrealtype nvDotProd_Cuda(N_Vector x, N_Vector y);
+static SUNErrCode nvDotProdReal_Cuda(N_Vector x, N_Vector y, sunrealtype* result);
 
 static inline sunrealtype* nvGetDeviceArrayPointer_Cuda(N_Vector x)
 {
@@ -244,7 +244,7 @@ N_Vector N_VNewEmpty_Cuda(SUNContext sunctx)
   v->ops->nvabs          = nvAbs_Cuda;
   v->ops->nvinv          = nvInv_Cuda;
   v->ops->nvaddconst     = nvAddConst_Cuda;
-  v->ops->nvdotprod      = nvDotProd_Cuda;
+  v->ops->nvdotprodreal      = nvDotProdReal_Cuda;
   v->ops->nvmaxnorm      = nvMaxNorm_Cuda;
   v->ops->nvmin          = nvMin_Cuda;
   v->ops->nvl1norm       = nvL1Norm_Cuda;
@@ -259,7 +259,7 @@ N_Vector N_VNewEmpty_Cuda(SUNContext sunctx)
   /* fused and vector array operations are disabled (NULL) by default */
 
   /* local reduction operations */
-  v->ops->nvdotprodlocal     = nvDotProd_Cuda;
+  v->ops->nvdotprodlocalreal     = nvDotProdReal_Cuda;
   v->ops->nvmaxnormlocal     = nvMaxNorm_Cuda;
   v->ops->nvminlocal         = nvMin_Cuda;
   v->ops->nvl1normlocal      = nvL1Norm_Cuda;
@@ -1181,7 +1181,7 @@ void nvAddConst_Cuda(N_Vector X, sunrealtype b, N_Vector Z)
   PostKernelLaunch();
 }
 
-sunrealtype nvDotProd_Cuda(N_Vector X, N_Vector Y)
+SUNErrCode nvDotProdReal_Cuda(N_Vector X, N_Vector Y, sunrealtype* result)
 {
   bool atomic;
   size_t grid, block, shMemSize;
@@ -1192,7 +1192,7 @@ sunrealtype nvDotProd_Cuda(N_Vector X, N_Vector Y)
   if (GetKernelParameters(X, true, grid, block, shMemSize, stream, atomic))
   {
     SUNDIALS_DEBUG_PRINT(
-      "ERROR in nvDotProd_Cuda: GetKernelParameters returned nonzero\n");
+      "ERROR in nvDotProdReal_Cuda: GetKernelParameters returned nonzero\n");
   }
 
   // When using atomic reductions, we only need one output value
@@ -1200,7 +1200,7 @@ sunrealtype nvDotProd_Cuda(N_Vector X, N_Vector Y)
   if (InitializeReductionBuffer(X, gpu_result, buffer_size))
   {
     SUNDIALS_DEBUG_PRINT(
-      "ERROR in nvDotProd_Cuda: InitializeReductionBuffer returned nonzero\n");
+      "ERROR in nvDotProdReal_Cuda: InitializeReductionBuffer returned nonzero\n");
   }
 
   if (atomic)
@@ -1226,7 +1226,8 @@ sunrealtype nvDotProd_Cuda(N_Vector X, N_Vector Y)
   CopyReductionBufferFromDevice(X);
   gpu_result = NVEC_CUDA_HBUFFERp(X)[0];
 
-  return gpu_result;
+  *result = gpu_result;
+  return SUN_SUCCESS;
 }
 
 sunrealtype nvMaxNorm_Cuda(N_Vector X)
@@ -1819,7 +1820,7 @@ SUNErrCode nvDotProdMulti_Cuda(int nvec, N_Vector x, N_Vector* Y,
   if (InitializeReductionBuffer(x, ZERO, nvec))
   {
     SUNDIALS_DEBUG_PRINT(
-      "ERROR in nvDotProd_Cuda: InitializeReductionBuffer returned nonzero\n");
+      "ERROR in nvDotProdReal_Cuda: InitializeReductionBuffer returned nonzero\n");
   }
 
   dotProdMultiKernel<sunrealtype, sunindextype, GridReducerAtomic>
@@ -3090,9 +3091,9 @@ SUNErrCode N_VDotProdMulti_Cuda(int nvec, N_Vector x, N_Vector* Y,
   return nvDotProdMulti_Cuda(nvec, x, Y, dotprods);
 }
 
-sunrealtype N_VDotProd_Cuda(N_Vector x, N_Vector y)
+SUNErrCode N_VDotProdReal_Cuda(N_Vector x, N_Vector y, sunrealtype* result)
 {
-  return nvDotProd_Cuda(x, y);
+  return nvDotProdReal_Cuda(x, y, result);
 }
 
 sunbooleantype N_VInvTest_Cuda(N_Vector x, N_Vector z)

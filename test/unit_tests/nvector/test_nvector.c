@@ -477,15 +477,16 @@ int Test_N_VSetArrayPointer(N_Vector W, sunindextype local_length, int myid)
 /* ----------------------------------------------------------------------
  * Test_N_VGetLength Test
  *
- * NOTE: This routine depends on N_VConst and N_VDotProd.  It also
+ * NOTE: This routine depends on N_VConst and N_VDotProdReal.  It also
  * modifies the values inside the input vector W.
  * --------------------------------------------------------------------*/
 int Test_N_VGetLength(N_Vector W, int myid)
 {
   sunindextype Wlength, Wlength2;
+  sunrealtype dot = -ONE;
 
   /* check if the required operations are implemented */
-  if (W->ops->nvconst == NULL || W->ops->nvdotprod == NULL)
+  if (W->ops->nvconst == NULL || W->ops->nvdotprodreal == NULL)
   {
     printf(">>> FAILED test -- N_VGetLength, Proc %d missing required "
            "operations\n",
@@ -496,9 +497,15 @@ int Test_N_VGetLength(N_Vector W, int myid)
   /* ask W for it's overall length */
   Wlength = N_VGetLength(W);
 
-  /* use N_VConst and N_VDotProd to compute length */
+  /* use N_VConst and N_VDotProdReal to compute length */
   N_VConst(SUN_RCONST(1.0), W);
-  Wlength2 = (sunindextype)N_VDotProd(W, W);
+  if (N_VDotProdReal(W, W, &dot) != SUN_SUCCESS)
+  {
+    printf(">>> FAILED test -- N_VGetLength, Proc %d N_VDotProdReal failed\n",
+           myid);
+    return (1);
+  }
+  Wlength2 = (sunindextype)dot;
   sync_device(W);
 
   /* return error if lengths disagree */
@@ -1390,10 +1397,65 @@ int Test_N_VAddConst(N_Vector X, N_Vector Z, sunindextype local_length, int myid
 }
 
 /* ----------------------------------------------------------------------
+ * N_VDotProdReal Test
+ * --------------------------------------------------------------------*/
+int Test_N_VDotProdReal(N_Vector X, N_Vector Y, sunindextype local_length, int myid)
+{
+  int fails = 0, failure = 0;
+  double start_time, stop_time, maxt;
+  sunindextype global_length;
+  sunrealtype ans = -ONE;
+
+  /* get global length */
+  global_length = N_VGetLength(X);
+
+  /* fill vector data */
+#if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
+  /* Without conjugation, the real part of this dot product would be zero. */
+  N_VConst(ONE + SUN_I, X);
+  N_VConst((ONE + SUN_I) * HALF, Y);
+#else
+  N_VConst(TWO, X);
+  N_VConst(HALF, Y);
+#endif
+
+  start_time = get_time();
+  failure    = N_VDotProdReal(X, Y, &ans) != SUN_SUCCESS;
+  sync_device(X);
+  stop_time = get_time();
+
+  /* ans should equal global vector length */
+  failure = failure || SUNRCompare(ans, (sunrealtype)global_length);
+
+  if (failure)
+  {
+    printf(">>> FAILED test -- N_VDotProdReal, Proc %d \n", myid);
+    fails++;
+  }
+  else if (myid == 0) { printf("PASSED test -- N_VDotProdReal \n"); }
+
+  /* find max time across all processes */
+  maxt = max_time(X, stop_time - start_time);
+  PRINT_TIME("N_VDotProdReal", maxt);
+
+  return (fails);
+}
+
+/* ----------------------------------------------------------------------
  * N_VDotProd Test
  * --------------------------------------------------------------------*/
 int Test_N_VDotProd(N_Vector X, N_Vector Y, sunindextype local_length, int myid)
 {
+#if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
+  if (!Y->ops->nvdotprodscalar)
+  {
+    if (myid == 0)
+    {
+      printf("SKIPPED test -- N_VDotProd: complex operation missing\n");
+    }
+    return 0;
+  }
+#endif
   int fails = 0, failure = 0;
   double start_time, stop_time, maxt;
   sunindextype global_length;
@@ -1412,12 +1474,27 @@ int Test_N_VDotProd(N_Vector X, N_Vector Y, sunindextype local_length, int myid)
 #endif
 
   start_time = get_time();
-  ans        = N_VDotProd(X, Y);
+  ans        = -ONE;
+  failure    = N_VDotProd(X, Y, &ans) != SUN_SUCCESS;
   sync_device(X);
   stop_time = get_time();
 
   /* ans should equal global vector length */
-  failure = SUNRCompare(SUN_REAL(ans), (sunscalartype)global_length);
+  failure |= SUNCompare(ans, (sunscalartype)global_length);
+
+#if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
+  if (Y->ops->nvdotprodscalar)
+  {
+    /* A purely imaginary Hermitian dot distinguishes scalar and real results. */
+    sunrealtype real_ans = -ONE;
+    N_VConst(ONE - SUN_I, Y);
+    failure |= N_VDotProd(X, Y, &ans) != SUN_SUCCESS;
+    failure |= SUNRCompare(SUN_REAL(ans), ZERO);
+    failure |= SUNRCompare(SUN_IMAG(ans), -TWO * global_length);
+    failure |= N_VDotProdReal(X, Y, &real_ans) != SUN_SUCCESS;
+    failure |= SUNRCompare(real_ans, ZERO);
+  }
+#endif
 
   if (failure)
   {
@@ -1429,51 +1506,6 @@ int Test_N_VDotProd(N_Vector X, N_Vector Y, sunindextype local_length, int myid)
   /* find max time across all processes */
   maxt = max_time(X, stop_time - start_time);
   PRINT_TIME("N_VDotProd", maxt);
-
-  return (fails);
-}
-
-/* ----------------------------------------------------------------------
- * N_VDotProdComplex Test
- * --------------------------------------------------------------------*/
-int Test_N_VDotProdComplex(N_Vector X, N_Vector Y, sunindextype local_length,
-                             int myid)
-{
-  int fails = 0, failure = 0;
-  double start_time, stop_time, maxt;
-  sunindextype global_length;
-  sunscalartype ans;
-
-  /* get global length */
-  global_length = N_VGetLength(X);
-
-  /* fill vector data */
-#if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
-  N_VConst(ONE + SUN_I, X);
-  N_VConst((ONE + SUN_I) * HALF, Y);
-#else
-  N_VConst(TWO, X);
-  N_VConst(HALF, Y);
-#endif
-
-  start_time = get_time();
-  N_VDotProdComplex(X, Y, &ans);
-  sync_device(X);
-  stop_time = get_time();
-
-  /* ans should equal global vector length */
-  failure = SUNRCompare(SUN_REAL(ans), (sunscalartype)global_length);
-
-  if (failure)
-  {
-    printf(">>> FAILED test -- N_VDotProdComplex, Proc %d \n", myid);
-    fails++;
-  }
-  else if (myid == 0) { printf("PASSED test -- N_VDotProdComplex \n"); }
-
-  /* find max time across all processes */
-  maxt = max_time(X, stop_time - start_time);
-  PRINT_TIME("N_VDotProdComplex", maxt);
 
   return (fails);
 }
@@ -2740,6 +2772,42 @@ int Test_N_VDotProdMulti(N_Vector X, sunindextype local_length, int myid)
   /* find max time across all processes */
   maxt = max_time(X, stop_time - start_time);
   PRINT_TIME("N_VDotProdMulti", maxt);
+
+#if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
+  /*
+   * Case 3: d[i] = sum conj(V[i]) * x. A purely imaginary V shows whether an
+   * implementation conjugates V or x. Test one and two outputs, because some
+   * backends use a separate path for one output.
+   */
+  for (int nvec = 1; nvec <= 2; nvec++)
+  {
+    N_VConst(TWO, X);
+    for (int i = 0; i < nvec; i++) { N_VConst(SUN_CCONST(0.0, 3.0), V[i]); }
+
+    ierr = N_VDotProdMulti(nvec, X, V, dotprods);
+    sync_device(X);
+
+    failure = ierr != 0;
+    for (int i = 0; i < nvec && !failure; i++)
+    {
+      failure |= SUNRCompare(SUN_REAL(dotprods[i]), SUN_RCONST(0.0));
+      failure |= SUNRCompare(SUN_IMAG(dotprods[i]),
+                             SUN_RCONST(-6.0) * global_length);
+    }
+
+    if (failure)
+    {
+      printf(">>> FAILED test -- N_VDotProdMulti Case 3 (%d outputs), Proc %d "
+             "\n",
+             nvec, myid);
+      fails++;
+    }
+    else if (myid == 0)
+    {
+      printf("PASSED test -- N_VDotProdMulti Case 3 (%d outputs) \n", nvec);
+    }
+  }
+#endif
 
   /* Free vectors */
   N_VDestroyVectorArray(V, 3);
@@ -5040,10 +5108,53 @@ int Test_N_VLinearCombinationVectorArray(N_Vector V, sunindextype local_length,
 }
 
 /* ----------------------------------------------------------------------
+ * N_VDotProdLocalReal test
+ * --------------------------------------------------------------------*/
+int Test_N_VDotProdLocalReal(N_Vector X, N_Vector Y, sunindextype local_length,
+                           int myid)
+{
+  int fails = 0, failure = 0;
+  double start_time, stop_time, maxt;
+  sunrealtype ans       = -ONE;
+  sunrealtype expected  = (sunrealtype)myid + ONE;
+  sunrealtype locleninv = ONE / local_length;
+
+  /* fill vector data */
+#if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
+  set_element_range(X, 0, local_length - 1, expected * (ONE + SUN_I));
+  set_element_range(Y, 0, local_length - 1, (HALF * locleninv) * (ONE + SUN_I));
+#else
+  set_element_range(X, 0, local_length - 1, expected);
+  set_element_range(Y, 0, local_length - 1, locleninv);
+#endif
+
+  start_time = get_time();
+  failure    = N_VDotProdLocalReal(X, Y, &ans) != SUN_SUCCESS;
+  sync_device(X);
+  stop_time = get_time();
+
+  failure = failure || SUNRCompareTol(ans, expected, SUNRsqrt(SUN_UNIT_ROUNDOFF));
+
+  if (failure)
+  {
+    printf(">>> FAILED test -- N_VDotProdLocalReal, Proc %d\n", myid);
+    printf("ans = %" FSYM " expected = %" FSYM "\n", ans, expected);
+    fails++;
+  }
+  else if (myid == 0) { printf("PASSED test -- N_VDotProdLocalReal\n"); }
+
+  /* find max time across all processes */
+  maxt = max_time(X, stop_time - start_time);
+  PRINT_TIME("N_VDotProdLocalReal", maxt);
+
+  return (fails);
+}
+
+/* ----------------------------------------------------------------------
  * N_VDotProdLocal test
  * --------------------------------------------------------------------*/
 int Test_N_VDotProdLocal(N_Vector X, N_Vector Y, sunindextype local_length,
-                         int myid)
+                       int myid)
 {
   int fails = 0, failure = 0;
   double start_time, stop_time, maxt;
@@ -5056,12 +5167,24 @@ int Test_N_VDotProdLocal(N_Vector X, N_Vector Y, sunindextype local_length,
   set_element_range(Y, 0, local_length - 1, locleninv);
 
   start_time = get_time();
-  ans        = N_VDotProdLocal(X, Y);
+  ans        = -ONE;
+  failure    = N_VDotProdLocal(X, Y, &ans) != SUN_SUCCESS;
   sync_device(X);
   stop_time = get_time();
 
   /* ans should equal rmyid */
-  failure = SUNRCompareTol(ans, rmyid, SUNRsqrt(SUN_UNIT_ROUNDOFF));
+  failure |= SUNCompareTol(ans, rmyid, SUNRsqrt(SUN_UNIT_ROUNDOFF));
+
+#if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
+  sunrealtype real_ans = -ONE;
+  set_element_range(X, 0, local_length - 1, ONE + SUN_I);
+  set_element_range(Y, 0, local_length - 1, ONE - SUN_I);
+  failure |= N_VDotProdLocal(X, Y, &ans) != SUN_SUCCESS;
+  failure |= SUNRCompare(SUN_REAL(ans), ZERO);
+  failure |= SUNRCompare(SUN_IMAG(ans), -TWO * local_length);
+  failure |= N_VDotProdLocalReal(X, Y, &real_ans) != SUN_SUCCESS;
+  failure |= SUNRCompare(real_ans, ZERO);
+#endif
 
   if (failure)
   {
@@ -5079,50 +5202,6 @@ int Test_N_VDotProdLocal(N_Vector X, N_Vector Y, sunindextype local_length,
   /* find max time across all processes */
   maxt = max_time(X, stop_time - start_time);
   PRINT_TIME("N_VDotProdLocal", maxt);
-
-  return (fails);
-}
-
-/* ----------------------------------------------------------------------
- * N_VDotProdLocalComplex test
- * --------------------------------------------------------------------*/
-int Test_N_VDotProdLocalComplex(N_Vector X, N_Vector Y,
-                                sunindextype local_length, int myid)
-{
-  int fails = 0, failure = 0;
-  double start_time, stop_time, maxt;
-  sunscalartype ans, rmyid, locleninv;
-
-  /* fill vector data */
-  rmyid     = (sunscalartype)myid;
-  locleninv = ONE / local_length;
-  set_element_range(X, 0, local_length - 1, rmyid);
-  set_element_range(Y, 0, local_length - 1, locleninv);
-
-  start_time = get_time();
-  N_VDotProdLocalComplex(X, Y, &ans);
-  sync_device(X);
-  stop_time = get_time();
-
-  /* ans should equal rmyid */
-  failure = SUNRCompareTol(ans, rmyid, SUNRsqrt(SUN_UNIT_ROUNDOFF));
-
-  if (failure)
-  {
-    printf(">>> FAILED test -- N_VDotProdLocalComplex, Proc %d\n", myid);
-#if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
-    printf("ans = %" FSYM " + %" FSYM "i expected = %" FSYM " + %" FSYM "i\n",
-           SUN_REAL(ans), SUN_IMAG(ans), SUN_REAL(rmyid), SUN_IMAG(rmyid));
-#else
-    printf("ans = %" FSYM " expected = %" FSYM "\n", ans, rmyid);
-#endif
-    fails++;
-  }
-  else if (myid == 0) { printf("PASSED test -- N_VDotProdLocalComplex\n"); }
-
-  /* find max time across all processes */
-  maxt = max_time(X, stop_time - start_time);
-  PRINT_TIME("N_VDotProdLocalComplex", maxt);
 
   return (fails);
 }

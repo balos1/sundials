@@ -180,5 +180,11 @@ generate_export_header(
 
 # Add F2003 module if the interface is enabled
 if(SUNDIALS_ENABLE_FORTRAN)
+  if(NOT (SUNDIALS_SCALAR_TYPE STREQUAL "REAL"))
+    message(
+      FATAL_ERROR
+        "Fortran interfaces are not compatible with ${SUNDIALS_SCALAR_TYPE} scalar type"
+    )
+  endif()
   add_subdirectory("fmod_int${SUNDIALS_INDEX_SIZE}")
 endif()

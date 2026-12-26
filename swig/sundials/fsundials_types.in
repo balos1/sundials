@@ -113,6 +113,10 @@
 #ifndef SUNDIALS_DOUBLE_PRECISION
 #error "The Fortran bindings are only targeted at double-precision"
 #endif
+
+#ifndef SUNDIALS_SCALAR_TYPE_REAL
+#error "The Fortran bindings are only targeted at real scalar types"
+#endif
 %}
 
 // We insert the binding code for SUN_COMM_NULL ourselves because

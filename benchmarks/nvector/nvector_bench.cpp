@@ -392,7 +392,7 @@ struct VecFixture
       return;
     }
 #if defined(BENCH_MPI)
-    if ((op == VecOp::DotProdLocal && x->ops->nvdotprodlocal == nullptr) ||
+    if ((op == VecOp::DotProdLocal && x->ops->nvdotprodlocalscalar == nullptr) ||
         (op == VecOp::DotProdMultiLocal && x->ops->nvdotprodmultilocal == nullptr) ||
         (op == VecOp::DotProdMultiAllReduce &&
          x->ops->nvdotprodmultiallreduce == nullptr))
@@ -574,11 +574,7 @@ struct VecFixture
       *check_out = ok ? SUN_RCONST(1.0) : SUN_RCONST(0.0);
       break;
     case VecOp::DotProd:
-#if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
-      err = N_VDotProdComplex(x, y[0], &dsum);
-#else
-      dsum = N_VDotProd(x, y[0]);
-#endif
+      err        = N_VDotProd(x, y[0], &dsum);
       *check_out = dsum;
       break;
     case VecOp::MaxNorm:
@@ -651,11 +647,7 @@ struct VecFixture
       break;
 #if defined(BENCH_MPI)
     case VecOp::DotProdLocal:
-#if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
-      err = N_VDotProdLocalComplex(x, y[0], &dsum);
-#else
-      dsum = N_VDotProdLocal(x, y[0]);
-#endif
+      err        = N_VDotProdLocal(x, y[0], &dsum);
       *check_out = dsum;
       break;
     case VecOp::DotProdMultiLocal:

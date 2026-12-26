@@ -244,6 +244,14 @@ if(SUNDIALS_ENABLE_FORTRAN)
     )
   endif()
 
+  # Fortran interfaces only support real scalar types
+  if(NOT (SUNDIALS_SCALAR_TYPE STREQUAL "REAL"))
+    message(
+      FATAL_ERROR
+        "Fortran interfaces are not compatible with ${SUNDIALS_SCALAR_TYPE} scalar type"
+    )
+  endif()
+
   # F2003 interface only supports long int counters
   if(NOT (SUNDIALS_COUNTER_TYPE MATCHES "long int"))
     message(

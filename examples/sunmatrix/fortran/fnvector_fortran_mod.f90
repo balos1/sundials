@@ -65,7 +65,7 @@ contains
     ops%nvdestroy = c_funloc(FN_VDestroy_Fortran)
     ops%nvgetlength = c_funloc(FN_VGetLength_Fortran)
     ops%nvconst = c_funloc(FN_VConst_Fortran)
-    ops%nvdotprod = c_funloc(FN_VDotProd_Fortran)
+    ops%nvdotprodreal = c_funloc(FN_VDotProd_Fortran)
     ops%nvclone = c_funloc(FN_VClone_Fortran)
     ops%nvlinearsum = c_funloc(FN_VLinearSum_Fortran)
     ops%nvprod = c_funloc(FN_VProd_Fortran)
@@ -84,7 +84,7 @@ contains
     ops%nvinvtest = c_funloc(FN_VInvTest_Fortran)
     ops%nvconstrmask = c_funloc(FN_VConstrMask_Fortran)
     ops%nvminquotient = c_funloc(FN_VMinQuotient_Fortran)
-    ops%nvdotprodlocal = c_funloc(FN_VDotProd_Fortran)
+    ops%nvdotprodlocalreal = c_funloc(FN_VDotProd_Fortran)
     ops%nvmaxnormlocal = c_funloc(FN_VMaxNorm_Fortran)
     ops%nvminlocal = c_funloc(FN_VMin_Fortran)
     ops%nvl1normlocal = c_funloc(FN_VL1Norm_Fortran)
@@ -126,7 +126,7 @@ contains
     ops%nvdestroy = c_funloc(FN_VDestroy_Fortran)
     ops%nvgetlength = c_funloc(FN_VGetLength_Fortran)
     ops%nvconst = c_funloc(FN_VConst_Fortran)
-    ops%nvdotprod = c_funloc(FN_VDotProd_Fortran)
+    ops%nvdotprodreal = c_funloc(FN_VDotProd_Fortran)
     ops%nvclone = c_funloc(FN_VClone_Fortran)
     ops%nvlinearsum = c_funloc(FN_VLinearSum_Fortran)
     ops%nvprod = c_funloc(FN_VProd_Fortran)
@@ -145,7 +145,7 @@ contains
     ops%nvinvtest = c_funloc(FN_VInvTest_Fortran)
     ops%nvconstrmask = c_funloc(FN_VConstrMask_Fortran)
     ops%nvminquotient = c_funloc(FN_VMinQuotient_Fortran)
-    ops%nvdotprodlocal = c_funloc(FN_VDotProd_Fortran)
+    ops%nvdotprodlocalreal = c_funloc(FN_VDotProd_Fortran)
     ops%nvmaxnormlocal = c_funloc(FN_VMaxNorm_Fortran)
     ops%nvminlocal = c_funloc(FN_VMin_Fortran)
     ops%nvl1normlocal = c_funloc(FN_VL1Norm_Fortran)
@@ -237,10 +237,11 @@ contains
   end subroutine FN_VConst_Fortran
 
   ! ----------------------------------------------------------------
-  real(c_double) function FN_VDotProd_Fortran(sunvec_x, sunvec_y) &
-    result(a) bind(C)
+  integer(c_int) function FN_VDotProd_Fortran(sunvec_x, sunvec_y, a) &
+    result(ierr) bind(C)
     implicit none
     type(N_Vector)         :: sunvec_x, sunvec_y
+    real(c_double)         :: a
     type(FVec), pointer :: x, y
 
     ! extract Fortran vector structures to work with
@@ -249,6 +250,7 @@ contains
 
     ! do the dot product via Fortran intrinsics
     a = sum(x%data*y%data)
+    ierr = 0
     return
 
   end function FN_VDotProd_Fortran

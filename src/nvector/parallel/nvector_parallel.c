@@ -36,7 +36,7 @@
 #define ONEPT5 SUN_RCONST(1.5)
 
 /* Functions attached to the N_Vector */
-static SUNErrCode nvDotProdComplex_Parallel(N_Vector x, N_Vector y,
+static SUNErrCode nvDotProd_Parallel(N_Vector x, N_Vector y,
                                             sunscalartype* result);
 static void nvAbs_Parallel(N_Vector x, N_Vector z);
 static void nvAddConst_Parallel(N_Vector x, sunscalartype b, N_Vector z);
@@ -54,14 +54,16 @@ static sunbooleantype nvConstrMaskLocal_Parallel(N_Vector c, N_Vector x,
 static sunbooleantype nvConstrMask_Parallel(N_Vector c, N_Vector x, N_Vector m);
 static void nvDestroy_Parallel(N_Vector v);
 static void nvDiv_Parallel(N_Vector x, N_Vector y, N_Vector z);
-static sunrealtype nvDotProdLocal_Parallel(N_Vector x, N_Vector y);
+static SUNErrCode nvDotProdLocalReal_Parallel(N_Vector x, N_Vector y,
+                                              sunrealtype* result);
 static SUNErrCode nvDotProdMultiAllReduce_Parallel(int nvec_total, N_Vector x,
                                                    sunscalartype* dotprods);
 static SUNErrCode nvDotProdMultiLocal_Parallel(int nvec, N_Vector x, N_Vector* Y,
                                                sunscalartype* dotprods);
 static SUNErrCode nvDotProdMulti_Parallel(int nvec, N_Vector x, N_Vector* Y,
                                           sunscalartype* dotprods);
-static sunrealtype nvDotProd_Parallel(N_Vector x, N_Vector y);
+static SUNErrCode nvDotProdReal_Parallel(N_Vector x, N_Vector y,
+                                         sunrealtype* result);
 static sunscalartype* nvGetArrayPointer_Parallel(N_Vector v);
 static MPI_Comm nvGetCommunicator_Parallel(N_Vector v);
 static sunindextype nvGetLength_Parallel(N_Vector v);
@@ -129,7 +131,7 @@ static void VLin2_Parallel(sunscalartype a, N_Vector x, N_Vector y,
                            N_Vector z); /* z=ax-y    */
 static void Vaxpy_Parallel(sunscalartype a, N_Vector x, N_Vector y); /* y <- ax+y */
 static void VScaleBy_Parallel(sunscalartype a, N_Vector x); /* x <- ax   */
-static SUNErrCode VDotProdLocalComplex_Parallel(N_Vector x, N_Vector y,
+static SUNErrCode VDotProdLocal_Parallel(N_Vector x, N_Vector y,
                                                 sunscalartype* result);
 
 /* Private functions for special cases of vector array operations */
@@ -210,8 +212,8 @@ N_Vector N_VNewEmpty_Parallel(MPI_Comm comm, sunindextype local_length,
   v->ops->nvabs            = nvAbs_Parallel;
   v->ops->nvinv            = nvInv_Parallel;
   v->ops->nvaddconst       = nvAddConst_Parallel;
-  v->ops->nvdotprod        = nvDotProd_Parallel;
-  v->ops->nvdotprodcomplex = nvDotProdComplex_Parallel;
+  v->ops->nvdotprodreal        = nvDotProdReal_Parallel;
+  v->ops->nvdotprodscalar = nvDotProd_Parallel;
   v->ops->nvmaxnorm        = nvMaxNorm_Parallel;
   v->ops->nvwrmsnormmask   = nvWrmsNormMask_Parallel;
   v->ops->nvwrmsnorm       = nvWrmsNorm_Parallel;
@@ -226,8 +228,8 @@ N_Vector N_VNewEmpty_Parallel(MPI_Comm comm, sunindextype local_length,
   /* fused and vector array operations are disabled (NULL) by default */
 
   /* local reduction operations */
-  v->ops->nvdotprodlocal        = nvDotProdLocal_Parallel;
-  v->ops->nvdotprodlocalcomplex = VDotProdLocalComplex_Parallel;
+  v->ops->nvdotprodlocalreal        = nvDotProdLocalReal_Parallel;
+  v->ops->nvdotprodlocalscalar = VDotProdLocal_Parallel;
   v->ops->nvmaxnormlocal        = nvMaxNormLocal_Parallel;
   v->ops->nvminlocal            = nvMinLocal_Parallel;
   v->ops->nvl1normlocal         = nvL1NormLocal_Parallel;
@@ -711,14 +713,17 @@ void nvAddConst_Parallel(N_Vector x, sunscalartype b, N_Vector z)
   return;
 }
 
-sunrealtype nvDotProdLocal_Parallel(N_Vector x, N_Vector y)
+SUNErrCode nvDotProdLocalReal_Parallel(N_Vector x, N_Vector y,
+                                       sunrealtype* result)
 {
-  sunscalartype result;
-  VDotProdLocalComplex_Parallel(x, y, &result);
-  return SUN_REAL(result);
+  sunscalartype sresult = ZERO;
+  SUNErrCode err        = VDotProdLocal_Parallel(x, y, &sresult);
+  if (err != SUN_SUCCESS) { return err; }
+  *result = SUN_REAL(sresult);
+  return SUN_SUCCESS;
 }
 
-static SUNErrCode VDotProdLocalComplex_Parallel(N_Vector x, N_Vector y,
+static SUNErrCode VDotProdLocal_Parallel(N_Vector x, N_Vector y,
                                                 sunscalartype* result)
 {
   sunindextype i, N;
@@ -736,18 +741,20 @@ static SUNErrCode VDotProdLocalComplex_Parallel(N_Vector x, N_Vector y,
   return SUN_SUCCESS;
 }
 
-sunrealtype nvDotProd_Parallel(N_Vector x, N_Vector y)
+SUNErrCode nvDotProdReal_Parallel(N_Vector x, N_Vector y, sunrealtype* result)
 {
-  sunscalartype result;
-  nvDotProdComplex_Parallel(x, y, &result);
-  return SUN_REAL(result);
+  sunscalartype sresult = ZERO;
+  SUNErrCode err        = nvDotProd_Parallel(x, y, &sresult);
+  if (err != SUN_SUCCESS) { return err; }
+  *result = SUN_REAL(sresult);
+  return SUN_SUCCESS;
 }
 
-SUNErrCode nvDotProdComplex_Parallel(N_Vector x, N_Vector y, sunscalartype* result)
+SUNErrCode nvDotProd_Parallel(N_Vector x, N_Vector y, sunscalartype* result)
 {
   SUNFunctionBegin(x->sunctx);
   sunscalartype lsum, gsum;
-  SUNCheckCall(VDotProdLocalComplex_Parallel(x, y, &lsum));
+  SUNCheckCall(VDotProdLocal_Parallel(x, y, &lsum));
   SUNCheckMPICall(
     MPI_Allreduce(&lsum, &gsum, 1, MPI_SUNSCALARTYPE, MPI_SUM, NV_COMM_P(x)));
   *result = gsum;
@@ -1209,10 +1216,10 @@ SUNErrCode nvDotProdMulti_Parallel(int nvec, N_Vector x, N_Vector* Y,
 
   SUNAssert(nvec >= 1, SUN_ERR_ARG_OUTOFRANGE);
 
-  /* should have called N_VDotProd */
+  /* Multi-dot conjugates Y[0], so call the scalar dot with Y[0] first. */
   if (nvec == 1)
   {
-    SUNCheckCall(nvDotProdComplex_Parallel(x, Y[0], &dotprods[0]));
+    SUNCheckCall(nvDotProd_Parallel(Y[0], x, &dotprods[0]));
     return SUN_SUCCESS;
   }
 
@@ -1226,7 +1233,7 @@ SUNErrCode nvDotProdMulti_Parallel(int nvec, N_Vector x, N_Vector* Y,
   {
     yd          = NV_DATA_P(Y[i]);
     dotprods[i] = ZERO;
-    for (j = 0; j < N; j++) { dotprods[i] += SUNCONJ(xd[j]) * yd[j]; }
+    for (j = 0; j < N; j++) { dotprods[i] += SUNCONJ(yd[j]) * xd[j]; }
   }
 
   SUNCheckMPICall(MPI_Allreduce(MPI_IN_PLACE, dotprods, nvec, MPI_SUNSCALARTYPE,
@@ -1262,7 +1269,7 @@ SUNErrCode nvDotProdMultiLocal_Parallel(int nvec, N_Vector x, N_Vector* Y,
   {
     yd          = NV_DATA_P(Y[i]);
     dotprods[i] = ZERO;
-    for (j = 0; j < N; j++) { dotprods[i] += SUNCONJ(xd[j]) * yd[j]; }
+    for (j = 0; j < N; j++) { dotprods[i] += SUNCONJ(yd[j]) * xd[j]; }
   }
 
   return SUN_SUCCESS;
@@ -2452,9 +2459,10 @@ void N_VDiv_Parallel(N_Vector x, N_Vector y, N_Vector z)
   nvDiv_Parallel(x, y, z);
 }
 
-sunrealtype N_VDotProdLocal_Parallel(N_Vector x, N_Vector y)
+SUNErrCode N_VDotProdLocalReal_Parallel(N_Vector x, N_Vector y,
+                                        sunrealtype* result)
 {
-  return nvDotProdLocal_Parallel(x, y);
+  return nvDotProdLocalReal_Parallel(x, y, result);
 }
 
 SUNErrCode N_VDotProdMultiAllReduce_Parallel(int nvec_total, N_Vector x,
@@ -2475,9 +2483,9 @@ SUNErrCode N_VDotProdMulti_Parallel(int nvec, N_Vector x, N_Vector* Y,
   return nvDotProdMulti_Parallel(nvec, x, Y, dotprods);
 }
 
-sunrealtype N_VDotProd_Parallel(N_Vector x, N_Vector y)
+SUNErrCode N_VDotProdReal_Parallel(N_Vector x, N_Vector y, sunrealtype* result)
 {
-  return nvDotProd_Parallel(x, y);
+  return nvDotProdReal_Parallel(x, y, result);
 }
 
 sunscalartype* N_VGetArrayPointer_Parallel(N_Vector v)

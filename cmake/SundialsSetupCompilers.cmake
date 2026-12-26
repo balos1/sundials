@@ -167,8 +167,12 @@ endif()
 # C settings
 # ===============================================================
 
-set(DOCSTR "The C standard to use (99, 11, 17, 23)")
-sundials_option(CMAKE_C_STANDARD STRING "${DOCSTR}" "99" OPTIONS "99;11;17;23")
+set(DOCSTR "The C standard to use (11, 17, 23)")
+sundials_option(CMAKE_C_STANDARD STRING "${DOCSTR}" "11" OPTIONS "11;17;23")
+if(CMAKE_C_STANDARD LESS 11)
+  message(FATAL_ERROR "SUNDIALS requires at least C11 (CMAKE_C_STANDARD >= 11)")
+endif()
+set(CMAKE_C_STANDARD_REQUIRED ON)
 message(STATUS "C standard set to ${CMAKE_C_STANDARD}")
 
 set(DOCSTR "Enable C compiler specific extensions")
@@ -409,23 +413,8 @@ endif()
 # C++ settings
 # ===============================================================
 
-if(SUNDIALS_ENABLE_BENCHMARKS
-   OR SUNDIALS_ENABLE_PYTHON
-   OR SUNDIALS_TEST_ENABLE_UNIT_TESTS
-   OR SUNDIALS_ENABLE_CXX_EXAMPLES
-   OR SUNDIALS_ENABLE_CUDA
-   OR SUNDIALS_ENABLE_HIP
-   OR SUNDIALS_ENABLE_SYCL
-   OR SUNDIALS_ENABLE_RAJA
-   OR SUNDIALS_ENABLE_TRILINOS
-   OR SUNDIALS_ENABLE_SUPERLUDIST
-   OR SUNDIALS_ENABLE_MAGMA
-   OR SUNDIALS_ENABLE_GINKGO
-   OR SUNDIALS_ENABLE_KOKKOS
-   OR SUNDIALS_ENABLE_ADIAK)
-  include(SundialsSetupCXX)
-  sundials_add_warning_flags(CXX)
-endif()
+include(SundialsSetupCXX)
+sundials_add_warning_flags(CXX)
 
 # ===============================================================
 # CUDA settings

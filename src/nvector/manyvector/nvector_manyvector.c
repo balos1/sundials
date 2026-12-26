@@ -43,7 +43,7 @@
 #endif
 
 /* Functions attached to the N_Vector */
-static SUNErrCode MVAPPEND(nvDotProdComplex)(N_Vector x, N_Vector y,
+static SUNErrCode MVAPPEND(nvDotProd)(N_Vector x, N_Vector y,
                                              sunscalartype* result);
 static void MVAPPEND(nvAbs)(N_Vector x, N_Vector z);
 static void MVAPPEND(nvAddConst)(N_Vector x, sunscalartype b, N_Vector z);
@@ -58,7 +58,8 @@ static sunbooleantype MVAPPEND(nvConstrMaskLocal)(N_Vector c, N_Vector x,
                                                   N_Vector m);
 static void MVAPPEND(nvDestroy)(N_Vector v);
 static void MVAPPEND(nvDiv)(N_Vector x, N_Vector y, N_Vector z);
-static sunrealtype MVAPPEND(nvDotProdLocal)(N_Vector x, N_Vector y);
+static SUNErrCode MVAPPEND(nvDotProdLocalReal)(N_Vector x, N_Vector y,
+                                               sunrealtype* result);
 static SUNErrCode MVAPPEND(nvDotProdMultiLocal)(int nvec, N_Vector x, N_Vector* Y,
                                                 sunscalartype* dotprods);
 static SUNErrCode MVAPPEND(nvDotProdMulti)(int nvec, N_Vector x, N_Vector* Y,
@@ -103,7 +104,8 @@ static sunrealtype MVAPPEND(nvWrmsNorm)(N_Vector x, N_Vector w);
 static sunbooleantype MVAPPEND(nvConstrMask)(N_Vector c, N_Vector x, N_Vector m);
 static SUNErrCode MVAPPEND(nvDotProdMultiAllReduce)(int nvec_total, N_Vector x,
                                                     sunscalartype* sum);
-static sunrealtype MVAPPEND(nvDotProd)(N_Vector x, N_Vector y);
+static SUNErrCode MVAPPEND(nvDotProdReal)(N_Vector x, N_Vector y,
+                                          sunrealtype* result);
 static MPI_Comm MVAPPEND(nvGetCommunicator)(N_Vector v);
 static sunbooleantype MVAPPEND(nvInvTest)(N_Vector x, N_Vector z);
 static sunrealtype MVAPPEND(nvL1Norm)(N_Vector x);
@@ -139,7 +141,7 @@ static N_Vector ManyVectorClone(N_Vector w, sunbooleantype cloneempty);
 #ifdef MANYVECTOR_BUILD_WITH_MPI
 static int SubvectorMPIRank(N_Vector w);
 #endif
-static SUNErrCode MVAPPEND(VdotProdLocalComplex)(N_Vector x, N_Vector y,
+static SUNErrCode MVAPPEND(VdotProdLocal)(N_Vector x, N_Vector y,
                                                  sunscalartype* result);
 
 /* -----------------------------------------------------------------
@@ -191,8 +193,8 @@ N_Vector N_VMake_MPIManyVector(MPI_Comm comm, sunindextype num_subvectors,
   v->ops->nvabs            = nvAbs_MPIManyVector;
   v->ops->nvinv            = nvInv_MPIManyVector;
   v->ops->nvaddconst       = nvAddConst_MPIManyVector;
-  v->ops->nvdotprod        = nvDotProd_MPIManyVector;
-  v->ops->nvdotprodcomplex = nvDotProdComplex_MPIManyVector;
+  v->ops->nvdotprodreal        = nvDotProdReal_MPIManyVector;
+  v->ops->nvdotprodscalar = nvDotProd_MPIManyVector;
   v->ops->nvmaxnorm        = nvMaxNorm_MPIManyVector;
   v->ops->nvwrmsnorm       = nvWrmsNorm_MPIManyVector;
   v->ops->nvwrmsnormmask   = nvWrmsNormMask_MPIManyVector;
@@ -214,8 +216,8 @@ N_Vector N_VMake_MPIManyVector(MPI_Comm comm, sunindextype num_subvectors,
   v->ops->nvwrmsnormmaskvectorarray = nvWrmsNormMaskVectorArray_MPIManyVector;
 
   /* local reduction operations */
-  v->ops->nvdotprodlocal        = nvDotProdLocal_MPIManyVector;
-  v->ops->nvdotprodlocalcomplex = VdotProdLocalComplex_MPIManyVector;
+  v->ops->nvdotprodlocalreal        = nvDotProdLocalReal_MPIManyVector;
+  v->ops->nvdotprodlocalscalar = VdotProdLocal_MPIManyVector;
   v->ops->nvmaxnormlocal        = nvMaxNormLocal_MPIManyVector;
   v->ops->nvminlocal            = nvMinLocal_MPIManyVector;
   v->ops->nvl1normlocal         = nvL1NormLocal_MPIManyVector;
@@ -412,8 +414,8 @@ N_Vector N_VNew_ManyVector(sunindextype num_subvectors, N_Vector* vec_array,
   v->ops->nvabs            = nvAbs_ManyVector;
   v->ops->nvinv            = nvInv_ManyVector;
   v->ops->nvaddconst       = nvAddConst_ManyVector;
-  v->ops->nvdotprod        = nvDotProdLocal_ManyVector;
-  v->ops->nvdotprodcomplex = nvDotProdComplex_ManyVector;
+  v->ops->nvdotprodreal        = nvDotProdLocalReal_ManyVector;
+  v->ops->nvdotprodscalar = nvDotProd_ManyVector;
   v->ops->nvmaxnorm        = nvMaxNormLocal_ManyVector;
   v->ops->nvwrmsnorm       = nvWrmsNorm_ManyVector;
   v->ops->nvwrmsnormmask   = nvWrmsNormMask_ManyVector;
@@ -435,8 +437,8 @@ N_Vector N_VNew_ManyVector(sunindextype num_subvectors, N_Vector* vec_array,
   v->ops->nvwrmsnormmaskvectorarray = nvWrmsNormMaskVectorArray_ManyVector;
 
   /* local reduction operations */
-  v->ops->nvdotprodlocal        = nvDotProdLocal_ManyVector;
-  v->ops->nvdotprodlocalcomplex = VdotProdLocalComplex_ManyVector;
+  v->ops->nvdotprodlocalreal        = nvDotProdLocalReal_ManyVector;
+  v->ops->nvdotprodlocalscalar = VdotProdLocal_ManyVector;
   v->ops->nvmaxnormlocal        = nvMaxNormLocal_ManyVector;
   v->ops->nvminlocal            = nvMinLocal_ManyVector;
   v->ops->nvl1normlocal         = nvL1NormLocal_ManyVector;
@@ -794,21 +796,22 @@ void MVAPPEND(nvAddConst)(N_Vector x, sunscalartype b, N_Vector z)
 }
 
 /* Performs the MPI task-local dot product of two ManyVectors by calling
-   N_VDotProdLocal on all subvectors; this routine does not check that x and
+   N_VDotProdLocalReal on all subvectors; this routine does not check that x and
    y are ManyVectors, if they have the same number of subvectors, or if these
    subvectors are compatible.
 
-   If any subvector does not implement the N_VDotProdLocal routine (NULL
-   function pointer), then this routine will call N_VDotProd, but only
+   If any subvector does not implement the N_VDotProdLocalReal routine (NULL
+   function pointer), then this routine will call N_VDotProdReal, but only
    accumulate the sum if this is the root task for that subvector's
    communicator (note: serial vectors are always root task). */
-sunrealtype MVAPPEND(nvDotProdLocal)(N_Vector x, N_Vector y)
+SUNErrCode MVAPPEND(nvDotProdLocalReal)(N_Vector x, N_Vector y,
+                                        sunrealtype* result)
 {
   SUNFunctionBegin(x->sunctx);
+  SUNErrCode retval;
   sunindextype i;
-  sunrealtype sum;
+  sunrealtype sum, contrib;
 #ifdef MANYVECTOR_BUILD_WITH_MPI
-  sunrealtype contrib;
   int rank;
 #endif
 
@@ -819,60 +822,68 @@ sunrealtype MVAPPEND(nvDotProdLocal)(N_Vector x, N_Vector y)
   {
 #ifdef MANYVECTOR_BUILD_WITH_MPI
 
-    /* check for nvdotprodlocal in subvector */
-    if (MANYVECTOR_SUBVEC(x, i)->ops->nvdotprodlocal)
+    /* check for nvdotprodlocalreal in subvector */
+    if (MANYVECTOR_SUBVEC(y, i)->ops->nvdotprodlocalreal)
     {
-      sum += N_VDotProdLocal(MANYVECTOR_SUBVEC(x, i), MANYVECTOR_SUBVEC(y, i));
-      SUNCheckLastErrNoRet();
-      /* otherwise, call nvdotprod and root tasks accumulate to overall sum */
+      retval = N_VDotProdLocalReal(MANYVECTOR_SUBVEC(x, i),
+                                   MANYVECTOR_SUBVEC(y, i), &contrib);
+      if (retval != SUN_SUCCESS) { return retval; }
+      sum += contrib;
+      /* otherwise, call nvdotprodreal and root tasks accumulate to overall sum */
     }
     else
     {
-      contrib = N_VDotProd(MANYVECTOR_SUBVEC(x, i), MANYVECTOR_SUBVEC(y, i));
-      SUNCheckLastErrNoRet();
+      retval = N_VDotProdReal(MANYVECTOR_SUBVEC(x, i),
+                              MANYVECTOR_SUBVEC(y, i), &contrib);
+      if (retval != SUN_SUCCESS) { return retval; }
 
       /* get this task's rank in subvector communicator (note: serial
          subvectors will result in rank==0) */
       rank = SubvectorMPIRank(MANYVECTOR_SUBVEC(x, i));
-      if (rank < 0) { return (ZERO); }
+      if (rank < 0) { return SUN_ERR_EXT_FAIL; }
       if (rank == 0) { sum += contrib; }
     }
 
 #else
 
     /* add subvector contribution */
-    sum += N_VDotProd(MANYVECTOR_SUBVEC(x, i), MANYVECTOR_SUBVEC(y, i));
-    SUNCheckLastErrNoRet();
+    retval = N_VDotProdReal(MANYVECTOR_SUBVEC(x, i),
+                            MANYVECTOR_SUBVEC(y, i), &contrib);
+    if (retval != SUN_SUCCESS) { return retval; }
+    sum += contrib;
 
 #endif
   }
 
-  return (sum);
+  *result = sum;
+  return SUN_SUCCESS;
 }
 
 #ifdef MANYVECTOR_BUILD_WITH_MPI
-/* Performs the dot product of two ManyVectors by calling N_VDotProdLocal and
+/* Performs the dot product of two ManyVectors by calling N_VDotProdLocalReal and
    combining the results.  This routine does not check that x and y are
    ManyVectors, if they have the same number of subvectors, or if these
    subvectors are compatible. */
-sunrealtype nvDotProd_MPIManyVector(N_Vector x, N_Vector y)
+SUNErrCode nvDotProdReal_MPIManyVector(N_Vector x, N_Vector y,
+                                       sunrealtype* result)
 {
   SUNFunctionBegin(x->sunctx);
-  sunrealtype lsum, gsum;
-  lsum = gsum = nvDotProdLocal_MPIManyVector(x, y);
-  SUNCheckLastErrNoRet();
+  sunrealtype lsum;
+  SUNErrCode err = nvDotProdLocalReal_MPIManyVector(x, y, &lsum);
+  if (err != SUN_SUCCESS) { return err; }
   if (MANYVECTOR_COMM(x) != MPI_COMM_NULL)
   {
-    SUNCheckMPICallNoRet(MPI_Allreduce(&lsum, &gsum, 1, MPI_SUNREALTYPE,
-                                       MPI_SUM, MANYVECTOR_COMM(x)));
+    SUNCheckMPICall(MPI_Allreduce(&lsum, result, 1, MPI_SUNREALTYPE, MPI_SUM,
+                                  MANYVECTOR_COMM(x)));
   }
-  return (gsum);
+  else { *result = lsum; }
+  return SUN_SUCCESS;
 }
 #endif
 
-/* Computes the local complex dot product of two ManyVectors by accumulating
+/* Computes the local scalar dot product of two ManyVectors by accumulating
    the corresponding local dot products of their subvectors. */
-static SUNErrCode MVAPPEND(VdotProdLocalComplex)(N_Vector x, N_Vector y,
+static SUNErrCode MVAPPEND(VdotProdLocal)(N_Vector x, N_Vector y,
                                                  sunscalartype* result)
 {
   SUNFunctionBegin(x->sunctx);
@@ -884,25 +895,27 @@ static SUNErrCode MVAPPEND(VdotProdLocalComplex)(N_Vector x, N_Vector y,
     N_Vector subx = MANYVECTOR_SUBVEC(x, i);
     N_Vector suby = MANYVECTOR_SUBVEC(y, i);
 
-    if (subx->ops->nvdotprodlocalcomplex)
+    if (suby->ops->nvdotprodlocalscalar
+#if !defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
+        || suby->ops->nvdotprodlocalreal
+#endif
+    )
     {
-      SUNCheckCall(N_VDotProdLocalComplex(subx, suby, &contrib));
+      SUNErrCode err = N_VDotProdLocal(subx, suby, &contrib);
+      if (err != SUN_SUCCESS) { return err; }
       sum += contrib;
     }
     else
     {
-#ifdef MANYVECTOR_BUILD_WITH_MPI
-      int rank = SubvectorMPIRank(subx);
-      if (rank < 0) { return SUN_ERR_MPI_FAIL; }
-      if (rank == 0)
+      /* A local dot must not enter a collective, so a distributed child
+         without a local dot cannot contribute. */
+      if (N_VGetCommunicator(subx) != SUN_COMM_NULL)
       {
-        SUNCheckCall(N_VDotProdComplex(subx, suby, &contrib));
-        sum += contrib;
+        return SUN_ERR_NOT_IMPLEMENTED;
       }
-#else
-      SUNCheckCall(N_VDotProdComplex(subx, suby, &contrib));
+      SUNErrCode err = N_VDotProd(subx, suby, &contrib);
+      if (err != SUN_SUCCESS) { return err; }
       sum += contrib;
-#endif
     }
   }
 
@@ -911,13 +924,14 @@ static SUNErrCode MVAPPEND(VdotProdLocalComplex)(N_Vector x, N_Vector y,
 }
 
 #ifdef MANYVECTOR_BUILD_WITH_MPI
-SUNErrCode nvDotProdComplex_MPIManyVector(N_Vector x, N_Vector y,
+SUNErrCode nvDotProd_MPIManyVector(N_Vector x, N_Vector y,
                                           sunscalartype* result)
 {
   SUNFunctionBegin(x->sunctx);
   sunscalartype lsum;
 
-  SUNCheckCall(VdotProdLocalComplex_MPIManyVector(x, y, &lsum));
+  SUNErrCode err = VdotProdLocal_MPIManyVector(x, y, &lsum);
+  if (err != SUN_SUCCESS) { return err; }
   if (MANYVECTOR_COMM(x) != MPI_COMM_NULL)
   {
     SUNCheckMPICall(MPI_Allreduce(&lsum, result, 1, MPI_SUNSCALARTYPE, MPI_SUM,
@@ -928,11 +942,11 @@ SUNErrCode nvDotProdComplex_MPIManyVector(N_Vector x, N_Vector y,
   return SUN_SUCCESS;
 }
 #else
-SUNErrCode nvDotProdComplex_ManyVector(N_Vector x, N_Vector y,
+SUNErrCode nvDotProd_ManyVector(N_Vector x, N_Vector y,
                                        sunscalartype* result)
 {
   SUNFunctionBegin(x->sunctx);
-  return VdotProdLocalComplex_ManyVector(x, y, result);
+  return VdotProdLocal_ManyVector(x, y, result);
 }
 #endif
 
@@ -1532,15 +1546,17 @@ SUNErrCode MVAPPEND(nvDotProdMultiLocal)(int nvec, N_Vector x, N_Vector* Y,
   sunindextype i;
   N_Vector* Ysub;
   sunscalartype* contrib;
+  SUNErrCode err = SUN_SUCCESS;
 
   /* create temporary workspace arrays */
-  Ysub = NULL;
-  Ysub = (N_Vector*)malloc(nvec * sizeof(N_Vector));
-  SUNAssert(Ysub, SUN_ERR_MALLOC_FAIL);
-
-  contrib = NULL;
+  Ysub    = (N_Vector*)malloc(nvec * sizeof(N_Vector));
   contrib = (sunscalartype*)malloc(nvec * sizeof(*contrib));
-  SUNAssert(contrib, SUN_ERR_MALLOC_FAIL);
+  if (!Ysub || !contrib)
+  {
+    free(Ysub);
+    free(contrib);
+    return SUN_ERR_MALLOC_FAIL;
+  }
 
   /* initialize output */
   for (j = 0; j < nvec; j++) { dotprods[j] = ZERO; }
@@ -1551,9 +1567,10 @@ SUNErrCode MVAPPEND(nvDotProdMultiLocal)(int nvec, N_Vector x, N_Vector* Y,
     /* extract subvectors from vector array */
     for (j = 0; j < nvec; j++) { Ysub[j] = MANYVECTOR_SUBVEC(Y[j], i); }
 
-    /* compute dot products */
-    SUNCheckCall(
-      N_VDotProdMultiLocal(nvec, MANYVECTOR_SUBVEC(x, i), Ysub, contrib));
+    /* Check the status explicitly; SUNCheckCall discards it when error checks
+       are off. */
+    err = N_VDotProdMultiLocal(nvec, MANYVECTOR_SUBVEC(x, i), Ysub, contrib);
+    if (err != SUN_SUCCESS) { break; }
 
     /* accumulate contributions */
     for (j = 0; j < nvec; j++) { dotprods[j] += contrib[j]; }
@@ -1562,8 +1579,7 @@ SUNErrCode MVAPPEND(nvDotProdMultiLocal)(int nvec, N_Vector x, N_Vector* Y,
   free(Ysub);
   free(contrib);
 
-  /* return with success */
-  return SUN_SUCCESS;
+  return err;
 }
 
 #ifdef MANYVECTOR_BUILD_WITH_MPI
@@ -1601,11 +1617,11 @@ SUNErrCode MVAPPEND(nvLinearCombination)(int nvec, sunscalartype* c,
   SUNFunctionBegin(z->sunctx);
   sunindextype i, j;
   N_Vector* Xsub;
+  SUNErrCode err = SUN_SUCCESS;
 
   /* create array of nvec N_Vector pointers for reuse within loop */
-  Xsub = NULL;
   Xsub = (N_Vector*)malloc(nvec * sizeof(N_Vector));
-  SUNAssert(Xsub, SUN_ERR_MALLOC_FAIL);
+  if (!Xsub) { return SUN_ERR_MALLOC_FAIL; }
 
   /* perform operation by calling N_VLinearCombination for each subvector */
   for (i = 0; i < MANYVECTOR_NUM_SUBVECS(z); i++)
@@ -1614,12 +1630,13 @@ SUNErrCode MVAPPEND(nvLinearCombination)(int nvec, sunscalartype* c,
     for (j = 0; j < nvec; j++) { Xsub[j] = MANYVECTOR_SUBVEC(X[j], i); }
 
     /* now call N_VLinearCombination for this array of subvectors */
-    SUNCheckCall(N_VLinearCombination(nvec, c, Xsub, MANYVECTOR_SUBVEC(z, i)));
+    err = N_VLinearCombination(nvec, c, Xsub, MANYVECTOR_SUBVEC(z, i));
+    if (err != SUN_SUCCESS) { break; }
   }
 
   /* clean up and return */
   free(Xsub);
-  return SUN_SUCCESS;
+  return err;
 }
 
 /* Performs the ScaleAddMulti operation by calling N_VScaleAddMulti on all
@@ -1637,13 +1654,17 @@ SUNErrCode MVAPPEND(nvScaleAddMulti)(int nvec, sunscalartype* a, N_Vector x,
   SUNFunctionBegin(x->sunctx);
   sunindextype i, j;
   N_Vector *Ysub, *Zsub;
+  SUNErrCode err = SUN_SUCCESS;
 
   /* create arrays of nvec N_Vector pointers for reuse within loop */
-  Ysub = Zsub = NULL;
-  Ysub        = (N_Vector*)malloc(nvec * sizeof(N_Vector));
-  SUNAssert(Ysub, SUN_ERR_MALLOC_FAIL);
+  Ysub = (N_Vector*)malloc(nvec * sizeof(N_Vector));
   Zsub = (N_Vector*)malloc(nvec * sizeof(N_Vector));
-  SUNAssert(Zsub, SUN_ERR_MALLOC_FAIL);
+  if (!Ysub || !Zsub)
+  {
+    free(Ysub);
+    free(Zsub);
+    return SUN_ERR_MALLOC_FAIL;
+  }
 
   /* perform operation by calling N_VScaleAddMulti for each subvector */
   for (i = 0; i < MANYVECTOR_NUM_SUBVECS(x); i++)
@@ -1656,16 +1677,17 @@ SUNErrCode MVAPPEND(nvScaleAddMulti)(int nvec, sunscalartype* a, N_Vector x,
     }
 
     /* now call N_VScaleAddMulti for this array of subvectors */
-    SUNCheckCall(N_VScaleAddMulti(nvec, a, MANYVECTOR_SUBVEC(x, i), Ysub, Zsub));
+    err = N_VScaleAddMulti(nvec, a, MANYVECTOR_SUBVEC(x, i), Ysub, Zsub);
+    if (err != SUN_SUCCESS) { break; }
   }
 
   /* clean up and return */
   free(Ysub);
   free(Zsub);
-  return SUN_SUCCESS;
+  return err;
 }
 
-/* Performs the DotProdMulti operation by calling N_VDotProdLocalComplex and
+/* Performs the DotProdMulti operation by calling N_VDotProdLocal and
    combining results.
    This routine does not check that x, or the components of Y, are ManyVectors, if
    they have the same number of subvectors, or if these subvectors are compatible.
@@ -1680,10 +1702,11 @@ SUNErrCode MVAPPEND(nvDotProdMulti)(int nvec, N_Vector x, N_Vector* Y,
   SUNFunctionBegin(x->sunctx);
   sunindextype i;
 
-  /* call N_VDotProdLocalComplex for each <x,Y[i]> pair */
+  /* The multi-dot conjugates Y[i], so pass Y[i] first to the scalar dot. */
   for (i = 0; i < nvec; i++)
   {
-    SUNCheckCall(N_VDotProdLocalComplex(x, Y[i], &dotprods[i]));
+    SUNErrCode err = N_VDotProdLocal(Y[i], x, &dotprods[i]);
+    if (err != SUN_SUCCESS) { return err; }
   }
 
 #ifdef MANYVECTOR_BUILD_WITH_MPI
@@ -1719,19 +1742,21 @@ SUNErrCode MVAPPEND(nvLinearSumVectorArray)(int nvec, sunscalartype a,
   SUNFunctionBegin(X[0]->sunctx);
   sunindextype i, j;
   N_Vector *Xsub, *Ysub, *Zsub;
+  SUNErrCode err = SUN_SUCCESS;
 
   SUNAssert(nvec > 0, SUN_ERR_ARG_OUTOFRANGE);
 
   /* create arrays of nvec N_Vector pointers for reuse within loop */
-  Xsub = NULL;
-  Ysub = NULL;
-  Zsub = NULL;
   Xsub = (N_Vector*)malloc(nvec * sizeof(N_Vector));
-  SUNAssert(Xsub, SUN_ERR_MALLOC_FAIL);
   Ysub = (N_Vector*)malloc(nvec * sizeof(N_Vector));
-  SUNAssert(Ysub, SUN_ERR_MALLOC_FAIL);
   Zsub = (N_Vector*)malloc(nvec * sizeof(N_Vector));
-  SUNAssert(Zsub, SUN_ERR_MALLOC_FAIL);
+  if (!Xsub || !Ysub || !Zsub)
+  {
+    free(Xsub);
+    free(Ysub);
+    free(Zsub);
+    return SUN_ERR_MALLOC_FAIL;
+  }
 
   /* perform operation by calling N_VLinearSumVectorArray for each subvector */
   for (i = 0; i < MANYVECTOR_NUM_SUBVECS(X[0]); i++)
@@ -1745,14 +1770,15 @@ SUNErrCode MVAPPEND(nvLinearSumVectorArray)(int nvec, sunscalartype a,
     }
 
     /* now call N_VLinearSumVectorArray for this array of subvectors */
-    SUNCheckCall(N_VLinearSumVectorArray(nvec, a, Xsub, b, Ysub, Zsub));
+    err = N_VLinearSumVectorArray(nvec, a, Xsub, b, Ysub, Zsub);
+    if (err != SUN_SUCCESS) { break; }
   }
 
   /* clean up and return */
   free(Xsub);
   free(Ysub);
   free(Zsub);
-  return SUN_SUCCESS;
+  return err;
 }
 
 /* Performs the ScaleVectorArray operation by calling N_VScaleVectorArray
@@ -1770,16 +1796,19 @@ SUNErrCode MVAPPEND(nvScaleVectorArray)(int nvec, sunscalartype* c, N_Vector* X,
   SUNFunctionBegin(X[0]->sunctx);
   sunindextype i, j;
   N_Vector *Xsub, *Zsub;
+  SUNErrCode err = SUN_SUCCESS;
 
   SUNAssert(nvec > 0, SUN_ERR_ARG_OUTOFRANGE);
 
   /* create arrays of nvec N_Vector pointers for reuse within loop */
-  Xsub = NULL;
-  Zsub = NULL;
   Xsub = (N_Vector*)malloc(nvec * sizeof(N_Vector));
-  SUNAssert(Xsub, SUN_ERR_MALLOC_FAIL);
   Zsub = (N_Vector*)malloc(nvec * sizeof(N_Vector));
-  SUNAssert(Zsub, SUN_ERR_MALLOC_FAIL);
+  if (!Xsub || !Zsub)
+  {
+    free(Xsub);
+    free(Zsub);
+    return SUN_ERR_MALLOC_FAIL;
+  }
 
   /* perform operation by calling N_VScaleVectorArray for each subvector */
   for (i = 0; i < MANYVECTOR_NUM_SUBVECS(X[0]); i++)
@@ -1792,13 +1821,14 @@ SUNErrCode MVAPPEND(nvScaleVectorArray)(int nvec, sunscalartype* c, N_Vector* X,
     }
 
     /* now call N_VScaleVectorArray for this array of subvectors */
-    SUNCheckCall(N_VScaleVectorArray(nvec, c, Xsub, Zsub));
+    err = N_VScaleVectorArray(nvec, c, Xsub, Zsub);
+    if (err != SUN_SUCCESS) { break; }
   }
 
   /* clean up and return */
   free(Xsub);
   free(Zsub);
-  return SUN_SUCCESS;
+  return err;
 }
 
 /* Performs the ConstVectorArray operation by calling N_VConstVectorArray
@@ -1813,13 +1843,13 @@ SUNErrCode MVAPPEND(nvConstVectorArray)(int nvec, sunscalartype c, N_Vector* Z)
   SUNFunctionBegin(Z[0]->sunctx);
   sunindextype i, j;
   N_Vector* Zsub;
+  SUNErrCode err = SUN_SUCCESS;
 
   SUNAssert(nvec > 0, SUN_ERR_ARG_OUTOFRANGE);
 
   /* create array of N_Vector pointers for reuse within loop */
-  Zsub = NULL;
   Zsub = (N_Vector*)malloc(nvec * sizeof(N_Vector));
-  SUNAssert(Zsub, SUN_ERR_MALLOC_FAIL);
+  if (!Zsub) { return SUN_ERR_MALLOC_FAIL; }
 
   /* perform operation by calling N_VConstVectorArray for each subvector */
   for (i = 0; i < MANYVECTOR_NUM_SUBVECS(Z[0]); i++)
@@ -1828,12 +1858,13 @@ SUNErrCode MVAPPEND(nvConstVectorArray)(int nvec, sunscalartype c, N_Vector* Z)
     for (j = 0; j < nvec; j++) { Zsub[j] = MANYVECTOR_SUBVEC(Z[j], i); }
 
     /* now call N_VConstVectorArray for this array of subvectors */
-    SUNCheckCall(N_VConstVectorArray(nvec, c, Zsub));
+    err = N_VConstVectorArray(nvec, c, Zsub);
+    if (err != SUN_SUCCESS) { break; }
   }
 
   /* clean up and return */
   free(Zsub);
-  return SUN_SUCCESS;
+  return err;
 }
 
 /* Performs the WrmsNormVectorArray operation by calling N_VWSqrSumLocal and combining
@@ -1927,6 +1958,7 @@ SUNErrCode MVAPPEND(nvBufSize)(N_Vector x, sunindextype* size)
   SUNFunctionBegin(x->sunctx);
   sunindextype subvec_size; /* subvector buffer size */
   sunindextype i;
+  SUNErrCode err;
 
   /* initialize total size */
   *size = 0;
@@ -1934,7 +1966,8 @@ SUNErrCode MVAPPEND(nvBufSize)(N_Vector x, sunindextype* size)
   for (i = 0; i < MANYVECTOR_NUM_SUBVECS(x); i++)
   {
     /* get buffer sized needed for this subvector */
-    SUNCheckCall(N_VBufSize(MANYVECTOR_SUBVEC(x, i), &subvec_size));
+    err = N_VBufSize(MANYVECTOR_SUBVEC(x, i), &subvec_size);
+    if (err != SUN_SUCCESS) { return err; }
 
     /* update total buffer size */
     *size += subvec_size;
@@ -1952,6 +1985,7 @@ SUNErrCode MVAPPEND(nvBufPack)(N_Vector x, void* buf)
   void* loc;           /* location in output buffer */
   sunindextype offset; /* subvector buffer offset   */
   sunindextype i;
+  SUNErrCode err;
 
   SUNAssert(buf, SUN_ERR_ARG_CORRUPT);
 
@@ -1961,10 +1995,12 @@ SUNErrCode MVAPPEND(nvBufPack)(N_Vector x, void* buf)
   for (i = 0; i < MANYVECTOR_NUM_SUBVECS(x); i++)
   {
     /* pack the output buffer starting at the given buffer location */
-    SUNCheckCall(N_VBufPack(MANYVECTOR_SUBVEC(x, i), loc));
+    err = N_VBufPack(MANYVECTOR_SUBVEC(x, i), loc);
+    if (err != SUN_SUCCESS) { return err; }
 
     /* get the offset from this subvector */
-    SUNCheckCall(N_VBufSize(MANYVECTOR_SUBVEC(x, i), &offset));
+    err = N_VBufSize(MANYVECTOR_SUBVEC(x, i), &offset);
+    if (err != SUN_SUCCESS) { return err; }
 
     /* update the buffer location for the next vector */
     loc = (char*)buf + offset;
@@ -1982,6 +2018,7 @@ SUNErrCode MVAPPEND(nvBufUnpack)(N_Vector x, void* buf)
   void* loc;           /* location in input buffer */
   sunindextype offset; /* subvector buffer offset   */
   sunindextype i;
+  SUNErrCode err;
 
   SUNAssert(buf, SUN_ERR_ARG_CORRUPT);
 
@@ -1991,10 +2028,12 @@ SUNErrCode MVAPPEND(nvBufUnpack)(N_Vector x, void* buf)
   for (i = 0; i < MANYVECTOR_NUM_SUBVECS(x); i++)
   {
     /* unpack the input buffer starting at the given buffer location */
-    SUNCheckCall(N_VBufUnpack(MANYVECTOR_SUBVEC(x, i), loc));
+    err = N_VBufUnpack(MANYVECTOR_SUBVEC(x, i), loc);
+    if (err != SUN_SUCCESS) { return err; }
 
     /* get the offset from this subvector */
-    SUNCheckCall(N_VBufSize(MANYVECTOR_SUBVEC(x, i), &offset));
+    err = N_VBufSize(MANYVECTOR_SUBVEC(x, i), &offset);
+    if (err != SUN_SUCCESS) { return err; }
 
     /* update the buffer location for the next vector */
     loc = (char*)buf + offset;
@@ -2314,9 +2353,10 @@ void MVAPPEND(N_VDiv)(N_Vector x, N_Vector y, N_Vector z)
   MVAPPEND(nvDiv)(x, y, z);
 }
 
-sunrealtype MVAPPEND(N_VDotProdLocal)(N_Vector x, N_Vector y)
+SUNErrCode MVAPPEND(N_VDotProdLocalReal)(N_Vector x, N_Vector y,
+                                         sunrealtype* result)
 {
-  return MVAPPEND(nvDotProdLocal)(x, y);
+  return MVAPPEND(nvDotProdLocalReal)(x, y, result);
 }
 
 SUNErrCode MVAPPEND(N_VDotProdMultiLocal)(int nvec, N_Vector x, N_Vector* Y,
@@ -2454,9 +2494,9 @@ SUNErrCode MVAPPEND(N_VDotProdMultiAllReduce)(int nvec_total, N_Vector x,
   return MVAPPEND(nvDotProdMultiAllReduce)(nvec_total, x, sum);
 }
 
-sunrealtype MVAPPEND(N_VDotProd)(N_Vector x, N_Vector y)
+SUNErrCode MVAPPEND(N_VDotProdReal)(N_Vector x, N_Vector y, sunrealtype* result)
 {
-  return MVAPPEND(nvDotProd)(x, y);
+  return MVAPPEND(nvDotProdReal)(x, y, result);
 }
 
 MPI_Comm MVAPPEND(N_VGetCommunicator)(N_Vector v)

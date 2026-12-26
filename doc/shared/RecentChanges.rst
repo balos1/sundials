@@ -36,6 +36,17 @@ initialize the tables, and :c:func:`N_VCopyOps` and :c:func:`SUNMatCopyOps` to
 copy them when cloning. The new storage-precision APIs expose scalar data only
 through pointers and make no by-value scalar ABI changes.
 
+:ref:`Serial vector content <NVectors.NVSerial>` is now opaque, the ``NV_Ith_S``
+macro has been removed, and the remaining ``NV_CONTENT_S``, ``NV_LENGTH_S``,
+``NV_OWN_DATA_S``, and ``NV_DATA_S`` macros are deprecated read-only shims. Use
+:c:func:`N_VGetLength` and :c:func:`N_VGetArrayPointer` (or
+``N_VGetArrayPointerAs`` / ``sundials::GetArrayPointer<T>``) to access vector
+length and elements, :c:func:`N_VGetOwnData_Serial` to query ownership, and
+:c:func:`N_VReplaceArrayPointer_Serial` (or
+:c:func:`N_VReplaceArrayPointerRaw_Serial` / :c:func:`N_VSetArrayPointerRaw`)
+to replace the backing array safely. The Python ``N_VectorContent_Serial_``
+class is no longer exposed; the other Serial bindings are unchanged.
+
 Building SUNDIALS now requires a C11-capable C compiler (e.g., MSVC v1928 /
 Visual Studio 2019 16.8+) and a C++17-capable C++ compiler in every
 configuration, including builds with C++ examples and optional C++ libraries
@@ -73,6 +84,16 @@ call either the relevant :c:type:`sunrealtype` or :c:type:`suncomplextype` funct
 to match the configuration of the :c:type:`sunscalartype` alias.
 
 **New Features and Enhancements**
+
+Serial vectors can now opt into real and complex single and double storage
+through ``SUNDIALS_NVECTOR_SERIAL_PRECISIONS``, subject to the working-precision
+limit (default remains working-only). Added
+:c:func:`N_VNewWithPrecision_Serial`,
+:c:func:`N_VReplaceArrayPointerRaw_Serial`, and
+:c:func:`N_VGetOwnData_Serial`; Serial mixed-precision arithmetic runs through
+``sundials_nvector_blas1_ops.hpp`` and ``sundials_blas1.hpp``. Static library
+targets propagate the C++ runtime to C and Fortran consumers when their objects
+require it.
 
 Added device-agnostic BLAS-1 (``src/sundials/sundials_blas1.hpp``), BLAS-2
 (``src/sundials/sundials_blas2.hpp``), shared ``N_Vector`` BLAS-1 lambda ops

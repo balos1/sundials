@@ -1197,22 +1197,45 @@ struct Engine
   }
 
   // ---- 6. convert: format conversion ----
-  static SUNErrCode convert(Handle source, Handle dest)
+  static SUNErrCode convert(WithLoc<Handle> source_loc, Handle dest)
   {
+    Handle source     = source_loc.value;
+    Handle err_handle = dest && Policy::Context(dest) ? dest : source;
     if (!Policy::IsMine(source) || !Policy::IsMine(dest))
     {
-      return SUN_ERR_ARG_INCOMPATIBLE;
+      return reject(err_handle, source_loc.loc,
+                    "Incompatible operand type for conversion");
     }
-    if (!Policy::ShapesMatch(source, dest)) { return Policy::ShapeMismatchErr; }
+    if (!Policy::ShapesMatch(source, dest))
+    {
+      return reject(err_handle, source_loc.loc,
+                    "Incompatible shapes for conversion",
+                    Policy::ShapeMismatchErr);
+    }
     const sunindextype len = Policy::Length(source);
-    if (len < 0) { return SUN_ERR_ARG_CORRUPT; }
-    const void* src_data   = Policy::Data(source);
-    void* dst_data         = Policy::Data(dest);
-    if (len > 0 && (!src_data || !dst_data)) { return SUN_ERR_ARG_CORRUPT; }
-    const auto ctx = blas::detail::GetExecContext<Policy>(dest);
-    return Exec::template Convert<Policy>(ctx, len, src_data,
-                                          Policy::Precision(source), dst_data,
-                                          Policy::Precision(dest));
+    if (len < 0)
+    {
+      return reject(err_handle, source_loc.loc, "Invalid conversion length",
+                    SUN_ERR_ARG_CORRUPT);
+    }
+    const void* src_data = Policy::Data(source);
+    void* dst_data       = Policy::Data(dest);
+    if (len > 0 && (!src_data || !dst_data))
+    {
+      return reject(err_handle, source_loc.loc, "Null conversion data pointer",
+                    SUN_ERR_ARG_CORRUPT);
+    }
+    const auto ctx       = blas::detail::GetExecContext<Policy>(dest);
+    const SUNErrCode err = Exec::template Convert<Policy>(
+      ctx, len, src_data, Policy::Precision(source), dst_data,
+      Policy::Precision(dest));
+    if (err != SUN_SUCCESS)
+    {
+      return reject(
+        err_handle, source_loc.loc,
+        "Incompatible precision or overlapping storage for conversion", err);
+    }
+    return SUN_SUCCESS;
   }
 };
 

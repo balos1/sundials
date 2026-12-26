@@ -44,6 +44,7 @@ jobs:
         -D CMAKE_CXX_COMPILER="$(which clang++)" \
         -D CMAKE_CXX_STANDARD=17 \
         -D SUNDIALS_LOGGING_LEVEL=${{matrix.logging_level}} \
+        -D SUNDIALS_NVECTOR_SERIAL_PRECISIONS=ESSENTIAL \
         -D SUNDIALS_ENABLE_ALL_WARNINGS=ON \
         -D CMAKE_COMPILE_WARNING_AS_ERROR=ON \
         -D SUNDIALS_TEST_ENABLE_DEV_TESTS=ON \
@@ -57,12 +58,16 @@ jobs:
       run: cmake --build ${{github.workspace}}/build --config ${{env.BUILD_TYPE}}
 
     - name: Test
-      # Run logging tests
+      # Run logging and Serial multi-precision format tests
       run: |
         ctest \
         --test-dir ${{github.workspace}}/build \
         --label-regex logging \
         --verbose
+        ctest \
+        --test-dir ${{github.workspace}}/build \
+        -R test_nvector_serial_formats \
+        --output-on-failure
 
     - name: Archive build files from failed build
       uses: actions/upload-artifact@v7

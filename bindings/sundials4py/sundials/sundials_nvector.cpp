@@ -44,7 +44,16 @@ void replace_host_array_pointer(N_Vector v, sunscalartype* ptr, nb::object owner
   auto vector_id = N_VGetVectorID(v);
   if (vector_id == SUNDIALS_NVEC_SERIAL)
   {
-    if (N_VGetLength(v) == 0 || N_VGetArrayPointerRaw(v) == ptr) { return; }
+    if (N_VGetPrecision(v) != SUN_PRECISION_WORKING)
+    {
+      throw sundials4py::error_returned(
+        "Failed to replace the serial array pointer: vector does not use "
+        "working precision");
+    }
+    if (N_VGetLength(v) == 0 || (ptr != nullptr && N_VGetArrayPointer(v) == ptr))
+    {
+      return;
+    }
 
     if (nvector_detail::has_active_host_views(v))
     {

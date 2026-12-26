@@ -44,7 +44,9 @@ modules:
       - "^N_VDestroyVectorArray_.*"
       - "^N_VDiv_.*"
       - "^N_VDotProd_.*"
+      - "^N_VDotProdReal_.*"
       - "^N_VDotProdLocal_.*"
+      - "^N_VDotProdLocalReal_.*"
       - "^N_VDotProdMulti_.*"
       - "^N_VDotProdMultiAllReduce_.*"
       - "^N_VDotProdMultiLocal_.*"
@@ -90,11 +92,15 @@ modules:
     path: nvector/nvector_serial_generated.hpp
     headers:
     - ../../include/nvector/nvector_serial.h
+    class_exclude_by_name__regex:
+    - "^N_VectorContent_Serial_$"
     fn_exclude_by_name__regex:
-    # N_VMake_Serial and N_VReplaceArrayPointer_Serial borrow raw data pointers
-    # and require custom Python owner tracking.
+    # Borrowed-pointer constructors and pointer-replacement functions require
+    # custom Python owner tracking.
     - "^N_VMake_Serial$"
+    - "^N_VMakeWithPrecision_Serial$"
     - "^N_VReplaceArrayPointer_Serial$"
+    - "^N_VReplaceArrayPointerRaw_Serial$"
   nvector_manyvector:
     path: nvector/nvector_manyvector_generated.hpp
     headers:

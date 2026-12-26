@@ -748,11 +748,13 @@ int kinLsDenseDQJac(N_Vector u, N_Vector fu, SUNMatrix Jac, KINMem kin_mem,
 {
   sunrealtype inc, inc_inv, ujscale, sign;
   sunscalartype ujsaved;
-  sunscalartype *tmp2_data, *u_data, *uscale_data;
+  sunscalartype *u_data, *uscale_data;
   N_Vector ftemp, jthCol;
   sunindextype j, N;
   KINLsMem kinls_mem;
   int retval = 0;
+
+  (void)tmp2;
 
   /* access LsMem interface structure */
   kinls_mem = (KINLsMem)kin_mem->kin_lmem;
@@ -760,12 +762,10 @@ int kinLsDenseDQJac(N_Vector u, N_Vector fu, SUNMatrix Jac, KINMem kin_mem,
   /* access matrix dimension */
   N = SUNDenseMatrix_Columns(Jac);
 
-  /* Save pointer to the array in tmp2 */
-  tmp2_data = N_VGetArrayPointer(tmp2);
-
-  /* Rename work vectors for readability */
+  /* Rename work vector for readability and create an empty column wrapper */
   ftemp  = tmp1;
-  jthCol = tmp2;
+  jthCol = N_VCloneEmpty(tmp1);
+  if (jthCol == NULL) { return (KINLS_MEM_FAIL); }
 
   /* Obtain pointers to the data for u and uscale */
   u_data      = N_VGetArrayPointer(u);
@@ -801,8 +801,9 @@ int kinLsDenseDQJac(N_Vector u, N_Vector fu, SUNMatrix Jac, KINMem kin_mem,
     N_VLinearSum(inc_inv, ftemp, -inc_inv, fu, jthCol);
   }
 
-  /* Restore original array pointer in tmp2 */
-  N_VSetArrayPointer(tmp2_data, tmp2);
+  /* Destroy jthCol vector */
+  N_VSetArrayPointer(NULL, jthCol);
+  N_VDestroy(jthCol);
 
   return (retval);
 }

@@ -89,9 +89,10 @@ int main(void)
   tmp2 = N_VClone(u);
   if (check_retval(tmp2, "N_VClone", 0)) return 1;
 
+  sunscalartype* u_data = N_VGetArrayPointer(u);
   for (sunindextype i = 0; i < NEQ; i++)
   {
-    NV_Ith_S(u, i) = SUN_RCONST(1.0) + SUN_RCONST(0.1) * i;
+    u_data[i] = SUN_RCONST(1.0) + SUN_RCONST(0.1) * i;
   }
   N_VConst(ONE, scale);
 

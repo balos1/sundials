@@ -96,10 +96,12 @@ int main(void)
   tmp3 = N_VClone(y);
   if (check_retval(tmp3, "N_VClone", 0)) return 1;
 
+  sunscalartype* ydata  = N_VGetArrayPointer(y);
+  sunscalartype* ypdata = N_VGetArrayPointer(yp);
   for (sunindextype i = 0; i < NEQ; i++)
   {
-    NV_Ith_S(y, i)  = SUN_RCONST(1.0) + SUN_RCONST(0.1) * i;
-    NV_Ith_S(yp, i) = -SUN_RCONST(0.5) + SUN_RCONST(0.05) * i;
+    ydata[i]  = SUN_RCONST(1.0) + SUN_RCONST(0.1) * i;
+    ypdata[i] = -SUN_RCONST(0.5) + SUN_RCONST(0.05) * i;
   }
 
   Jac = SUNSparseMatrix(NEQ, NEQ, NNZ, SUN_CSC_MAT, sunctx);

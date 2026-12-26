@@ -58,6 +58,14 @@ foreach(_backend IN LISTS _SUNDIALS_PRECISION_BACKENDS)
   endforeach()
 
   set(_compiled "${_SUNDIALS_WORKING_FORMAT}")
+  if(_backend STREQUAL "NVECTOR_SERIAL")
+    foreach(_format IN LISTS SUNDIALS_${_backend}_REQUESTED_PRECISIONS)
+      if(_format MATCHES "^(COMPLEX_)?(SINGLE|DOUBLE)$"
+         AND NOT _format IN_LIST _compiled)
+        list(APPEND _compiled "${_format}")
+      endif()
+    endforeach()
+  endif()
   set(SUNDIALS_${_backend}_COMPILED_PRECISIONS "${_compiled}")
   set(_unimplemented)
   foreach(_format IN LISTS SUNDIALS_${_backend}_REQUESTED_PRECISIONS)
@@ -75,6 +83,11 @@ foreach(_backend IN LISTS _SUNDIALS_PRECISION_BACKENDS)
     string(APPEND SUNDIALS_CONFIGH_PRECISIONS
            "#define SUNDIALS_${_backend}_HAVE_PRECISION_${_format} 1\n")
   endforeach()
+  list(LENGTH _compiled _num_compiled)
+  if(_num_compiled GREATER 1)
+    string(APPEND SUNDIALS_CONFIGH_PRECISIONS
+           "#define SUNDIALS_${_backend}_MULTI_FORMAT 1\n")
+  endif()
 
   string(TOLOWER "${_backend}" _backend_lower)
   set(_format_list_args "SUN_PRECISION_WORKING")

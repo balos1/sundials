@@ -4,11 +4,6 @@
 // #endif
 //
 
-auto pyClassSUNMatrixContent_Dense_ =
-  nb::class_<SUNMatrixContent_Dense_>(m, "SUNMatrixContent_Dense_", "")
-    .def(nb::init<>()) // implicit default constructor
-  ;
-
 m.def(
   "SUNDenseMatrix",
   [](sunindextype M, sunindextype N,

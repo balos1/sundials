@@ -73,6 +73,36 @@ foreach(example_tuple ${sunmatrix_dense_examples})
 
 endforeach(example_tuple ${sunmatrix_dense_examples})
 
+# Mixed-precision dense SUNMatrix unit test
+sundials_add_executable(test_sunmatrix_dense_formats
+                        test_sunmatrix_dense_formats.cpp)
+target_link_libraries(
+  test_sunmatrix_dense_formats PRIVATE sundials_nvecserial
+                                       sundials_sunmatrixdense
+                                       sundials_sunmatrixsparse)
+# Require requested formats independently of the backend's capability gates.
+set(dense_format_test_args)
+foreach(format IN LISTS SUNDIALS_SUNMATRIX_DENSE_REQUESTED_PRECISIONS)
+  if(format MATCHES "^(COMPLEX_)?(SINGLE|DOUBLE)$")
+    list(APPEND dense_format_test_args ${format})
+  endif()
+endforeach()
+sundials_add_test(
+  test_sunmatrix_dense_formats test_sunmatrix_dense_formats
+  TEST_ARGS ${dense_format_test_args}
+  NO_DIFF)
+
+# Verify that a C-only consumer can link sundials_sunmatrixdense_static cleanly.
+if(BUILD_STATIC_LIBS)
+  sundials_add_executable(test_sunmatrix_dense_static
+                          test_sunmatrix_dense_static.c)
+  target_link_libraries(test_sunmatrix_dense_static
+                        PRIVATE sundials_sunmatrixdense_static
+                                sundials_nvecserial_static)
+  sundials_add_test(test_sunmatrix_dense_static test_sunmatrix_dense_static
+                    NO_DIFF LABELS static)
+endif()
+
 # Add the build and install targets for each example
 foreach(example_tuple ${sunmatrix_dense_fortran_examples})
 

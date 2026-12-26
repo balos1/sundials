@@ -40,6 +40,8 @@ modules:
       path: sunmatrix/sunmatrix_dense_generated.hpp
       headers:
       - ../../include/sunmatrix/sunmatrix_dense.h
+      class_exclude_by_name__regex:
+      - "^SUNMatrixContent_Dense_$"
       fn_exclude_by_name__regex:
       # We need to wrap the Data function ourselves to ensure translation to a numpy array
       - "^SUNDenseMatrix_Data$"

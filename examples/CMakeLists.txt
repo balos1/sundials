@@ -144,6 +144,13 @@ if(SUNDIALS_ENABLE_KINSOL)
   add_subdirectory(kinsol)
 endif()
 
+# Standalone mixed-precision NVECTOR_SERIAL + SUNMATRIX_DENSE example
+if(SUNDIALS_ENABLE_C_EXAMPLES
+   AND SUNDIALS_ENABLE_NVECTOR_SERIAL
+   AND SUNDIALS_ENABLE_SUNMATRIX_DENSE)
+  add_subdirectory(nvector/mixed_precision/c_serial)
+endif()
+
 # Custom Fortran module examples do not depend on an integrator.
 if(SUNDIALS_ENABLE_FORTRAN_EXAMPLES AND SUNDIALS_INDEX_SIZE MATCHES "64")
   add_subdirectory(nvector/fortran_complex)

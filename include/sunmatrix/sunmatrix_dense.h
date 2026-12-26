@@ -45,36 +45,35 @@ extern "C" {
  * Dense implementation of SUNMatrix
  * ---------------------------------- */
 
-struct SUNMatrixContent_Dense_
-{
-  sunindextype M;
-  sunindextype N;
-  sunscalartype* data;
-  sunindextype ldata;
-  sunscalartype** cols;
-};
-
 typedef struct SUNMatrixContent_Dense_* SUNMatrixContent_Dense;
 
-/* ------------------------------------
- * Macros for access to SUNMATRIX_DENSE
- * ------------------------------------ */
+/* -----------------------------------------------------------------
+ * Deprecated compatibility macros SM_CONTENT_D, SM_ROWS_D,
+ * SM_COLUMNS_D, SM_LDATA_D, SM_DATA_D, SM_COLS_D, and SM_COLUMN_D.
+ *
+ * SUNMatrixContent_Dense is opaque; these macros are read-only shims
+ * and are deprecated in favor of SUNDenseMatrix_Rows,
+ * SUNDenseMatrix_Columns, SUNDenseMatrix_LData, SUNDenseMatrix_Data,
+ * SUNDenseMatrix_Cols, and SUNDenseMatrix_Column (or SUNMatGetDataRaw
+ * for mixed-precision matrices).
+ * SM_ELEMENT_D has been removed; obtain a column pointer via
+ * SUNDenseMatrix_Column(A, j) or SUNDenseMatrix_Data(A) outside loops
+ * and index it directly.
+ * ----------------------------------------------------------------- */
 
 #define SM_CONTENT_D(A) ((SUNMatrixContent_Dense)(A->content))
 
-#define SM_ROWS_D(A) (SM_CONTENT_D(A)->M)
+#define SM_ROWS_D(A) (SUNDenseMatrix_Rows(A))
 
-#define SM_COLUMNS_D(A) (SM_CONTENT_D(A)->N)
+#define SM_COLUMNS_D(A) (SUNDenseMatrix_Columns(A))
 
-#define SM_LDATA_D(A) (SM_CONTENT_D(A)->ldata)
+#define SM_LDATA_D(A) (SUNDenseMatrix_LData(A))
 
-#define SM_DATA_D(A) (SM_CONTENT_D(A)->data)
+#define SM_DATA_D(A) (SUNDenseMatrix_Data(A))
 
-#define SM_COLS_D(A) (SM_CONTENT_D(A)->cols)
+#define SM_COLS_D(A) (SUNDenseMatrix_Cols(A))
 
-#define SM_COLUMN_D(A, j) ((SM_CONTENT_D(A)->cols)[j])
-
-#define SM_ELEMENT_D(A, i, j) ((SM_CONTENT_D(A)->cols)[j][i])
+#define SM_COLUMN_D(A, j) (SUNDenseMatrix_Column(A, j))
 
 /* ---------------------------------------
  * Exported Functions for SUNMATRIX_DENSE
@@ -82,6 +81,20 @@ typedef struct SUNMatrixContent_Dense_* SUNMatrixContent_Dense;
 
 SUNDIALS_EXPORT SUNMatrix SUNDenseMatrix(sunindextype M, sunindextype N,
                                          SUNContext sunctx);
+
+/* Allocate a zero-initialized dense matrix in a compiled storage format
+   (configured via SUNDIALS_PRECISIONS or SUNDIALS_SUNMATRIX_DENSE_PRECISIONS).
+   Legacy typed accessors (SUNDenseMatrix_Data, SUNDenseMatrix_Cols,
+   SUNDenseMatrix_Column) require working precision; use SUNMatGetDataRaw for
+   non-working storage.
+   Mixed-format arithmetic (Copy, ScaleAdd, ScaleAddI, Matvec,
+   HermitianTransposeVec) and SUNMatConvert allow width changes and
+   real-to-complex promotion, and reject complex-to-real projection or nonzero
+   imaginary coefficients targeting real storage with SUN_ERR_ARG_INCOMPATIBLE. */
+SUNDIALS_EXPORT SUNMatrix SUNDenseMatrixWithPrecision(sunindextype M,
+                                                      sunindextype N,
+                                                      SUNPrecision precision,
+                                                      SUNContext sunctx);
 
 SUNDIALS_EXPORT void SUNDenseMatrix_Print(SUNMatrix A, FILE* outfile);
 
@@ -91,6 +104,19 @@ SUNDIALS_EXPORT sunindextype SUNDenseMatrix_LData(SUNMatrix A);
 SUNDIALS_EXPORT sunscalartype* SUNDenseMatrix_Data(SUNMatrix A);
 SUNDIALS_EXPORT sunscalartype** SUNDenseMatrix_Cols(SUNMatrix A);
 SUNDIALS_EXPORT sunscalartype* SUNDenseMatrix_Column(SUNMatrix A, sunindextype j);
+
+/* Precision-checked dense column getter requiring an exact storage precision
+   match and valid column index 0 <= j < N. */
+SUNDIALS_EXPORT SUNErrCode SUNDenseMatrix_ColumnForPrecision(
+  SUNMatrix A, sunindextype j, SUNPrecision precision, void** col_out);
+
+#if !defined(__cplusplus) && !defined(SWIG)
+/* C11 type-generic dense column accessor verifying storage precision against
+   *ptr_out. */
+#define SUNDenseMatrix_ColumnAs(A, j, ptr_out)                                \
+  SUNDenseMatrix_ColumnForPrecision((A), (j), SUN_PTR_PRECISION_(ptr_out),    \
+                                    (void**)(ptr_out))
+#endif /* !__cplusplus && !SWIG */
 
 SUNDIALS_EXPORT SUNMatrix_ID SUNMatGetID_Dense(SUNMatrix A);
 SUNDIALS_EXPORT SUNMatrix SUNMatClone_Dense(SUNMatrix A);

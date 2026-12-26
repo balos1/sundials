@@ -193,8 +193,9 @@ SUNMatrix SUNSparseFromDenseMatrix(SUNMatrix Ad, sunrealtype droptol,
   SUNAssertNull(droptol >= ZERO, SUN_ERR_ARG_OUTOFRANGE);
 
   /* set size of new matrix */
-  M = SM_ROWS_D(Ad);
-  N = SM_COLUMNS_D(Ad);
+  M = SUNDenseMatrix_Rows(Ad);
+  N = SUNDenseMatrix_Columns(Ad);
+  sunscalartype** Ad_cols = SUNDenseMatrix_Cols(Ad);
 
   /* determine total number of nonzeros */
   nnz = 0;
@@ -202,7 +203,7 @@ SUNMatrix SUNSparseFromDenseMatrix(SUNMatrix Ad, sunrealtype droptol,
   {
     for (i = 0; i < M; i++)
     {
-      nnz += (SUNabs(SM_ELEMENT_D(Ad, i, j)) > droptol);
+      nnz += (SUNabs(Ad_cols[j][i]) > droptol);
     }
   }
 
@@ -220,10 +221,10 @@ SUNMatrix SUNSparseFromDenseMatrix(SUNMatrix Ad, sunrealtype droptol,
       (SM_INDEXPTRS_S(As))[j] = nnz;
       for (i = 0; i < M; i++)
       {
-        if (SUNabs(SM_ELEMENT_D(Ad, i, j)) > droptol)
+        if (SUNabs(Ad_cols[j][i]) > droptol)
         {
           (SM_INDEXVALS_S(As))[nnz] = i;
-          (SM_DATA_S(As))[nnz++]    = SM_ELEMENT_D(Ad, i, j);
+          (SM_DATA_S(As))[nnz++]    = Ad_cols[j][i];
         }
       }
     }
@@ -236,10 +237,10 @@ SUNMatrix SUNSparseFromDenseMatrix(SUNMatrix Ad, sunrealtype droptol,
       (SM_INDEXPTRS_S(As))[i] = nnz;
       for (j = 0; j < N; j++)
       {
-        if (SUNabs(SM_ELEMENT_D(Ad, i, j)) > droptol)
+        if (SUNabs(Ad_cols[j][i]) > droptol)
         {
           (SM_INDEXVALS_S(As))[nnz] = j;
-          (SM_DATA_S(As))[nnz++]    = SM_ELEMENT_D(Ad, i, j);
+          (SM_DATA_S(As))[nnz++]    = Ad_cols[j][i];
         }
       }
     }

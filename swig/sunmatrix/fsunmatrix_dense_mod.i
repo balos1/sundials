@@ -32,6 +32,7 @@
 // we manually insert so that the correct shape array is returned
 %ignore SUNDenseMatrix_Data;
 %ignore SUNDenseMatrix_Column;
+%ignore SUNDenseMatrix_ColumnForPrecision;
 
 // Process and wrap functions in the following files
 %include "sunmatrix/sunmatrix_dense.h"

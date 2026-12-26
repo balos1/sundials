@@ -205,11 +205,12 @@ static void test_dense(SUNContext ctx, N_Vector working, N_Vector tagged_vector)
   CHECK(SUNContext_GetLastError(ctx) == SUN_ERR_ARG_INCOMPATIBLE);
   SUNLinearSolver solver = SUNLinSol_Dense(working, A, ctx);
   CHECK(solver);
-  SM_ELEMENT_D(A, 0, 0) = 2;
-  SM_ELEMENT_D(A, 1, 0) = 1;
-  SM_ELEMENT_D(A, 1, 1) = 2;
+  sunscalartype** A_cols = SUNDenseMatrix_Cols(A);
+  A_cols[0][0]           = 2;
+  A_cols[0][1]           = 1;
+  A_cols[1][1]           = 2;
   CHECK(SUNLinSolSetup(solver, tagged) == SUN_ERR_ARG_INCOMPATIBLE);
-  CHECK(SM_ELEMENT_D(A, 1, 0) == 1);
+  CHECK(A_cols[0][1] == 1);
   CHECK(SUNLinSolFree(solver) == SUN_SUCCESS);
   SUNMatFreeEmpty(tagged);
   SUNMatDestroy(A);

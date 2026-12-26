@@ -74,8 +74,10 @@ extern "C" int test_complex_api_cpp(N_Vector x, N_Vector y, N_Vector z,
   sunscalartype* z_data    = N_VGetArrayPointer(z);
   N_VGetArrayPointer(x)[0] = u;
   N_VGetArrayPointer(y)[0] = v;
-  SM_ELEMENT_D(A, 0, 0) = u;
-  SM_ELEMENT_D(B, 0, 0) = v;
+  sunscalartype* A_data    = SUNDenseMatrix_Data(A);
+  sunscalartype* B_data    = SUNDenseMatrix_Data(B);
+  A_data[0]                = u;
+  B_data[0]                = v;
   N_Vector X[] = {x}, Y[] = {y}, Z[] = {z};
 
   // Call the C exports directly; a C shim would hide a by-value ABI mismatch.
@@ -88,9 +90,9 @@ extern "C" int test_complex_api_cpp(N_Vector x, N_Vector y, N_Vector z,
   CHECK(z_data[0] == bb * u + aa * v);
   CHECK(N_VConstVectorArrayComplex(1, b, Z) == SUN_SUCCESS && z_data[0] == bb);
   CHECK(SUNMatScaleAddComplex(a, A, B) == SUN_SUCCESS);
-  CHECK(SM_ELEMENT_D(A, 0, 0) == aa * u + v);
+  CHECK(A_data[0] == aa * u + v);
   CHECK(SUNMatScaleAddIComplex(b, A) == SUN_SUCCESS);
-  CHECK(SM_ELEMENT_D(A, 0, 0) == bb * (aa * u + v) + sunscalartype(1));
+  CHECK(A_data[0] == bb * (aa * u + v) + sunscalartype(1));
 
   N_Vector operands[] = {x, y};
   CHECK(N_VLinearCombinationComplex(2, coeffs, operands, z) == SUN_SUCCESS);

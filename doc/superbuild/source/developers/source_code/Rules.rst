@@ -252,7 +252,9 @@ not adhere to all of these rules.
    ``sunscalartype``, and standard ``N_V*`` / ``SUNMat*`` calls; runtime
    precision-mixing machinery is isolated inside core vector/matrix engines
    (such as ``src/sundials/sundials_blas1.hpp`` and
-   ``src/sundials/sundials_blas2.hpp``).
+   ``src/sundials/sundials_blas2.hpp``). For the full design motivation,
+   engine architecture, and extension guides, see
+   :ref:`SourceCode.MixedPrecisionDesign`.
 
    - Packages work in the working format. Every vector a package clones (a
      template), or stores and later combines with its working vectors

@@ -36,6 +36,7 @@ other common infrastructure, which we discuss in this section.
 
    Install_link
    Types_link
+   MixedPrecision_link
    SUNContext_link
    Errors_link
    Profiling_link

@@ -94,3 +94,9 @@ def test_matvec(sunctx, nvec):
     assert ret == SUN_SUCCESS
     arr = N_VGetArrayPointer(y)
     assert_allclose(arr, [3.0, 7.0])
+
+
+def test_dense_matrix_data_rejects_non_dense(sunctx):
+    B = SUNBandMatrix(3, 1, 1, sunctx)
+    with pytest.raises(ValueError):
+        SUNDenseMatrix_Data(B)

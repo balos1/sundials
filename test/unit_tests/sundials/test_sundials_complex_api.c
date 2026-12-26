@@ -89,12 +89,14 @@ static int test_arithmetic(N_Vector x, N_Vector y, N_Vector* z, SUNMatrix A,
   CHECK(N_VLinearCombinationVectorArrayComplex(2, 2, c, XX, z) == SUN_SUCCESS);
   CHECK(z_data[0][0] == a * u + b * v && z_data[1][0] == a * v + b * u);
 
-  SM_ELEMENT_D(A, 0, 0) = u;
-  SM_ELEMENT_D(B, 0, 0) = v;
+  sunscalartype* A_data = SUNDenseMatrix_Data(A);
+  sunscalartype* B_data = SUNDenseMatrix_Data(B);
+  A_data[0]             = u;
+  B_data[0]             = v;
   CHECK(SUNMatScaleAddComplex(ca, A, B) == SUN_SUCCESS);
-  CHECK(SM_ELEMENT_D(A, 0, 0) == a * u + v && SM_ELEMENT_D(B, 0, 0) == v);
+  CHECK(A_data[0] == a * u + v && B_data[0] == v);
   CHECK(SUNMatScaleAddIComplex(cb, A) == SUN_SUCCESS);
-  CHECK(SM_ELEMENT_D(A, 0, 0) == b * (a * u + v) + 1);
+  CHECK(A_data[0] == b * (a * u + v) + 1);
 
   /* NULL array checks must return SUN_ERR_ARG_CORRUPT in both REAL and COMPLEX builds. */
   CHECK(N_VLinearSumVectorArrayComplex(2, ca, NULL, cb, Y, z) ==
@@ -120,11 +122,11 @@ static int test_arithmetic(N_Vector x, N_Vector y, N_Vector* z, SUNMatrix A,
   CHECK(N_VLinearCombinationComplex(2, imag_arr, X, z[0]) ==
           SUN_ERR_ARG_INCOMPATIBLE &&
         z_data[0][0] == 17);
-  sunrealtype a_orig = SM_ELEMENT_D(A, 0, 0);
+  sunrealtype a_orig = A_data[0];
   CHECK(SUNMatScaleAddComplex(imag_c, A, B) == SUN_ERR_ARG_INCOMPATIBLE &&
-        SM_ELEMENT_D(A, 0, 0) == a_orig);
+        A_data[0] == a_orig);
   CHECK(SUNMatScaleAddIComplex(imag_c, A) == SUN_ERR_ARG_INCOMPATIBLE &&
-        SM_ELEMENT_D(A, 0, 0) == a_orig);
+        A_data[0] == a_orig);
 #endif
   return 0;
 }
@@ -229,18 +231,20 @@ static int test_rejection(N_Vector x, N_Vector y, N_Vector* z, SUNMatrix A,
   for (int i = 0; i < 4; ++i) { CHECK(z_data[i][0] == 40 + i); }
   CHECK(tagged_data[0] == 5);
 
-  sunscalartype original = SM_ELEMENT_D(A, 0, 0);
+  sunscalartype* A_data  = SUNDenseMatrix_Data(A);
+  sunscalartype* B_data  = SUNDenseMatrix_Data(B);
+  sunscalartype original = A_data[0];
   struct SUNMatrix_Ops_ aops = *A->ops, bops = *B->ops;
   A->ops->scaleaddcomplex  = NULL;
   B->ops->scaleaddicomplex = NULL;
   B->ops->getprecision     = complex_matrix_precision;
   CHECK(SUNMatScaleAddComplex(SUNComplexToCoeff(c[0]), A, B) ==
         SUN_ERR_NOT_IMPLEMENTED);
-  CHECK(SM_ELEMENT_D(A, 0, 0) == original);
-  original = SM_ELEMENT_D(B, 0, 0);
+  CHECK(A_data[0] == original);
+  original = B_data[0];
   CHECK(SUNMatScaleAddIComplex(SUNComplexToCoeff(c[0]), B) ==
         SUN_ERR_NOT_IMPLEMENTED);
-  CHECK(SM_ELEMENT_D(B, 0, 0) == original);
+  CHECK(B_data[0] == original);
   *A->ops = aops;
   *B->ops = bops;
   *x->ops = xops;

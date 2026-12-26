@@ -29,3 +29,4 @@ to ensure consistency and maintainability.
    Rules
    Naming
    Style
+   MixedPrecisionDesign

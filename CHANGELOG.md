@@ -36,6 +36,15 @@ and `N_VCopyOps` and `SUNMatCopyOps` to copy them when cloning. The new
 storage-precision APIs expose scalar data only through pointers and make no
 by-value scalar ABI changes.
 
+`SUNMatrixContent_Dense` is now opaque (matching `N_VectorContent_Serial`),
+the `SM_ELEMENT_D` macro has been removed, and the remaining `SM_CONTENT_D`,
+`SM_ROWS_D`, `SM_COLUMNS_D`, `SM_LDATA_D`, `SM_DATA_D`, `SM_COLS_D`, and
+`SM_COLUMN_D` macros are deprecated read-only shims. Use
+`SUNDenseMatrix_Rows`, `SUNDenseMatrix_Columns`, `SUNDenseMatrix_LData`,
+`SUNDenseMatrix_Data`, `SUNDenseMatrix_Cols`, and `SUNDenseMatrix_Column` (or
+`SUNMatGetDataRaw` for mixed-precision matrices). The Python
+`SUNMatrixContent_Dense_` class is no longer exposed.
+
 `N_VectorContent_ManyVector_` and `N_VectorContent_MPIManyVector_` (also used
 by MPIPlusX) gained trailing cached fields (`has_complex_data`, `precision`,
 and `all_local_dot`) agreed across ranks at construction and clone time;
@@ -87,6 +96,15 @@ call either the relevant `sunrealtype` or `suncomplextype` function
 to match the configuration of the `sunscalartype` alias.
 
 ### New Features and Enhancements
+
+Dense `SUNMatrix` objects can now opt into real and complex single and double
+storage through `SUNDIALS_SUNMATRIX_DENSE_PRECISIONS` (via
+`SUNDenseMatrixWithPrecision` or `SUNMatCloneWithPrecision`), supporting
+mixed-format `Zero`, `Copy`, `Convert`, `ScaleAdd`, `ScaleAddI`,
+`ScaleAddComplex`, `ScaleAddIComplex`, `Matvec`, and `HermitianTransposeVec`
+via the shared BLAS-1/BLAS-2 engines. Added a unified Mixed-Precision User
+Guide (`doc/shared/sundials/MixedPrecision.rst`) and a runnable C11 example
+(`examples/nvector/mixed_precision/c_serial/nvec_mixed_precision_matvec.c`).
 
 ManyVector, MPIManyVector, and MPIPlusX now report child storage formats
 (returning `SUN_PRECISION_COMPOSITE` on heterogeneous children), forward

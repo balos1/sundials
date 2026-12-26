@@ -29,6 +29,7 @@ in this section.
 
    Install
    Types
+   MixedPrecision
    SUNContext
    Errors
    Logging

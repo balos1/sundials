@@ -36,6 +36,17 @@ initialize the tables, and :c:func:`N_VCopyOps` and :c:func:`SUNMatCopyOps` to
 copy them when cloning. The new storage-precision APIs expose scalar data only
 through pointers and make no by-value scalar ABI changes.
 
+:ref:`Dense matrix content <SUNMatrix.Dense>` (``SUNMatrixContent_Dense``) is
+now opaque, the ``SM_ELEMENT_D`` macro has been removed, and the remaining
+``SM_CONTENT_D``, ``SM_ROWS_D``, ``SM_COLUMNS_D``, ``SM_LDATA_D``,
+``SM_DATA_D``, ``SM_COLS_D``, and ``SM_COLUMN_D`` macros are deprecated
+read-only shims. Use :c:func:`SUNDenseMatrix_Rows`,
+:c:func:`SUNDenseMatrix_Columns`, :c:func:`SUNDenseMatrix_LData`,
+:c:func:`SUNDenseMatrix_Data`, :c:func:`SUNDenseMatrix_Cols`, and
+:c:func:`SUNDenseMatrix_Column` (or :c:func:`SUNMatGetDataRaw` for
+mixed-precision matrices). The Python ``SUNMatrixContent_Dense_`` class is no
+longer exposed.
+
 ``N_VectorContent_ManyVector_`` and ``N_VectorContent_MPIManyVector_`` (also
 used by MPIPlusX) gained trailing cached fields (``has_complex_data``,
 ``precision``, and ``all_local_dot``) agreed across ranks at construction and
@@ -89,6 +100,15 @@ call either the relevant :c:type:`sunrealtype` or :c:type:`suncomplextype` funct
 to match the configuration of the :c:type:`sunscalartype` alias.
 
 **New Features and Enhancements**
+
+Dense ``SUNMatrix`` objects can now opt into real and complex single and double
+storage through ``SUNDIALS_SUNMATRIX_DENSE_PRECISIONS`` (via
+:c:func:`SUNDenseMatrixWithPrecision` or :c:func:`SUNMatCloneWithPrecision`),
+supporting mixed-format ``Zero``, ``Copy``, ``Convert``, ``ScaleAdd``,
+``ScaleAddI``, ``ScaleAddComplex``, ``ScaleAddIComplex``, ``Matvec``, and
+``HermitianTransposeVec`` via the shared BLAS-1/BLAS-2 engines. Added the
+:ref:`Mixed-Precision User Guide <SUNDIALS.MixedPrecision>` and runnable C11
+example ``examples/nvector/mixed_precision/c_serial/nvec_mixed_precision_matvec.c``.
 
 ManyVector, MPIManyVector, and MPIPlusX now report child storage formats
 (returning ``SUN_PRECISION_COMPOSITE`` on heterogeneous children), forward

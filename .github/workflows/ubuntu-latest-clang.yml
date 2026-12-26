@@ -44,7 +44,7 @@ jobs:
         -D CMAKE_CXX_COMPILER="$(which clang++)" \
         -D CMAKE_CXX_STANDARD=17 \
         -D SUNDIALS_LOGGING_LEVEL=${{matrix.logging_level}} \
-        -D SUNDIALS_NVECTOR_SERIAL_PRECISIONS=ESSENTIAL \
+        -D SUNDIALS_PRECISIONS=ESSENTIAL \
         -D SUNDIALS_ENABLE_ALL_WARNINGS=ON \
         -D CMAKE_COMPILE_WARNING_AS_ERROR=ON \
         -D SUNDIALS_TEST_ENABLE_DEV_TESTS=ON \
@@ -66,7 +66,7 @@ jobs:
         --verbose
         ctest \
         --test-dir ${{github.workspace}}/build \
-        -R test_nvector_serial_formats \
+        -R "test_nvector_serial_formats|test_sunmatrix_dense_formats|nvec_mixed_precision_matvec" \
         --output-on-failure
 
     - name: Archive build files from failed build

@@ -33,10 +33,19 @@ void bind_sunmatrix_dense(nb::module_& m)
     "SUNDenseMatrix_Data",
     [](SUNMatrix A)
     {
+      if (A == nullptr || SUNMatGetID(A) != SUNMATRIX_DENSE)
+      {
+        throw nb::value_error("A must be a valid dense SUNMatrix");
+      }
+      auto ptr = SUNDenseMatrix_Data(A);
+      if (ptr == nullptr)
+      {
+        throw sundials4py::error_returned(
+          "Failed to access working-precision data for dense SUNMatrix");
+      }
       auto rows  = static_cast<size_t>(SUNDenseMatrix_Rows(A));
       auto cols  = static_cast<size_t>(SUNDenseMatrix_Columns(A));
       auto owner = nb::find(A);
-      auto ptr   = SUNDenseMatrix_Data(A);
       // SUNDenseMatrix_Data returns a column-major ordered array (i.e., Fortran style)
       return nb::ndarray<sunscalartype, nb::numpy, nb::ndim<2>,
                          nb::f_contig>(ptr, {rows, cols}, owner);

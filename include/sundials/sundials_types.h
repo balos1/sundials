@@ -161,7 +161,9 @@ typedef std::complex<double> suncomplexdouble;
 extern "C" {
 
 #else /* C99 complex support */
+#if defined(SUNDIALS_SCALAR_TYPE_COMPLEX) || defined(WIN32) || defined(_WIN32)
 #include <complex.h>
+#endif
 
 #if defined(SUNDIALS_SINGLE_PRECISION)
 #if defined(WIN32) || defined(_WIN32)
@@ -191,8 +193,15 @@ typedef float _Complex suncomplexfloat;
 typedef double _Complex suncomplexdouble;
 #endif
 
+#if defined(SUNDIALS_SCALAR_TYPE_COMPLEX) || defined(WIN32) || defined(_WIN32)
 #define SUN_I            (_Complex_I)
 #define SUN_CCONST(x, y) (SUN_RCONST(x) + SUN_RCONST(y) * SUN_I)
+#else
+#define SUN_I \
+  (SUNComplexFromCoeff(SUNComplexCoeff(SUN_RCONST(0.0), SUN_RCONST(1.0))))
+#define SUN_CCONST(x, y) \
+  (SUNComplexFromCoeff(SUNComplexCoeff(SUN_RCONST(x), SUN_RCONST(y))))
+#endif
 
 #endif /* !__cplusplus */
 
@@ -268,6 +277,7 @@ extern "C" {
 static inline SUNComplexCoefficient SUNComplexToCoeff(suncomplextype z)
 {
   SUNComplexCoefficient c;
+#if defined(WIN32) || defined(_WIN32)
 #if defined(SUNDIALS_SINGLE_PRECISION)
   c.re = crealf(z);
   c.im = cimagf(z);
@@ -277,6 +287,16 @@ static inline SUNComplexCoefficient SUNComplexToCoeff(suncomplextype z)
 #elif defined(SUNDIALS_EXTENDED_PRECISION)
   c.re = creall(z);
   c.im = cimagl(z);
+#endif
+#else
+  union
+  {
+    suncomplextype z;
+    sunrealtype parts[2];
+  } u;
+  u.z  = z;
+  c.re = u.parts[0];
+  c.im = u.parts[1];
 #endif
   return c;
 }
@@ -304,18 +324,48 @@ static inline SUNComplexCoefficient sunComplexCoeffFromReal_(sunrealtype r)
 
 static inline SUNComplexCoefficient sunComplexCoeffFromFloatC_(suncomplexfloat z)
 {
+#if defined(WIN32) || defined(_WIN32)
   return SUNComplexCoeff((sunrealtype)crealf(z), (sunrealtype)cimagf(z));
+#else
+  union
+  {
+    float _Complex z;
+    float parts[2];
+  } u;
+  u.z = z;
+  return SUNComplexCoeff((sunrealtype)u.parts[0], (sunrealtype)u.parts[1]);
+#endif
 }
 
 static inline SUNComplexCoefficient sunComplexCoeffFromDoubleC_(suncomplexdouble z)
 {
+#if defined(WIN32) || defined(_WIN32)
   return SUNComplexCoeff((sunrealtype)creal(z), (sunrealtype)cimag(z));
+#else
+  union
+  {
+    double _Complex z;
+    double parts[2];
+  } u;
+  u.z = z;
+  return SUNComplexCoeff((sunrealtype)u.parts[0], (sunrealtype)u.parts[1]);
+#endif
 }
 
 static inline SUNComplexCoefficient sunComplexCoeffFromExtC_(
   long double _Complex z)
 {
+#if defined(WIN32) || defined(_WIN32)
   return SUNComplexCoeff((sunrealtype)creall(z), (sunrealtype)cimagl(z));
+#else
+  union
+  {
+    long double _Complex z;
+    long double parts[2];
+  } u;
+  u.z = z;
+  return SUNComplexCoeff((sunrealtype)u.parts[0], (sunrealtype)u.parts[1]);
+#endif
 }
 
 static inline SUNComplexCoefficient sunComplexCoeffIdentity_(

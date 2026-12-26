@@ -17,6 +17,7 @@
  * This is the implementation file for a vector wrapper for an array of NVECTORS
  * ---------------------------------------------------------------------------*/
 
+#include <complex.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>

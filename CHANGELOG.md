@@ -36,6 +36,11 @@ and `N_VCopyOps` and `SUNMatCopyOps` to copy them when cloning. The new
 storage-precision APIs expose scalar data only through pointers and make no
 by-value scalar ABI changes.
 
+`N_VectorContent_ManyVector_` and `N_VectorContent_MPIManyVector_` (also used
+by MPIPlusX) gained trailing cached fields (`has_complex_data`, `precision`,
+and `all_local_dot`) agreed across ranks at construction and clone time;
+rebuild code depending on their layout.
+
 `N_VectorContent_Serial` is now opaque, the `NV_Ith_S` macro has been removed,
 and the remaining `NV_CONTENT_S`, `NV_LENGTH_S`, `NV_OWN_DATA_S`, and
 `NV_DATA_S` macros are deprecated read-only shims. Use `N_VGetLength` and
@@ -82,6 +87,13 @@ call either the relevant `sunrealtype` or `suncomplextype` function
 to match the configuration of the `sunscalartype` alias.
 
 ### New Features and Enhancements
+
+ManyVector, MPIManyVector, and MPIPlusX now report child storage formats
+(returning `SUN_PRECISION_COMPOSITE` on heterogeneous children), forward
+precision-aware cloning (`N_VCloneWithPrecision`,
+`N_VCloneWithPrecisions_ManyVector`, `N_VCloneWithPrecisions_MPIManyVector`),
+conversion (`N_VConvert`), and always-complex operations to their subvectors,
+with deadlock-free MPI error agreement on dot products and cloning.
 
 Serial vectors can now opt into real and complex single and double storage
 through `SUNDIALS_NVECTOR_SERIAL_PRECISIONS`, subject to the working-precision

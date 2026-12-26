@@ -174,6 +174,20 @@ additional user-callable routines:
    This function returns the overall number of subvectors in the ManyVector object.
 
 
+.. c:function:: N_Vector N_VCloneWithPrecisions_ManyVector(N_Vector w, sunindextype num_subvectors, const SUNPrecision* precisions)
+
+   .. versionadded:: x.y.z
+
+   Clones the ManyVector *w* with per-subvector storage formats given by the
+   array *precisions* of length *num_subvectors* (which must equal
+   :c:func:`N_VGetNumSubvectors_ManyVector`). Each child is cloned via
+   :c:func:`N_VCloneWithPrecision`. When subvectors have differing storage
+   formats, :c:func:`N_VGetPrecision` returns ``SUN_PRECISION_COMPOSITE``.
+   ManyVector also forwards :c:func:`N_VCloneWithPrecision`,
+   :c:func:`N_VConvert`, and the :ref:`always-complex operations <NVectors.Ops.Complex>`
+   to its subvectors.
+
+
 By default all fused and vector array operations are disabled in the
 NVECTOR_MANYVECTOR module, except for :c:func:`N_VWrmsNormVectorArray()`
 and :c:func:`N_VWrmsNormMaskVectorArray()`, that are enabled by

@@ -56,6 +56,8 @@ struct N_VectorContent_ManyVector_
   sunindextype global_length;  /* overall global manyvector length */
   N_Vector* subvec_array;      /* pointer to N_Vector array        */
   sunbooleantype own_data;     /* flag indicating data ownership   */
+  /* SUNTRUE if any subvector may hold complex values (set at construction) */
+  sunbooleantype has_complex_data;
 };
 
 typedef struct N_VectorContent_ManyVector_* N_VectorContent_ManyVector;
@@ -67,6 +69,13 @@ typedef struct N_VectorContent_ManyVector_* N_VectorContent_ManyVector;
 SUNDIALS_EXPORT
 N_Vector N_VNew_ManyVector(sunindextype num_subvectors, N_Vector* vec_array_1d,
                            SUNContext sunctx);
+
+/* Clone each subvector in the corresponding format in precisions (one per
+   subvector). The clone owns its subvectors; their values are not copied. */
+SUNDIALS_EXPORT
+N_Vector N_VCloneWithPrecisions_ManyVector(N_Vector v,
+                                           sunindextype num_subvectors,
+                                           const SUNPrecision* precisions);
 
 SUNDIALS_EXPORT
 N_Vector N_VGetSubvector_ManyVector(N_Vector v,

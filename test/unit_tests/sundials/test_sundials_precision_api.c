@@ -71,6 +71,11 @@ static int test_legacy(SUNContext ctx)
 #if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
   sunscalartype data[] = {SUN_CCONST(2.0, 3.0), SUN_CCONST(-4.0, 1.0)};
 #else
+#if !defined(WIN32) && !defined(_WIN32)
+  /* Real C builds must not pull in <complex.h> and define the macro I. */
+  int I = 7;
+  CHECK(I == 7);
+#endif
   sunscalartype data[] = {2, -4};
 #endif
   N_Vector v = N_VMakeWithPrecision_Serial(2, SUN_PRECISION_WORKING, data, ctx);

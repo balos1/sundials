@@ -114,6 +114,8 @@ modules:
     # Getting and setting array pointers requires us to do something custom
     - "^N_VGetSubvectorArrayPointer_ManyVector$"
     - "^N_VSetSubvectorArrayPointer_ManyVector$"
+    # Pointer-array precision argument is not auto-wrapped by litgen
+    - "^N_VCloneWithPrecisions_ManyVector$"
   nvector_cuda:
     path: nvector/nvector_cuda_generated.hpp
     headers:

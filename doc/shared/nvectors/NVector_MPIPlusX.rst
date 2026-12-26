@@ -114,3 +114,11 @@ local vector.
   representation of these vectors. It is the user's responsibility to
   ensure that such routines are called with ``N_Vector`` arguments
   that were all created with the same subvector representations.
+
+* .. versionadded:: x.y.z
+
+  NVECTOR_MPIPLUSX forwards :c:func:`N_VGetPrecision`,
+  :c:func:`N_VCloneWithPrecision`, :c:func:`N_VConvert`, and the
+  :ref:`always-complex operations <NVectors.Ops.Complex>` through its
+  underlying MPIManyVector and local vector, agreeing precision and
+  complex-domain metadata across ranks at construction and clone time.

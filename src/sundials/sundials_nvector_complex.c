@@ -13,6 +13,7 @@
  * SUNDIALS Copyright End
  * -----------------------------------------------------------------*/
 
+#include <complex.h>
 #include <limits.h>
 #include <stdint.h>
 #include <stdlib.h>

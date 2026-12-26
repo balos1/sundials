@@ -234,6 +234,21 @@ additional user-callable routines:
    This function returns the overall number of subvectors in the MPIManyVector object.
 
 
+.. c:function:: N_Vector N_VCloneWithPrecisions_MPIManyVector(N_Vector w, sunindextype num_subvectors, const SUNPrecision* precisions)
+
+   .. versionadded:: x.y.z
+
+   Collectively clones the MPIManyVector *w* with per-subvector storage formats
+   given by the array *precisions* of length *num_subvectors* (which must equal
+   :c:func:`N_VGetNumSubvectors_MPIManyVector` on each rank; count mismatches
+   are agreed across the communicator to avoid deadlock). Format and complex
+   domain metadata are agreed across ranks at construction and clone time so
+   :c:func:`N_VGetPrecision` and :c:func:`N_VSupportsScalar` remain local and
+   non-collective. MPIManyVector also forwards :c:func:`N_VCloneWithPrecision`,
+   :c:func:`N_VConvert`, and the :ref:`always-complex operations <NVectors.Ops.Complex>`
+   to its subvectors.
+
+
 By default all fused and vector array operations are disabled in the
 NVECTOR_MPIMANYVECTOR module, except for :c:func:`N_VWrmsNormVectorArray()`
 and :c:func:`N_VWrmsNormMaskVectorArray()`, that are enabled by default.

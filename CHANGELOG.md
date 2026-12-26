@@ -61,6 +61,13 @@ to match the configuration of the `sunscalartype` alias.
 
 ### New Features and Enhancements
 
+Added a `SUNContext` precision format registry in `sundials/sundials_precision.h`
+for looking up built-in format descriptors and registering custom descriptors,
+host+device C++17 format traits (`sundials/sundials_precision.hpp`),
+`SUNComplexCoefficient` (with C11 `_Generic` helper `SUNComplexCoeffFrom`), and
+CMake precision-selection infrastructure (`SUNDIALS_PRECISIONS`,
+`SUNDIALS_NVECTOR_SERIAL_PRECISIONS`, `SUNDIALS_SUNMATRIX_DENSE_PRECISIONS`).
+
 Migrated KINSOL examples from vector/matrix content macros to accessor
 functions, including OpenMP and SuperLU_MT variants.
 

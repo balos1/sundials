@@ -1,0 +1,30 @@
+/* -----------------------------------------------------------------
+ * SUNDIALS Copyright Start
+ * Copyright (c) 2025-2026, Lawrence Livermore National Security,
+ * University of Maryland Baltimore County, and the SUNDIALS contributors.
+ * All rights reserved.
+ *
+ * See the top-level LICENSE and NOTICE files for details.
+ *
+ * SPDX-License-Identifier: BSD-3-Clause
+ * SUNDIALS Copyright End
+ * -----------------------------------------------------------------
+ * Private CMake-generated compiled format lists for multi-precision
+ * SUNDIALS backends. Do not edit; generated from
+ * src/sundials/sundials_compiled_formats.hpp.in.
+ * -----------------------------------------------------------------*/
+
+#ifndef SUNDIALS_COMPILED_FORMATS_HPP
+#define SUNDIALS_COMPILED_FORMATS_HPP
+
+#include <type_traits>
+
+#include <sundials/precision/sundials_format_dispatch.hpp>
+
+namespace sundials::precision::compiled {
+
+// Each format_list puts SUN_PRECISION_WORKING first so working-precision
+// dispatch matches on the very first check.
+@SUNDIALS_COMPILED_FORMATS_HPP_BODY@} // namespace sundials::precision::compiled
+
+#endif /* SUNDIALS_COMPILED_FORMATS_HPP */

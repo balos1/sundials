@@ -18,6 +18,7 @@
  * the SUNLINSOL package.
  * -----------------------------------------------------------------*/
 
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -63,6 +64,24 @@ static int sunLinSolSetup_Dense(SUNLinearSolver S, SUNMatrix A);
 static int sunLinSolSolve_Dense(SUNLinearSolver S, SUNMatrix A, N_Vector x,
                                 N_Vector b, sunrealtype tol);
 
+#ifdef SUNDIALS_SUNMATRIX_DENSE_MULTI_FORMAT
+SUNErrCode sunLinSolDenseCheckCreateFormats(SUNContext sunctx, N_Vector y,
+                                            SUNMatrix A);
+int sunLinSolDenseSetupMP(SUNLinearSolver S, SUNMatrix A, sunindextype* pivots,
+                          sunindextype* last_flag);
+int sunLinSolDenseSolveMP(SUNLinearSolver S, SUNMatrix A, N_Vector x,
+                          N_Vector b, const sunindextype* pivots);
+#endif
+
+static sunbooleantype denseVectorMatchesLength(N_Vector v, sunindextype N)
+{
+  if (!v || !v->ops || !v->ops->nvgetlength || !v->ops->nvgetlocallength)
+  {
+    return SUNFALSE;
+  }
+  return (N_VGetLength(v) == N) && (N_VGetLocalLength(v) == N);
+}
+
 /*
  * -----------------------------------------------------------------
  * exported functions
@@ -78,23 +97,47 @@ SUNLinearSolver SUNLinSol_Dense(N_Vector y, SUNMatrix A, SUNContext sunctx)
   SUNFunctionBegin(sunctx);
   SUNLinearSolver S;
   SUNLinearSolverContent_Dense content;
-  sunindextype MatrixRows;
+  sunindextype MatrixRows, MatrixCols;
 
+  SUNRequireMsg(A && y && A->ops && y->ops, SUN_ERR_ARG_CORRUPT,
+                "Dense solver received NULL matrix or vector", NULL);
+  SUNRequireMsg(SUNMatGetID(A) == SUNMATRIX_DENSE, SUN_ERR_ARG_WRONGTYPE,
+                "Dense solver requires a SUNMATRIX_DENSE matrix", NULL);
+
+  MatrixRows = SUNDenseMatrix_Rows(A);
+  MatrixCols = SUNDenseMatrix_Columns(A);
+  SUNRequireMsg(MatrixRows >= 0 && MatrixRows == MatrixCols,
+                SUN_ERR_ARG_DIMSMISMATCH,
+                "Dense solver requires a square matrix", NULL);
+  SUNRequireMsg((size_t)MatrixRows <= SIZE_MAX / sizeof(sunindextype),
+                SUN_ERR_ARG_OUTOFRANGE,
+                "Dense solver pivot array size overflows", NULL);
+
+#ifdef SUNDIALS_SUNMATRIX_DENSE_MULTI_FORMAT
+  SUNRequireMsg(y->ops->nvgetarraypointerraw || y->ops->nvgetarraypointer,
+                SUN_ERR_ARG_INCOMPATIBLE,
+                "Dense solver requires a host array pointer vector", NULL);
+  if (sunLinSolDenseCheckCreateFormats(sunctx, y, A) != SUN_SUCCESS)
+  {
+    return NULL;
+  }
+#else
   SUNRequireFormat(sunMatrixHasWorkingStorage(A) && sunVectorHasWorkingStorage(y),
                    "Dense solver requires working matrix and vector storage",
                    NULL);
-  SUNAssertNull(SUNMatGetID(A) == SUNMATRIX_DENSE, SUN_ERR_ARG_WRONGTYPE);
-  SUNAssertNull(SUNDenseMatrix_Rows(A) == SUNDenseMatrix_Columns(A),
-                SUN_ERR_ARG_DIMSMISMATCH);
-  SUNAssertNull(y->ops->nvgetarraypointer, SUN_ERR_ARG_INCOMPATIBLE);
+  SUNRequireMsg(y->ops->nvgetarraypointer != NULL, SUN_ERR_ARG_INCOMPATIBLE,
+                "Dense solver requires a host array pointer vector", NULL);
+#endif
 
-  MatrixRows = SUNDenseMatrix_Rows(A);
-  SUNAssertNull(MatrixRows == N_VGetLength(y), SUN_ERR_ARG_DIMSMISMATCH);
+  SUNRequireMsg(denseVectorMatchesLength(y, MatrixRows),
+                SUN_ERR_ARG_DIMSMISMATCH,
+                "Dense solver requires vector global and local lengths to "
+                "match matrix dimension",
+                NULL);
 
   /* Create an empty linear solver */
-  S = NULL;
   S = SUNLinSolNewEmpty(sunctx);
-  SUNCheckLastErrNull();
+  if (!S) { return NULL; }
 
   /* Attach operations */
   S->ops->gettype    = sunLinSolGetType_Dense;
@@ -106,9 +149,14 @@ SUNLinearSolver SUNLinSol_Dense(N_Vector y, SUNMatrix A, SUNContext sunctx)
   S->ops->free       = sunLinSolFree_Dense;
 
   /* Create content */
-  content = NULL;
   content = (SUNLinearSolverContent_Dense)malloc(sizeof *content);
-  SUNAssertNull(content, SUN_ERR_MALLOC_FAIL);
+  if (!content)
+  {
+    SUNLinSolFreeEmpty(S);
+    SUNHandleErrWithMsg(__LINE__, __func__, __FILE__, NULL, SUN_ERR_MALLOC_FAIL,
+                        sunctx);
+    return NULL;
+  }
 
   /* Attach content */
   S->content = content;
@@ -117,10 +165,21 @@ SUNLinearSolver SUNLinSol_Dense(N_Vector y, SUNMatrix A, SUNContext sunctx)
   content->N         = MatrixRows;
   content->last_flag = 0;
   content->pivots    = NULL;
+  content->factored  = SUNFALSE;
 
-  /* Allocate content */
-  content->pivots = (sunindextype*)malloc(MatrixRows * sizeof(sunindextype));
-  SUNAssertNull(content->pivots, SUN_ERR_MALLOC_FAIL);
+  /* Allocate zero-initialized pivot array */
+  if (MatrixRows > 0)
+  {
+    content->pivots = (sunindextype*)calloc((size_t)MatrixRows,
+                                            sizeof(sunindextype));
+    if (!content->pivots)
+    {
+      sunLinSolFree_Dense(S);
+      SUNHandleErrWithMsg(__LINE__, __func__, __FILE__, NULL,
+                          SUN_ERR_MALLOC_FAIL, sunctx);
+      return NULL;
+    }
+  }
 
   return (S);
 }
@@ -143,73 +202,165 @@ SUNLinearSolver_ID sunLinSolGetID_Dense(SUNDIALS_MAYBE_UNUSED SUNLinearSolver S)
 
 SUNErrCode sunLinSolInitialize_Dense(SUNLinearSolver S)
 {
+  if (!S || !S->content) { return SUN_ERR_ARG_CORRUPT; }
   /* all solver-specific memory has already been allocated */
-  LASTFLAG(S) = SUN_SUCCESS;
+  LASTFLAG(S)                = SUN_SUCCESS;
+  DENSE_CONTENT(S)->factored = SUNFALSE;
   return SUN_SUCCESS;
 }
 
 int sunLinSolSetup_Dense(SUNLinearSolver S, SUNMatrix A)
 {
-  SUNFunctionBegin(S->sunctx);
   sunscalartype** A_cols;
   sunindextype* pivots;
 
-  SUNAssert(A, SUN_ERR_ARG_CORRUPT);
-  SUNAssert(SUNMatGetID(A) == SUNMATRIX_DENSE, SUN_ERR_ARG_WRONGTYPE);
+  if (!S || !S->content) { return SUN_ERR_ARG_CORRUPT; }
+  SUNFunctionBegin(S->sunctx);
+
+  DENSE_CONTENT(S)->factored = SUNFALSE;
+
+  SUNRequireMsg(A && A->ops, SUN_ERR_ARG_CORRUPT,
+                "Dense setup received NULL matrix", SUN_ERR_ARG_CORRUPT);
+  SUNRequireMsg(SUNMatGetID(A) == SUNMATRIX_DENSE, SUN_ERR_ARG_WRONGTYPE,
+                "Dense setup requires a SUNMATRIX_DENSE matrix",
+                SUN_ERR_ARG_WRONGTYPE);
+  SUNRequireMsg(SUNDenseMatrix_Rows(A) == DENSE_CONTENT(S)->N &&
+                  SUNDenseMatrix_Columns(A) == DENSE_CONTENT(S)->N,
+                SUN_ERR_ARG_DIMSMISMATCH,
+                "Dense setup matrix dimensions do not match solver",
+                SUN_ERR_ARG_DIMSMISMATCH);
+
+  pivots = PIVOTS(S);
+  SUNRequireMsg(DENSE_CONTENT(S)->N == 0 || pivots != NULL, SUN_ERR_ARG_CORRUPT,
+                "Dense setup has NULL pivot array", SUN_ERR_ARG_CORRUPT);
+
+#ifdef SUNDIALS_SUNMATRIX_DENSE_MULTI_FORMAT
+  if (SUNMatGetPrecision(A) != SUN_PRECISION_WORKING)
+  {
+    int retval = sunLinSolDenseSetupMP(S, A, pivots, &LASTFLAG(S));
+    if (retval == SUN_SUCCESS) { DENSE_CONTENT(S)->factored = SUNTRUE; }
+    return retval;
+  }
+#else
   SUNRequireFormat(sunMatrixHasWorkingStorage(A),
                    "Dense setup requires working matrix storage",
                    SUN_ERR_ARG_INCOMPATIBLE);
+#endif
+
+  if (DENSE_CONTENT(S)->N == 0)
+  {
+    LASTFLAG(S)                = SUN_SUCCESS;
+    DENSE_CONTENT(S)->factored = SUNTRUE;
+    return SUN_SUCCESS;
+  }
 
   /* access data pointers (return with failure on NULL) */
-  A_cols = NULL;
-  pivots = NULL;
   A_cols = SUNDenseMatrix_Cols(A);
-  pivots = PIVOTS(S);
-  SUNAssert(pivots, SUN_ERR_ARG_CORRUPT);
-  SUNAssert(A_cols, SUN_ERR_ARG_CORRUPT);
+  SUNRequireMsg(A_cols != NULL, SUN_ERR_ARG_CORRUPT,
+                "Dense setup matrix has NULL column pointers",
+                SUN_ERR_ARG_CORRUPT);
 
   /* perform LU factorization of input matrix */
   LASTFLAG(S) = SUNDlsMat_denseGETRF(A_cols, SUNDenseMatrix_Rows(A),
                                      SUNDenseMatrix_Columns(A), pivots);
 
-  /* store error flag (if nonzero, this row encountered zero-valued pivod) */
+  /* store error flag (if nonzero, this row encountered zero-valued pivot) */
   if (LASTFLAG(S) > 0) { return (SUNLS_LUFACT_FAIL); }
+  DENSE_CONTENT(S)->factored = SUNTRUE;
   return SUN_SUCCESS;
 }
 
 int sunLinSolSolve_Dense(SUNLinearSolver S, SUNMatrix A, N_Vector x, N_Vector b,
                          SUNDIALS_MAYBE_UNUSED sunrealtype tol)
 {
-  SUNFunctionBegin(S->sunctx);
   sunscalartype **A_cols, *xdata;
-  sunindextype* pivots;
+  sunindextype *pivots, N, k;
 
+  if (!S || !S->content) { return SUN_ERR_ARG_CORRUPT; }
+  SUNFunctionBegin(S->sunctx);
+
+  SUNRequireMsg(DENSE_CONTENT(S)->factored == SUNTRUE, SUN_ERR_OP_FAIL,
+                "Dense solve requires a successful SUNLinSolSetup call",
+                SUN_ERR_OP_FAIL);
+  SUNRequireMsg(A && x && b && A->ops && x->ops && b->ops, SUN_ERR_ARG_CORRUPT,
+                "Dense solve received NULL matrix or vector",
+                SUN_ERR_ARG_CORRUPT);
+  SUNRequireMsg(SUNMatGetID(A) == SUNMATRIX_DENSE, SUN_ERR_ARG_WRONGTYPE,
+                "Dense solve requires a SUNMATRIX_DENSE matrix",
+                SUN_ERR_ARG_WRONGTYPE);
+
+  N = DENSE_CONTENT(S)->N;
+  SUNRequireMsg(SUNDenseMatrix_Rows(A) == N && SUNDenseMatrix_Columns(A) == N &&
+                  denseVectorMatchesLength(x, N) &&
+                  denseVectorMatchesLength(b, N),
+                SUN_ERR_ARG_DIMSMISMATCH,
+                "Dense solve matrix or vector dimensions do not match solver",
+                SUN_ERR_ARG_DIMSMISMATCH);
+
+  pivots = PIVOTS(S);
+  SUNRequireMsg(N == 0 || pivots != NULL, SUN_ERR_ARG_CORRUPT,
+                "Dense solve has NULL pivot array", SUN_ERR_ARG_CORRUPT);
+
+#ifdef SUNDIALS_SUNMATRIX_DENSE_MULTI_FORMAT
+  if (SUNMatGetPrecision(A) != SUN_PRECISION_WORKING ||
+      N_VGetPrecision(x) != SUN_PRECISION_WORKING ||
+      N_VGetPrecision(b) != SUN_PRECISION_WORKING)
+  {
+    int retval = sunLinSolDenseSolveMP(S, A, x, b, pivots);
+    if (retval == SUN_SUCCESS) { LASTFLAG(S) = SUN_SUCCESS; }
+    return retval;
+  }
+#else
   SUNRequireFormat(sunMatrixHasWorkingStorage(A) &&
                      sunVectorHasWorkingStorage(x) &&
                      sunVectorHasWorkingStorage(b),
                    "Dense solve requires working matrix and vector storage",
                    SUN_ERR_ARG_INCOMPATIBLE);
+#endif
 
-  /* copy b into x */
-  N_VScale(ONE, b, x);
-  SUNCheckLastErr();
+  if (N == 0)
+  {
+    LASTFLAG(S) = SUN_SUCCESS;
+    return SUN_SUCCESS;
+  }
+
+  for (k = 0; k < N; k++)
+  {
+    SUNRequireMsg(pivots[k] >= 0 && pivots[k] < N, SUN_ERR_ARG_CORRUPT,
+                  "Dense solve pivot index is out of range",
+                  SUN_ERR_ARG_CORRUPT);
+  }
 
   /* access data pointers (return with failure on NULL) */
-  A_cols = NULL;
-  xdata  = NULL;
-  pivots = NULL;
   A_cols = SUNDenseMatrix_Cols(A);
   SUNCheckLastErr();
+  SUNRequireMsg(A_cols != NULL, SUN_ERR_ARG_CORRUPT,
+                "Dense solve matrix has NULL column pointers",
+                SUN_ERR_ARG_CORRUPT);
+
   xdata = N_VGetArrayPointer(x);
   SUNCheckLastErr();
-  pivots = PIVOTS(S);
+  SUNRequireMsg(xdata != NULL, SUN_ERR_ARG_CORRUPT,
+                "Dense solve solution vector has NULL data pointer",
+                SUN_ERR_ARG_CORRUPT);
 
-  SUNAssert(A_cols, SUN_ERR_ARG_CORRUPT);
-  SUNAssert(xdata, SUN_ERR_ARG_CORRUPT);
-  SUNAssert(pivots, SUN_ERR_ARG_CORRUPT);
+  /* copy b into x */
+  if (x != b)
+  {
+    SUNRequireMsg(N_VGetArrayPointer(b) != NULL, SUN_ERR_ARG_CORRUPT,
+                  "Dense solve RHS vector has NULL data pointer",
+                  SUN_ERR_ARG_CORRUPT);
+    N_VScale(ONE, b, x);
+    SUNCheckLastErr();
+    xdata = N_VGetArrayPointer(x);
+    SUNCheckLastErr();
+    SUNRequireMsg(xdata != NULL, SUN_ERR_ARG_CORRUPT,
+                  "Dense solve solution vector has NULL data pointer",
+                  SUN_ERR_ARG_CORRUPT);
+  }
 
   /* solve using LU factors */
-  SUNDlsMat_denseGETRS(A_cols, SUNDenseMatrix_Rows(A), pivots, xdata);
+  SUNDlsMat_denseGETRS(A_cols, N, pivots, xdata);
   LASTFLAG(S) = SUN_SUCCESS;
   return SUN_SUCCESS;
 }

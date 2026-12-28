@@ -27,7 +27,9 @@ operate on narrower or complex formats alongside working-precision objects.
 
 Currently supported multi-precision modules are ``NVECTOR_SERIAL``, composite
 vectors (``NVECTOR_MANYVECTOR``, ``NVECTOR_MPIMANYVECTOR``,
-``NVECTOR_MPIPLUSX``), and ``SUNMATRIX_DENSE``.
+``NVECTOR_MPIPLUSX``), ``SUNMATRIX_DENSE``, and ``SUNLINSOL_DENSE`` (including
+mixed-precision Jacobians and linear solves inside CVODE, CVODES, ARKODE, IDA,
+IDAS, and KINSOL).
 
 Working Precision vs. Storage Precision
 ---------------------------------------
@@ -71,10 +73,43 @@ SUNDIALS time integrators and nonlinear solvers operate in
 combines directly with its internal state — including the state vector ``y``,
 tolerance vectors (``abstol``), constraint vectors, DAE algebraic/differential
 ``id`` vectors, sensitivity vectors, and user output vectors — must use
-``SUN_PRECISION_WORKING`` storage. Non-working storage formats are intended for
-explicitly constructed mixed-precision vectors and matrices (such as narrower
-storage buffers, mixed-precision matrix-vector products, or auxiliary
-operator/Jacobian storage).
+``SUN_PRECISION_WORKING`` storage. By contrast, a dense Jacobian
+:c:type:`SUNMatrix` paired with :c:func:`SUNLinSol_Dense` can use a narrower
+compiled storage format (such as ``SUN_PRECISION_SINGLE`` in a ``DOUBLE``
+build) while the outer time stepper and Newton iteration remain in working
+precision.
+
+End-to-End Mixed-Precision Solver Workflow
+------------------------------------------
+
+The primary solver use case is running a ``DOUBLE``-precision integration with
+a ``SINGLE``-precision dense Jacobian and ``SINGLE``-precision LU
+factorization. See
+``examples/nvector/mixed_precision/c_serial/cv_roberts_mixed_precision.c`` for
+the full runnable Robertson chemical kinetics example (demonstrating both an
+analytical ``SINGLE`` Jacobian and CVODE's default finite-difference DQ
+Jacobian):
+
+.. code-block:: c
+
+   N_Vector y         = N_VNew_Serial(NEQ, sunctx); /* working DOUBLE state */
+   SUNMatrix A        = SUNDenseMatrixWithPrecision(NEQ, NEQ,
+                                                    SUN_PRECISION_SINGLE, sunctx);
+   SUNLinearSolver LS = SUNLinSol_Dense(y, A, sunctx);
+
+   /* Outer BDF stepper and Newton iteration run in DOUBLE;
+      Jacobian storage and LU factorization run in SINGLE. */
+   CVodeSetLinearSolver(cvode_mem, LS, A);
+
+With CVODE's default finite-difference DQ Jacobian, switching the Jacobian
+constructor from ``SUNDenseMatrix`` to ``SUNDenseMatrixWithPrecision`` is the
+only solver-setup change required (the DQ routine computes each column in
+working precision and converts it into ``A`` via
+:c:func:`SUNDenseMatrix_SetColumn`, so the vector backend does not need to
+support the matrix's storage format). If supplying an analytical Jacobian
+callback, either write working-precision columns directly with
+:c:func:`SUNDenseMatrix_SetColumn` or access typed columns with
+``SUNDenseMatrix_ColumnAs`` (or ``sundials::GetDenseColumn<T>`` in C++17).
 
 Configuring Precision Support
 -----------------------------
@@ -128,7 +163,9 @@ Constructing, Querying, and Converting Objects
 * **Convert between compatible formats:** :c:func:`N_VConvert` and
   :c:func:`SUNMatConvert` convert between compiled widths and promote real data
   to complex storage. Complex-to-real projection is rejected with
-  ``SUN_ERR_ARG_INCOMPATIBLE`` without modifying the destination.
+  ``SUN_ERR_ARG_INCOMPATIBLE`` without modifying the destination. Narrowing
+  conversions follow IEEE-754 rounding semantics and return ``SUN_SUCCESS`` even
+  when an out-of-range value rounds to ``Inf``.
 
 Accessing Typed Data Pointers
 -----------------------------
@@ -175,11 +212,35 @@ builds. If an application intentionally recovers from an expected rejection
 :c:func:`SUNContext_GetLastError` before calling subsequent SUNDIALS
 constructors or destructors.
 
-Minimal Example
----------------
+Accuracy, Range, and Performance Considerations
+-----------------------------------------------
+
+* **Accuracy and tolerances:** Solutions computed with a single-precision
+  Jacobian differ from a full double-precision solve but typically agree within
+  the requested ``rtol``/``atol`` tolerances, because residuals, state updates,
+  and local error tests remain in working precision.
+* **Conservation properties:** Derived invariants such as total mass hold to
+  roughly the solver tolerance rather than double-precision roundoff.
+* **Dynamic range and overflow:** Single precision overflows above roughly
+  ``3.4e38``. Dense LU factorization (:c:func:`SUNLinSolSetup_Dense`) rejects
+  any Jacobian column containing ``Inf``/``NaN`` or an overflowed multiplier
+  with ``SUNLS_LUFACT_FAIL`` so the integrator reports a setup/convergence
+  failure instead of silently accepting a stale step.
+* **Very stiff problems:** At very large step sizes, single-precision Jacobians
+  can increase Newton convergence failures compared to double precision (for
+  example, on Robertson integrated to ``t = 4e11``).
+* **When single-precision dense LU helps:** Dense LU setup gains scale with
+  problem size (roughly 1.4x faster at 50 unknowns and 1.8x at 200 unknowns,
+  versus 15% or less at 20 unknowns or fewer).
+* **Static linking from C:** C applications that link static multi-precision
+  SUNDIALS libraries without using CMake's exported targets must link the C++
+  standard library (for example, ``-lstdc++``).
+
+Minimal Vector & Matrix Example
+-------------------------------
 
 See ``examples/nvector/mixed_precision/c_serial/nvec_mixed_precision_matvec.c``
-for a complete runnable C11 example demonstrating runtime capability discovery,
+for a standalone C11 example demonstrating runtime capability discovery,
 mixed-precision Serial vectors, Dense matrix-vector products, precision-checked
 pointers, and explicit conversion:
 

@@ -20,6 +20,9 @@
 #include <arkode/arkode_erkstep.h>
 #elif defined(TEST_CVODE)
 #include <cvode/cvode.h>
+#include <math.h>
+#include <sunlinsol/sunlinsol_dense.h>
+#include <sunmatrix/sunmatrix_dense.h>
 #elif defined(TEST_CVODES)
 #include <cvodes/cvodes.h>
 #elif defined(TEST_IDA)
@@ -120,6 +123,39 @@ static int rhs(sunrealtype t, N_Vector y, N_Vector yd, void* user_data)
   unexpected_use("right-hand side");
   return -1;
 }
+
+#if defined(TEST_CVODE) && defined(SUNDIALS_DOUBLE_PRECISION) && \
+  defined(SUNDIALS_SCALAR_TYPE_REAL) &&                          \
+  defined(SUNDIALS_SUNMATRIX_DENSE_HAVE_PRECISION_SINGLE)
+static int rhs_decay(sunrealtype t, N_Vector y, N_Vector yd, void* user_data)
+{
+  (void)t;
+  (void)user_data;
+  const sunrealtype* ydata = N_VGetArrayPointer(y);
+  sunrealtype* yddata      = N_VGetArrayPointer(yd);
+  yddata[0]                = -ydata[0];
+  yddata[1]                = -ydata[1];
+  return 0;
+}
+
+static int jac_overflow(sunrealtype t, N_Vector y, N_Vector fy, SUNMatrix J,
+                        void* user_data, N_Vector tmp1, N_Vector tmp2,
+                        N_Vector tmp3)
+{
+  (void)t;
+  (void)y;
+  (void)fy;
+  (void)user_data;
+  (void)tmp1;
+  (void)tmp2;
+  (void)tmp3;
+  sunrealtype col0[2] = {SUN_RCONST(-1.0), SUN_RCONST(0.0)};
+  sunrealtype col1[2] = {SUN_RCONST(0.0), SUN_RCONST(1e39)};
+  if (SUNDenseMatrix_SetColumn(J, 0, col0) != SUN_SUCCESS) { return -1; }
+  if (SUNDenseMatrix_SetColumn(J, 1, col1) != SUN_SUCCESS) { return -1; }
+  return 0;
+}
+#endif
 #elif defined(TEST_IDA) || defined(TEST_IDAS)
 static int residual(sunrealtype t, N_Vector y, N_Vector yp, N_Vector r,
                     void* user_data)
@@ -162,6 +198,70 @@ static void test_package(SUNContext ctx, N_Vector working, N_Vector tagged)
   CHECK(CVodeInit(mem, rhs, 0, tagged) == CV_ILL_INPUT);
   CHECK(CVodeInit(mem, rhs, 0, working) == CV_SUCCESS);
   CVodeFree(&mem);
+#if defined(TEST_CVODE) && defined(SUNDIALS_DOUBLE_PRECISION) && \
+  defined(SUNDIALS_SCALAR_TYPE_REAL) &&                          \
+  defined(SUNDIALS_SUNMATRIX_DENSE_HAVE_PRECISION_SINGLE)
+  {
+    /* 1. Default DQ Jacobian with a SINGLE dense matrix and a vector that
+          cannot be cloned into SINGLE (nvclonewithprecision == NULL). */
+    N_Vector y = N_VNew_Serial(2, ctx);
+    CHECK(y);
+    N_Vector (*saved_clone_prec)(N_Vector, SUNPrecision) =
+      y->ops->nvclonewithprecision;
+    y->ops->nvclonewithprecision = NULL;
+    sunrealtype* ydata           = N_VGetArrayPointer(y);
+    ydata[0]                     = SUN_RCONST(1.0);
+    ydata[1]                     = SUN_RCONST(2.0);
+    SUNMatrix A =
+      SUNDenseMatrixWithPrecision(2, 2, SUN_PRECISION_SINGLE, ctx);
+    CHECK(A);
+    SUNLinearSolver LS = SUNLinSol_Dense(y, A, ctx);
+    CHECK(LS);
+    void* cv = CVodeCreate(CV_BDF, ctx);
+    CHECK(cv);
+    CHECK(CVodeInit(cv, rhs_decay, SUN_RCONST(0.0), y) == CV_SUCCESS);
+    CHECK(CVodeSStolerances(cv, SUN_RCONST(1e-6), SUN_RCONST(1e-8)) ==
+          CV_SUCCESS);
+    CHECK(CVodeSetLinearSolver(cv, LS, A) == CV_SUCCESS);
+    sunrealtype tret = SUN_RCONST(0.0);
+    CHECK(CVode(cv, SUN_RCONST(0.5), y, &tret, CV_NORMAL) == CV_SUCCESS);
+    CHECK(fabs(ydata[0] - exp(-0.5)) < 1e-4);
+    CHECK(fabs(ydata[1] - 2.0 * exp(-0.5)) < 1e-4);
+    CVodeFree(&cv);
+    SUNLinSolFree(LS);
+    SUNMatDestroy(A);
+    y->ops->nvclonewithprecision = saved_clone_prec;
+    N_VDestroy(y);
+  }
+  {
+    /* 2. Overflowed SINGLE Jacobian entry (1e39 -> Inf) must fail integration
+          instead of returning CV_SUCCESS with a frozen component. */
+    N_Vector y = N_VNew_Serial(2, ctx);
+    CHECK(y);
+    sunrealtype* ydata = N_VGetArrayPointer(y);
+    ydata[0]           = SUN_RCONST(1.0);
+    ydata[1]           = SUN_RCONST(1.0);
+    SUNMatrix A =
+      SUNDenseMatrixWithPrecision(2, 2, SUN_PRECISION_SINGLE, ctx);
+    CHECK(A);
+    SUNLinearSolver LS = SUNLinSol_Dense(y, A, ctx);
+    CHECK(LS);
+    void* cv = CVodeCreate(CV_BDF, ctx);
+    CHECK(cv);
+    CHECK(CVodeInit(cv, rhs_decay, SUN_RCONST(0.0), y) == CV_SUCCESS);
+    CHECK(CVodeSStolerances(cv, SUN_RCONST(1e-6), SUN_RCONST(1e-8)) ==
+          CV_SUCCESS);
+    CHECK(CVodeSetLinearSolver(cv, LS, A) == CV_SUCCESS);
+    CHECK(CVodeSetJacFn(cv, jac_overflow) == CV_SUCCESS);
+    sunrealtype tret = SUN_RCONST(0.0);
+    int flag         = CVode(cv, SUN_RCONST(0.5), y, &tret, CV_NORMAL);
+    CHECK(flag < 0);
+    CVodeFree(&cv);
+    SUNLinSolFree(LS);
+    SUNMatDestroy(A);
+    N_VDestroy(y);
+  }
+#endif
 #elif defined(TEST_IDA) || defined(TEST_IDAS)
   void* mem = IDACreate(ctx);
   CHECK(mem);
@@ -185,7 +285,7 @@ static void test_package(SUNContext ctx, N_Vector working, N_Vector tagged)
 static SUNPrecision matrix_precision(SUNMatrix A)
 {
   (void)A;
-  return SUN_PRECISION_COMPLEX_DOUBLE;
+  return precision;
 }
 
 static void test_dense(SUNContext ctx, N_Vector working, N_Vector tagged_vector)
@@ -201,16 +301,31 @@ static void test_dense(SUNContext ctx, N_Vector working, N_Vector tagged_vector)
 
   CHECK(SUNLinSol_Dense(working, tagged, ctx) == NULL);
   CHECK(SUNContext_GetLastError(ctx) == SUN_ERR_ARG_INCOMPATIBLE);
+#if !defined(SUNDIALS_SUNMATRIX_DENSE_MULTI_FORMAT)
   CHECK(SUNLinSol_Dense(tagged_vector, A, ctx) == NULL);
   CHECK(SUNContext_GetLastError(ctx) == SUN_ERR_ARG_INCOMPATIBLE);
+#endif
   SUNLinearSolver solver = SUNLinSol_Dense(working, A, ctx);
   CHECK(solver);
   sunscalartype** A_cols = SUNDenseMatrix_Cols(A);
   A_cols[0][0]           = 2;
   A_cols[0][1]           = 1;
   A_cols[1][1]           = 2;
+#if defined(SUNDIALS_SUNMATRIX_DENSE_MULTI_FORMAT)
+  /* In multi-format builds, SUNLinSol_Dense accepts compiled dense formats
+     but must still reject uncompiled formats without modifying the matrix. */
+  const SUNPrecision saved_prec = precision;
+  precision                     = SUN_PRECISION_HALF;
+  CHECK(SUNLinSol_Dense(working, tagged, ctx) == NULL);
+  CHECK(SUNContext_GetLastError(ctx) == SUN_ERR_ARG_INCOMPATIBLE);
+  CHECK(SUNLinSolSetup(solver, tagged) == SUN_ERR_ARG_INCOMPATIBLE);
+  CHECK(SUNContext_GetLastError(ctx) == SUN_ERR_ARG_INCOMPATIBLE);
+  CHECK(A_cols[0][1] == 1);
+  precision = saved_prec;
+#else
   CHECK(SUNLinSolSetup(solver, tagged) == SUN_ERR_ARG_INCOMPATIBLE);
   CHECK(A_cols[0][1] == 1);
+#endif
   CHECK(SUNLinSolFree(solver) == SUN_SUCCESS);
   SUNMatFreeEmpty(tagged);
   SUNMatDestroy(A);

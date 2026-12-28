@@ -29,6 +29,7 @@
 
 #include "idas_impl.h"
 #include "idas_ls_impl.h"
+#include "sundials_precision_impl.h"
 #include "sundials_sparse_dq.h"
 
 /* constants */
@@ -976,22 +977,28 @@ int idaLsDenseDQJac(sunrealtype tt, sunrealtype c_j, N_Vector yy, N_Vector yp,
   sunrealtype inc, inc_inv, srur, conj;
   sunscalartype yj, ypj;
   sunscalartype *y_data, *yp_data, *ewt_data, *cns_data = NULL;
-  N_Vector rtemp, jthCol;
-  sunindextype j, N;
+  N_Vector rtemp;
+  sunindextype j, M, N;
   IDALsMem idals_mem;
   int retval = 0;
 
   /* access LsMem interface structure */
   idals_mem = (IDALsMem)IDA_mem->ida_lmem;
 
-  /* access matrix dimension */
+  /* validate matrix and access dimensions */
+  if (!Jac || !Jac->ops) { return (SUN_ERR_ARG_CORRUPT); }
+  if (SUNMatGetID(Jac) != SUNMATRIX_DENSE) { return (SUN_ERR_ARG_WRONGTYPE); }
+  M = SUNDenseMatrix_Rows(Jac);
   N = SUNDenseMatrix_Columns(Jac);
+  if (M != N) { return (SUN_ERR_ARG_DIMSMISMATCH); }
 
   /* Rename work vectors for readability */
   rtemp = tmp1;
 
-  /* Create an empty vector for matrix column calculations */
-  jthCol = N_VCloneEmpty(tmp1);
+  /* Create a vector for matrix column calculations */
+  SUNDenseDQCol dq_col;
+  retval = sunDenseDQColInit(Jac, tmp1, NULL, M, N, &dq_col);
+  if (retval != SUN_SUCCESS) { return retval; }
 
   /* Obtain pointers to the data for ewt, yy, yp. */
   ewt_data = N_VGetArrayPointer(IDA_mem->ida_ewt);
@@ -1009,7 +1016,8 @@ int idaLsDenseDQJac(sunrealtype tt, sunrealtype c_j, N_Vector yy, N_Vector yp,
     /* Generate the jth col of J(tt,yy,yp) as delta(F)/delta(y_j). */
 
     /* Set data address of jthCol, and save y_j and yp_j values. */
-    N_VSetArrayPointer(SUNDenseMatrix_Column(Jac, j), jthCol);
+    retval = sunDenseDQColBegin(&dq_col, Jac, j);
+    if (retval != SUN_SUCCESS) { break; }
     yj  = y_data[j];
     ypj = yp_data[j];
 
@@ -1044,20 +1052,22 @@ int idaLsDenseDQJac(sunrealtype tt, sunrealtype c_j, N_Vector yy, N_Vector yp,
 
     retval = IDA_mem->ida_res(tt, yy, yp, rtemp, IDA_mem->ida_user_data);
     idals_mem->nreDQ++;
+
+    /* reset y_j, yp_j */
+    y_data[j]  = yj;
+    yp_data[j] = ypj;
     if (retval != 0) { break; }
 
     /* Construct difference quotient in jthCol */
     inc_inv = ONE / inc;
-    N_VLinearSum(inc_inv, rtemp, -inc_inv, rr, jthCol);
-
-    /*  reset y_j, yp_j */
-    y_data[j]  = yj;
-    yp_data[j] = ypj;
+    retval  = sunDenseDQColLinearSum(&dq_col, inc_inv, rtemp, -inc_inv, rr);
+    if (retval != SUN_SUCCESS) { break; }
+    retval = sunDenseDQColCommit(&dq_col, Jac, j);
+    if (retval != SUN_SUCCESS) { break; }
   }
 
   /* Destroy jthCol vector */
-  N_VSetArrayPointer(NULL, jthCol); /* SHOULDN'T BE NEEDED */
-  N_VDestroy(jthCol);
+  sunDenseDQColFinish(&dq_col, NULL);
 
   return (retval);
 }

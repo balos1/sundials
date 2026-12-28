@@ -94,16 +94,24 @@ sunindextype SUNDlsMat_denseGETRF(sunscalartype** a, sunindextype m,
   {
     col_k = a[k];
 
-    /* find l = pivot row number */
+    /* find l = pivot row number and reject non-finite column entries */
     l = k;
+    sunrealtype max_val = SUNabs(col_k[k]);
+    sunrealtype residue = max_val - max_val;
     for (i = k + 1; i < m; i++)
     {
-      if (SUNabs(col_k[i]) > SUNabs(col_k[l])) { l = i; }
+      sunrealtype val = SUNabs(col_k[i]);
+      residue += val - val;
+      if (val > max_val)
+      {
+        max_val = val;
+        l       = i;
+      }
     }
     p[k] = l;
 
-    /* check for zero pivot element */
-    if (col_k[l] == ZERO) { return (k + 1); }
+    /* check for zero or non-finite pivot / column entry */
+    if (residue != ZERO || col_k[l] == ZERO) { return (k + 1); }
 
     /* swap a(k,1:n) and a(l,1:n) if necessary */
     if (l != k)
@@ -123,6 +131,10 @@ sunindextype SUNDlsMat_denseGETRF(sunscalartype** a, sunindextype m,
      * in a(i,k), i=k+1, ..., m-1.
      */
     mult = ONE / col_k[k];
+    {
+      sunrealtype abs_mult = SUNabs(mult);
+      if ((abs_mult - abs_mult) != ZERO) { return (k + 1); }
+    }
     for (i = k + 1; i < m; i++) { col_k[i] *= mult; }
 
     /* row_i = row_i - [a(i,k)/a(k,k)] row_k, i=k+1, ..., m-1 */

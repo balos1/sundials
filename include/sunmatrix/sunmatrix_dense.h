@@ -105,6 +105,12 @@ SUNDIALS_EXPORT sunscalartype* SUNDenseMatrix_Data(SUNMatrix A);
 SUNDIALS_EXPORT sunscalartype** SUNDenseMatrix_Cols(SUNMatrix A);
 SUNDIALS_EXPORT sunscalartype* SUNDenseMatrix_Column(SUNMatrix A, sunindextype j);
 
+/* Store a working-precision column of length M into column j of A, converting
+   into A's compiled storage format when needed. Rejects complex-to-real
+   conversion with SUN_ERR_ARG_INCOMPATIBLE. */
+SUNDIALS_EXPORT SUNErrCode SUNDenseMatrix_SetColumn(SUNMatrix A, sunindextype j,
+                                                    const sunscalartype* col);
+
 /* Precision-checked dense column getter requiring an exact storage precision
    match and valid column index 0 <= j < N. */
 SUNDIALS_EXPORT SUNErrCode SUNDenseMatrix_ColumnForPrecision(

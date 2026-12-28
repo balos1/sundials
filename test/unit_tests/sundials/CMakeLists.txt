@@ -129,7 +129,10 @@ foreach(package arkode cvode cvodes ida idas kinsol)
     string(TOUPPER "${package}" package_upper)
     add_executable(${test} test_sundials_format_guards.c)
     target_compile_definitions(${test} PRIVATE TEST_${package_upper})
-    target_link_libraries(${test} PRIVATE sundials_${package} sundials_nvecserial)
+    target_link_libraries(${test} PRIVATE sundials_${package}
+                                          sundials_nvecserial
+                                          sundials_sunlinsoldense
+                                          sundials_sunmatrixdense)
     add_test(NAME ${test} COMMAND ${test})
   endif()
 endforeach()

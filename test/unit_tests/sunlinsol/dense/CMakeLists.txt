@@ -73,6 +73,17 @@ foreach(example_tuple ${sunlinsol_dense_examples})
 
 endforeach(example_tuple ${sunlinsol_dense_examples})
 
+sundials_add_executable(test_sunlinsol_dense_formats
+                        test_sunlinsol_dense_formats.cpp)
+target_include_directories(test_sunlinsol_dense_formats
+                           PRIVATE ${SUNDIALS_SOURCE_DIR}/src/sundials)
+target_link_libraries(test_sunlinsol_dense_formats
+                      PRIVATE sundials_nvecserial sundials_sunlinsoldense
+                              ${EXE_EXTRA_LINK_LIBS})
+set_target_properties(test_sunlinsol_dense_formats PROPERTIES FOLDER "Tests")
+sundials_add_test(test_sunlinsol_dense_formats test_sunlinsol_dense_formats
+                  NO_DIFF)
+
 # Add the build and install targets for each example
 foreach(example_tuple ${sunlinsol_dense_fortran_examples})
 

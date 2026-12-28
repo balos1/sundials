@@ -23,7 +23,7 @@ install(CODE "MESSAGE(\"\nInstall SUNLINSOL_DENSE\n\")")
 # Add the sunlinsol_dense library
 sundials_add_library(
   sundials_sunlinsoldense
-  SOURCES sunlinsol_dense.c
+  SOURCES sunlinsol_dense.c sunlinsol_dense_kernels.cpp
   HEADERS ${SUNDIALS_SOURCE_DIR}/include/sunlinsol/sunlinsol_dense.h
           ${SUNDIALS_SOURCE_DIR}/include/sunlinsol/sunlinsol_dense_deprecated.h
   INCLUDE_SUBDIR sunlinsol

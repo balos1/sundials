@@ -33,6 +33,7 @@
 
 #include "cvodes_impl.h"
 #include "cvodes_ls_impl.h"
+#include "sundials_precision_impl.h"
 #include "sundials_sparse_dq.h"
 
 /* Private constants */
@@ -1090,8 +1091,8 @@ int cvLsDenseDQJac(sunrealtype t, N_Vector y, N_Vector fy, SUNMatrix Jac,
   sunrealtype fnorm, minInc, inc, inc_inv, srur, conj;
   sunscalartype yjsaved;
   sunscalartype *y_data, *ewt_data, *cns_data;
-  N_Vector ftemp, jthCol;
-  sunindextype j, N;
+  N_Vector ftemp;
+  sunindextype j, M, N;
   CVLsMem cvls_mem;
   int retval = 0;
 
@@ -1101,14 +1102,20 @@ int cvLsDenseDQJac(sunrealtype t, N_Vector y, N_Vector fy, SUNMatrix Jac,
   /* access LsMem interface structure */
   cvls_mem = (CVLsMem)cv_mem->cv_lmem;
 
-  /* access matrix dimension */
+  /* validate matrix and access dimensions */
+  if (!Jac || !Jac->ops) { return (SUN_ERR_ARG_CORRUPT); }
+  if (SUNMatGetID(Jac) != SUNMATRIX_DENSE) { return (SUN_ERR_ARG_WRONGTYPE); }
+  M = SUNDenseMatrix_Rows(Jac);
   N = SUNDenseMatrix_Columns(Jac);
+  if (M != N) { return (SUN_ERR_ARG_DIMSMISMATCH); }
 
   /* Rename work vector for readability */
   ftemp = tmp1;
 
-  /* Create an empty vector for matrix column calculations */
-  jthCol = N_VCloneEmpty(tmp1);
+  /* Create a vector for matrix column calculations */
+  SUNDenseDQCol dq_col;
+  retval = sunDenseDQColInit(Jac, tmp1, NULL, M, N, &dq_col);
+  if (retval != SUN_SUCCESS) { return retval; }
 
   /* Obtain pointers to the data for ewt, y */
   ewt_data = N_VGetArrayPointer(cv_mem->cv_ewt);
@@ -1128,7 +1135,8 @@ int cvLsDenseDQJac(sunrealtype t, N_Vector y, N_Vector fy, SUNMatrix Jac,
   for (j = 0; j < N; j++)
   {
     /* Generate the jth col of J(tn,y) */
-    N_VSetArrayPointer(SUNDenseMatrix_Column(Jac, j), jthCol);
+    retval = sunDenseDQColBegin(&dq_col, Jac, j);
+    if (retval != SUN_SUCCESS) { break; }
 
     yjsaved = y_data[j];
     inc     = SUNMAX(srur * SUNabs(yjsaved), minInc / SUN_REAL(ewt_data[j]));
@@ -1151,17 +1159,18 @@ int cvLsDenseDQJac(sunrealtype t, N_Vector y, N_Vector fy, SUNMatrix Jac,
 
     retval = cv_mem->cv_f(t, y, ftemp, cv_mem->cv_user_data);
     cvls_mem->nfeDQ++;
+    y_data[j] = yjsaved;
     if (retval != 0) { break; }
 
-    y_data[j] = yjsaved;
-
     inc_inv = ONE / inc;
-    N_VLinearSum(inc_inv, ftemp, -inc_inv, fy, jthCol);
+    retval  = sunDenseDQColLinearSum(&dq_col, inc_inv, ftemp, -inc_inv, fy);
+    if (retval != SUN_SUCCESS) { break; }
+    retval = sunDenseDQColCommit(&dq_col, Jac, j);
+    if (retval != SUN_SUCCESS) { break; }
   }
 
   /* Destroy jthCol vector */
-  N_VSetArrayPointer(NULL, jthCol); /* SHOULDN'T BE NEEDED */
-  N_VDestroy(jthCol);
+  sunDenseDQColFinish(&dq_col, NULL);
 
   return (retval);
 }

@@ -29,12 +29,19 @@ while ``N_VDotProd``, ``N_VDotProdLocal``, ``N_VDotProdComplex``, and
 ``N_VDotProdLocalComplex`` return ``(status, result)`` tuples.
 
 Optional storage-precision and complex operation slots were appended to
-``N_Vector_Ops_`` and ``SUNMatrix_Ops_``. Existing member offsets are unchanged,
-but the tables are larger. Rebuild custom modules against the new headers and
-use :c:func:`N_VNewEmpty` and :c:func:`SUNMatNewEmpty` to allocate and
-initialize the tables, and :c:func:`N_VCopyOps` and :c:func:`SUNMatCopyOps` to
-copy them when cloning. The new storage-precision APIs expose scalar data only
-through pointers and make no by-value scalar ABI changes.
+``N_Vector_Ops_`` and ``SUNMatrix_Ops_``, and replacing ``nvdotprod`` /
+``nvdotprodlocal`` with ``nvdotprodreal`` / ``nvdotprodscalar`` shifted
+subsequent ``N_Vector_Ops_`` member offsets. Rebuild custom modules against the
+new headers and use :c:func:`N_VNewEmpty` and :c:func:`SUNMatNewEmpty` to
+allocate and initialize the tables, and :c:func:`N_VCopyOps` and
+:c:func:`SUNMatCopyOps` to copy them when cloning. The new storage-precision
+APIs expose scalar data only through pointers and make no by-value scalar ABI
+changes.
+
+In C real-scalar builds on POSIX platforms, ``sundials_types.h`` no longer
+includes ``<complex.h>`` (avoiding defining the macro ``I`` in user C code).
+C code in real builds that uses ``SUN_I``, ``SUN_CCONST``, or ``SUN_C*`` math
+macros must include ``<complex.h>`` explicitly.
 
 :ref:`Dense matrix content <SUNMatrix.Dense>` (``SUNMatrixContent_Dense``) is
 now opaque, the ``SM_ELEMENT_D`` macro has been removed, and the remaining
@@ -100,6 +107,16 @@ call either the relevant :c:type:`sunrealtype` or :c:type:`suncomplextype` funct
 to match the configuration of the :c:type:`sunscalartype` alias.
 
 **New Features and Enhancements**
+
+Added multi-precision LU factorization (including non-finite entry/multiplier
+rejection) and mixed-precision triangular solve support to ``SUNLINSOL_DENSE``
+(automatically enabled whenever ``SUNMATRIX_DENSE`` compiles multiple formats
+via ``SUNDIALS_PRECISIONS`` or ``SUNDIALS_SUNMATRIX_DENSE_PRECISIONS``), added
+:c:func:`SUNDenseMatrix_SetColumn` for precision-agnostic column storage, and
+added non-working dense difference-quotient Jacobian support in CVODE, CVODES,
+ARKODE, IDA, IDAS, and KINSOL (independent of vector backend multi-precision
+support) along with an end-to-end mixed-precision CVODE example
+(``examples/nvector/mixed_precision/c_serial/cv_roberts_mixed_precision.c``).
 
 Dense ``SUNMatrix`` objects can now opt into real and complex single and double
 storage through ``SUNDIALS_SUNMATRIX_DENSE_PRECISIONS`` (via

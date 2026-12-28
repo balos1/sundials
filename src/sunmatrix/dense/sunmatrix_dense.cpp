@@ -22,6 +22,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <limits>
 #include <new>
 
@@ -279,6 +280,85 @@ sunscalartype* SUNDenseMatrix_Column(SUNMatrix A, sunindextype j)
 {
   if (!requireWorkingAccess(A, __func__)) { return nullptr; }
   return SM_CONTENT_D(A)->cols[j];
+}
+
+SUNErrCode SUNDenseMatrix_SetColumn(SUNMatrix A, sunindextype j,
+                                    const sunscalartype* col)
+{
+  SUNContext ctx = A ? A->sunctx : nullptr;
+  if (!A || !A->ops || !A->content || !col)
+  {
+    SUNHandleErrWithMsg(__LINE__, __func__, __FILE__,
+                        "Invalid dense matrix or column pointer",
+                        SUN_ERR_ARG_CORRUPT, ctx);
+    return SUN_ERR_ARG_CORRUPT;
+  }
+  if (!dense::Policy::IsMine(A))
+  {
+    SUNHandleErrWithMsg(__LINE__, __func__, __FILE__,
+                        "Matrix is not a SUNMATRIX_DENSE",
+                        SUN_ERR_ARG_WRONGTYPE, ctx);
+    return SUN_ERR_ARG_WRONGTYPE;
+  }
+
+  auto* content = SM_CONTENT_D(A);
+  if (j < 0 || j >= content->N)
+  {
+    return dense::Reject(A, __func__, "Column index out of range",
+                         SUN_ERR_ARG_OUTOFRANGE);
+  }
+  if (content->M <= 0) { return SUN_SUCCESS; }
+  if (!content->data)
+  {
+    return dense::Reject(A, __func__, "Dense matrix has NULL data pointer",
+                         SUN_ERR_ARG_CORRUPT);
+  }
+
+  const SUNPrecision actual = dense::Precision(A);
+  if (isWorking(actual))
+  {
+    std::memcpy(content->cols[j], col,
+                static_cast<size_t>(content->M) * sizeof(sunscalartype));
+    return SUN_SUCCESS;
+  }
+
+  if constexpr (dense::MultiFormat)
+  {
+    const SUNErrCode err = sp::dispatch<dense::Formats>(
+      actual,
+      [&](auto id) -> SUNErrCode
+      {
+        using Traits      = sp::format_traits<id.value>;
+        using StorageType = typename Traits::storage_type;
+        if constexpr (sp::detail::is_complex<sunscalartype>::value &&
+                      Traits::domain != SUN_PRECISION_DOMAIN_COMPLEX)
+        {
+          return SUN_ERR_ARG_INCOMPATIBLE;
+        }
+        else
+        {
+          auto* dst = static_cast<StorageType*>(content->data) +
+                      static_cast<size_t>(j) * static_cast<size_t>(content->M);
+          for (sunindextype i = 0; i < content->M; ++i)
+          {
+            Traits::store(dst + i, col[i]);
+          }
+          return SUN_SUCCESS;
+        }
+      });
+    if (err != SUN_SUCCESS)
+    {
+      return dense::Reject(A, __func__,
+                           "Incompatible storage format for "
+                           "SUNDenseMatrix_SetColumn",
+                           err);
+    }
+    return SUN_SUCCESS;
+  }
+
+  return dense::Reject(A, __func__,
+                       "Non-working dense matrix format is not compiled in",
+                       SUN_ERR_ARG_INCOMPATIBLE);
 }
 
 SUNErrCode SUNDenseMatrix_ColumnForPrecision(SUNMatrix A, sunindextype j,

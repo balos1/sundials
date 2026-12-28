@@ -51,6 +51,7 @@ struct SUNLinearSolverContent_Dense_
   sunindextype N;
   sunindextype* pivots;
   sunindextype last_flag;
+  sunbooleantype factored;
 };
 
 typedef struct SUNLinearSolverContent_Dense_* SUNLinearSolverContent_Dense;

@@ -57,6 +57,16 @@ The module SUNLinSol_Dense provides the following user-callable constructor rout
       additional compatible matrix and vector implementations are added to
       SUNDIALS, these will be included within this compatibility check.
 
+      When SUNDIALS is built with additional ``SUNMATRIX_DENSE`` formats
+      (via ``SUNDIALS_PRECISIONS`` or ``SUNDIALS_SUNMATRIX_DENSE_PRECISIONS``),
+      ``SUNLinSol_Dense`` supports factoring any compiled dense matrix format
+      in-place during :c:func:`SUNLinSolSetup` and solving against mixed-format
+      ``x`` and ``b`` vectors during :c:func:`SUNLinSolSolve` (for example,
+      factoring a ``SUN_PRECISION_SINGLE`` Jacobian and solving against
+      ``SUN_PRECISION_DOUBLE`` vectors inside CVODE, ARKODE, IDA, or KINSOL).
+      Complex matrices or right-hand sides targeting real solution vectors are
+      rejected with ``SUN_ERR_ARG_INCOMPATIBLE`` without modifying ``x``.
+
 .. _SUNLinSol_Dense.Description:
 
 SUNLinSol_Dense Description

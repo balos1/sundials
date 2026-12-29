@@ -592,31 +592,47 @@ SUNErrCode N_VSetKernelExecPolicy_Hip(N_Vector x,
                                       SUNHipExecPolicy* stream_exec_policy,
                                       SUNHipExecPolicy* reduce_exec_policy)
 {
-  if (x == NULL) { return SUN_ERR_GENERIC; }
+  if (!x || !x->ops || !x->ops->nvgetvectorid || !x->content)
+  {
+    return SUN_ERR_ARG_CORRUPT;
+  }
+  if (N_VGetVectorID(x) != SUNDIALS_NVEC_HIP) { return SUN_ERR_ARG_WRONGTYPE; }
+
+  N_VectorContent_Hip vc              = NVEC_HIP_CONTENT(x);
+  SUNHipExecPolicy* new_stream_policy = NULL;
+  SUNHipExecPolicy* new_reduce_policy = NULL;
+
+  /* Clone replacement policies before deleting the existing ones so passing
+   * a borrowed policy from N_VGetKernelExecPolicy_Hip(x) is safe. */
+  try
+  {
+    new_stream_policy = (stream_exec_policy == NULL)
+                          ? DEFAULT_STREAMING_EXECPOLICY.clone()
+                          : stream_exec_policy->clone();
+    new_reduce_policy = (reduce_exec_policy == NULL)
+                          ? DEFAULT_REDUCTION_EXECPOLICY.clone()
+                          : reduce_exec_policy->clone();
+  }
+  catch (...)
+  {
+    delete new_stream_policy;
+    delete new_reduce_policy;
+    return SUN_ERR_MALLOC_FAIL;
+  }
+
+  if (new_stream_policy == NULL || new_reduce_policy == NULL)
+  {
+    delete new_stream_policy;
+    delete new_reduce_policy;
+    return SUN_ERR_MALLOC_FAIL;
+  }
 
   /* Delete the old policies */
-  delete NVEC_HIP_CONTENT(x)->stream_exec_policy;
-  delete NVEC_HIP_CONTENT(x)->reduce_exec_policy;
+  delete vc->stream_exec_policy;
+  delete vc->reduce_exec_policy;
 
-  /* Reset the policy if it is null */
-
-  if (stream_exec_policy == NULL)
-  {
-    NVEC_HIP_CONTENT(x)->stream_exec_policy = DEFAULT_STREAMING_EXECPOLICY.clone();
-  }
-  else
-  {
-    NVEC_HIP_CONTENT(x)->stream_exec_policy = stream_exec_policy->clone();
-  }
-
-  if (reduce_exec_policy == NULL)
-  {
-    NVEC_HIP_CONTENT(x)->reduce_exec_policy = DEFAULT_REDUCTION_EXECPOLICY.clone();
-  }
-  else
-  {
-    NVEC_HIP_CONTENT(x)->reduce_exec_policy = reduce_exec_policy->clone();
-  }
+  vc->stream_exec_policy = new_stream_policy;
+  vc->reduce_exec_policy = new_reduce_policy;
 
   return SUN_SUCCESS;
 }

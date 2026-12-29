@@ -722,33 +722,61 @@ SUNErrCode N_VSetKernelExecPolicy_Cuda(N_Vector x,
                                        SUNCudaExecPolicy* stream_exec_policy,
                                        SUNCudaExecPolicy* reduce_exec_policy)
 {
-  if (x == NULL) { return SUN_ERR_GENERIC; }
+  SUNFunctionBegin(x ? x->sunctx : NULL);
+  SUNErrCode err = SUN_SUCCESS;
+  if (!x || !x->ops || !x->ops->nvgetvectorid || !x->content)
+  {
+    err = SUN_ERR_ARG_CORRUPT;
+  }
+  else if (N_VGetVectorID(x) != SUNDIALS_NVEC_CUDA)
+  {
+    err = SUN_ERR_ARG_WRONGTYPE;
+  }
+  if (err != SUN_SUCCESS)
+  {
+    SUNHandleErrWithMsg(__LINE__, __func__, __FILE__, NULL, err, SUNCTX_);
+    return err;
+  }
+
+  N_VectorContent_Cuda vc              = NVEC_CUDA_CONTENT(x);
+  SUNCudaExecPolicy* new_stream_policy = NULL;
+  SUNCudaExecPolicy* new_reduce_policy = NULL;
+
+  /* Clone replacement policies before deleting the existing ones so passing
+   * a borrowed policy from N_VGetKernelExecPolicy_Cuda(x) is safe. */
+  try
+  {
+    new_stream_policy = (stream_exec_policy == NULL)
+                          ? DEFAULT_STREAMING_EXECPOLICY.clone()
+                          : stream_exec_policy->clone();
+    new_reduce_policy = (reduce_exec_policy == NULL)
+                          ? DEFAULT_REDUCTION_EXECPOLICY.clone()
+                          : reduce_exec_policy->clone();
+  }
+  catch (...)
+  {
+    delete new_stream_policy;
+    delete new_reduce_policy;
+    SUNHandleErrWithMsg(__LINE__, __func__, __FILE__, NULL, SUN_ERR_MALLOC_FAIL,
+                        SUNCTX_);
+    return SUN_ERR_MALLOC_FAIL;
+  }
+
+  if (new_stream_policy == NULL || new_reduce_policy == NULL)
+  {
+    delete new_stream_policy;
+    delete new_reduce_policy;
+    SUNHandleErrWithMsg(__LINE__, __func__, __FILE__, NULL, SUN_ERR_MALLOC_FAIL,
+                        SUNCTX_);
+    return SUN_ERR_MALLOC_FAIL;
+  }
 
   /* Delete the old policies */
-  delete NVEC_CUDA_CONTENT(x)->stream_exec_policy;
-  delete NVEC_CUDA_CONTENT(x)->reduce_exec_policy;
+  delete vc->stream_exec_policy;
+  delete vc->reduce_exec_policy;
 
-  /* Reset the policy if it is null */
-
-  if (stream_exec_policy == NULL)
-  {
-    NVEC_CUDA_CONTENT(x)->stream_exec_policy =
-      DEFAULT_STREAMING_EXECPOLICY.clone();
-  }
-  else
-  {
-    NVEC_CUDA_CONTENT(x)->stream_exec_policy = stream_exec_policy->clone();
-  }
-
-  if (reduce_exec_policy == NULL)
-  {
-    NVEC_CUDA_CONTENT(x)->reduce_exec_policy =
-      DEFAULT_REDUCTION_EXECPOLICY.clone();
-  }
-  else
-  {
-    NVEC_CUDA_CONTENT(x)->reduce_exec_policy = reduce_exec_policy->clone();
-  }
+  vc->stream_exec_policy = new_stream_policy;
+  vc->reduce_exec_policy = new_reduce_policy;
 
   return SUN_SUCCESS;
 }

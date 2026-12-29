@@ -133,8 +133,15 @@ m.def(
       [](int nvec, sundials4py::ScalarArray1d c_1d, std::vector<N_Vector> X_1d,
          N_Vector z) -> SUNErrCode
     {
-      sunscalartype* c_1d_ptr = c_1d.size() == 0 ? nullptr : c_1d.data();
-      N_Vector* X_1d_ptr      = X_1d.empty() ? nullptr : X_1d.data();
+      nvector_detail::require_non_negative_count(nvec, "nvec");
+      const auto u_nvec = static_cast<size_t>(nvec);
+      nvector_detail::require_size_at_least(c_1d.size(), u_nvec, "c_1d", "nvec");
+      nvector_detail::require_nvector_list(X_1d, u_nvec, "X_1d", "nvec");
+      nvector_detail::require_nvector_non_null(z, "z");
+      if (nvec == 0) { return SUN_SUCCESS; }
+
+      sunscalartype* c_1d_ptr = c_1d.data();
+      N_Vector* X_1d_ptr      = X_1d.data();
 
       auto lambda_result = N_VLinearCombination(nvec, c_1d_ptr, X_1d_ptr, z);
       return lambda_result;
@@ -153,9 +160,17 @@ m.def(
       [](int nvec, sundials4py::ScalarArray1d a_1d, N_Vector x,
          std::vector<N_Vector> Y_1d, std::vector<N_Vector> Z_1d) -> SUNErrCode
     {
-      sunscalartype* a_1d_ptr = a_1d.size() == 0 ? nullptr : a_1d.data();
-      N_Vector* Y_1d_ptr      = Y_1d.empty() ? nullptr : Y_1d.data();
-      N_Vector* Z_1d_ptr      = Z_1d.empty() ? nullptr : Z_1d.data();
+      nvector_detail::require_non_negative_count(nvec, "nvec");
+      const auto u_nvec = static_cast<size_t>(nvec);
+      nvector_detail::require_size_at_least(a_1d.size(), u_nvec, "a_1d", "nvec");
+      nvector_detail::require_nvector_non_null(x, "x");
+      nvector_detail::require_nvector_list(Y_1d, u_nvec, "Y_1d", "nvec");
+      nvector_detail::require_nvector_list(Z_1d, u_nvec, "Z_1d", "nvec");
+      if (nvec == 0) { return SUN_SUCCESS; }
+
+      sunscalartype* a_1d_ptr = a_1d.data();
+      N_Vector* Y_1d_ptr      = Y_1d.data();
+      N_Vector* Z_1d_ptr      = Z_1d.data();
 
       auto lambda_result = N_VScaleAddMulti(nvec, a_1d_ptr, x, Y_1d_ptr,
                                             Z_1d_ptr);
@@ -177,9 +192,16 @@ m.def(
       [](int nvec, N_Vector x, std::vector<N_Vector> Y_1d,
          sundials4py::ScalarArray1d dotprods_1d) -> SUNErrCode
     {
-      N_Vector* Y_1d_ptr = Y_1d.empty() ? nullptr : Y_1d.data();
-      sunscalartype* dotprods_1d_ptr =
-        dotprods_1d.size() == 0 ? nullptr : dotprods_1d.data();
+      nvector_detail::require_non_negative_count(nvec, "nvec");
+      const auto u_nvec = static_cast<size_t>(nvec);
+      nvector_detail::require_nvector_non_null(x, "x");
+      nvector_detail::require_nvector_list(Y_1d, u_nvec, "Y_1d", "nvec");
+      nvector_detail::require_size_at_least(dotprods_1d.size(), u_nvec,
+                                            "dotprods_1d", "nvec");
+      if (nvec == 0) { return SUN_SUCCESS; }
+
+      N_Vector* Y_1d_ptr             = Y_1d.data();
+      sunscalartype* dotprods_1d_ptr = dotprods_1d.data();
 
       auto lambda_result = N_VDotProdMulti(nvec, x, Y_1d_ptr, dotprods_1d_ptr);
       return lambda_result;
@@ -199,9 +221,16 @@ m.def(
       [](int nvec, sunscalartype a, std::vector<N_Vector> X_1d, sunscalartype b,
          std::vector<N_Vector> Y_1d, std::vector<N_Vector> Z_1d) -> SUNErrCode
     {
-      N_Vector* X_1d_ptr = X_1d.empty() ? nullptr : X_1d.data();
-      N_Vector* Y_1d_ptr = Y_1d.empty() ? nullptr : Y_1d.data();
-      N_Vector* Z_1d_ptr = Z_1d.empty() ? nullptr : Z_1d.data();
+      nvector_detail::require_non_negative_count(nvec, "nvec");
+      const auto u_nvec = static_cast<size_t>(nvec);
+      nvector_detail::require_nvector_list(X_1d, u_nvec, "X_1d", "nvec");
+      nvector_detail::require_nvector_list(Y_1d, u_nvec, "Y_1d", "nvec");
+      nvector_detail::require_nvector_list(Z_1d, u_nvec, "Z_1d", "nvec");
+      if (nvec == 0) { return SUN_SUCCESS; }
+
+      N_Vector* X_1d_ptr = X_1d.data();
+      N_Vector* Y_1d_ptr = Y_1d.data();
+      N_Vector* Z_1d_ptr = Z_1d.data();
 
       auto lambda_result = N_VLinearSumVectorArray(nvec, a, X_1d_ptr, b,
                                                    Y_1d_ptr, Z_1d_ptr);
@@ -223,9 +252,16 @@ m.def(
       [](int nvec, sundials4py::ScalarArray1d c_1d, std::vector<N_Vector> X_1d,
          std::vector<N_Vector> Z_1d) -> SUNErrCode
     {
-      sunscalartype* c_1d_ptr = c_1d.size() == 0 ? nullptr : c_1d.data();
-      N_Vector* X_1d_ptr      = X_1d.empty() ? nullptr : X_1d.data();
-      N_Vector* Z_1d_ptr      = Z_1d.empty() ? nullptr : Z_1d.data();
+      nvector_detail::require_non_negative_count(nvec, "nvec");
+      const auto u_nvec = static_cast<size_t>(nvec);
+      nvector_detail::require_size_at_least(c_1d.size(), u_nvec, "c_1d", "nvec");
+      nvector_detail::require_nvector_list(X_1d, u_nvec, "X_1d", "nvec");
+      nvector_detail::require_nvector_list(Z_1d, u_nvec, "Z_1d", "nvec");
+      if (nvec == 0) { return SUN_SUCCESS; }
+
+      sunscalartype* c_1d_ptr = c_1d.data();
+      N_Vector* X_1d_ptr      = X_1d.data();
+      N_Vector* Z_1d_ptr      = Z_1d.data();
 
       auto lambda_result = N_VScaleVectorArray(nvec, c_1d_ptr, X_1d_ptr,
                                                Z_1d_ptr);
@@ -244,7 +280,12 @@ m.def(
     auto N_VConstVectorArray_adapt_arr_ptr_to_std_vector =
       [](int nvec, sunscalartype c, std::vector<N_Vector> Z_1d) -> SUNErrCode
     {
-      N_Vector* Z_1d_ptr = Z_1d.empty() ? nullptr : Z_1d.data();
+      nvector_detail::require_non_negative_count(nvec, "nvec");
+      const auto u_nvec = static_cast<size_t>(nvec);
+      nvector_detail::require_nvector_list(Z_1d, u_nvec, "Z_1d", "nvec");
+      if (nvec == 0) { return SUN_SUCCESS; }
+
+      N_Vector* Z_1d_ptr = Z_1d.data();
 
       auto lambda_result = N_VConstVectorArray(nvec, c, Z_1d_ptr);
       return lambda_result;
@@ -263,9 +304,17 @@ m.def(
       [](int nvec, std::vector<N_Vector> X_1d, std::vector<N_Vector> W_1d,
          sundials4py::Array1d nrm_1d) -> SUNErrCode
     {
-      N_Vector* X_1d_ptr      = X_1d.empty() ? nullptr : X_1d.data();
-      N_Vector* W_1d_ptr      = W_1d.empty() ? nullptr : W_1d.data();
-      sunrealtype* nrm_1d_ptr = nrm_1d.size() == 0 ? nullptr : nrm_1d.data();
+      nvector_detail::require_non_negative_count(nvec, "nvec");
+      const auto u_nvec = static_cast<size_t>(nvec);
+      nvector_detail::require_nvector_list(X_1d, u_nvec, "X_1d", "nvec");
+      nvector_detail::require_nvector_list(W_1d, u_nvec, "W_1d", "nvec");
+      nvector_detail::require_size_at_least(nrm_1d.size(), u_nvec, "nrm_1d",
+                                            "nvec");
+      if (nvec == 0) { return SUN_SUCCESS; }
+
+      N_Vector* X_1d_ptr      = X_1d.data();
+      N_Vector* W_1d_ptr      = W_1d.data();
+      sunrealtype* nrm_1d_ptr = nrm_1d.data();
 
       auto lambda_result = N_VWrmsNormVectorArray(nvec, X_1d_ptr, W_1d_ptr,
                                                   nrm_1d_ptr);
@@ -286,9 +335,18 @@ m.def(
       [](int nvec, std::vector<N_Vector> X_1d, std::vector<N_Vector> W_1d,
          N_Vector id, sundials4py::Array1d nrm_1d) -> SUNErrCode
     {
-      N_Vector* X_1d_ptr      = X_1d.empty() ? nullptr : X_1d.data();
-      N_Vector* W_1d_ptr      = W_1d.empty() ? nullptr : W_1d.data();
-      sunrealtype* nrm_1d_ptr = nrm_1d.size() == 0 ? nullptr : nrm_1d.data();
+      nvector_detail::require_non_negative_count(nvec, "nvec");
+      const auto u_nvec = static_cast<size_t>(nvec);
+      nvector_detail::require_nvector_list(X_1d, u_nvec, "X_1d", "nvec");
+      nvector_detail::require_nvector_list(W_1d, u_nvec, "W_1d", "nvec");
+      nvector_detail::require_nvector_non_null(id, "id");
+      nvector_detail::require_size_at_least(nrm_1d.size(), u_nvec, "nrm_1d",
+                                            "nvec");
+      if (nvec == 0) { return SUN_SUCCESS; }
+
+      N_Vector* X_1d_ptr      = X_1d.data();
+      N_Vector* W_1d_ptr      = W_1d.data();
+      sunrealtype* nrm_1d_ptr = nrm_1d.data();
 
       auto lambda_result = N_VWrmsNormMaskVectorArray(nvec, X_1d_ptr, W_1d_ptr,
                                                       id, nrm_1d_ptr);
@@ -332,9 +390,16 @@ m.def(
       [](int nvec, N_Vector x, std::vector<N_Vector> Y_1d,
          sundials4py::ScalarArray1d dotprods_1d) -> SUNErrCode
     {
-      N_Vector* Y_1d_ptr = Y_1d.empty() ? nullptr : Y_1d.data();
-      sunscalartype* dotprods_1d_ptr =
-        dotprods_1d.size() == 0 ? nullptr : dotprods_1d.data();
+      nvector_detail::require_non_negative_count(nvec, "nvec");
+      const auto u_nvec = static_cast<size_t>(nvec);
+      nvector_detail::require_nvector_non_null(x, "x");
+      nvector_detail::require_nvector_list(Y_1d, u_nvec, "Y_1d", "nvec");
+      nvector_detail::require_size_at_least(dotprods_1d.size(), u_nvec,
+                                            "dotprods_1d", "nvec");
+      if (nvec == 0) { return SUN_SUCCESS; }
+
+      N_Vector* Y_1d_ptr             = Y_1d.data();
+      sunscalartype* dotprods_1d_ptr = dotprods_1d.data();
 
       auto lambda_result = N_VDotProdMultiLocal(nvec, x, Y_1d_ptr,
                                                 dotprods_1d_ptr);
@@ -353,7 +418,14 @@ m.def(
     auto N_VDotProdMultiAllReduce_adapt_arr_ptr_to_std_vector =
       [](int nvec_total, N_Vector x, sundials4py::ScalarArray1d sum_1d) -> SUNErrCode
     {
-      sunscalartype* sum_1d_ptr = sum_1d.size() == 0 ? nullptr : sum_1d.data();
+      nvector_detail::require_non_negative_count(nvec_total, "nvec_total");
+      const auto u_nvec = static_cast<size_t>(nvec_total);
+      nvector_detail::require_nvector_non_null(x, "x");
+      nvector_detail::require_size_at_least(sum_1d.size(), u_nvec, "sum_1d",
+                                            "nvec_total");
+      if (nvec_total == 0) { return SUN_SUCCESS; }
+
+      sunscalartype* sum_1d_ptr = sum_1d.data();
 
       auto lambda_result = N_VDotProdMultiAllReduce(nvec_total, x, sum_1d_ptr);
       return lambda_result;

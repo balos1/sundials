@@ -645,3 +645,198 @@ def test_nvlinearcombinationvectorarray_serial(sunctx):
         expected = sum(c_1d[s] * N_VGetArrayPointer(X_2d[s][v]) for s in range(nsum))
         actual = N_VGetArrayPointer(Z_1d[v])
         assert_allclose(actual, expected)
+
+
+def test_nvector_array_bounds_validation(sunctx):
+    x = N_VNew_Serial(4, sunctx)
+    y = N_VNew_Serial(4, sunctx)
+    z = N_VNew_Serial(4, sunctx)
+    c1 = np.ones(1, dtype=sunrealtype)
+    r1 = np.ones(1, dtype=sunrealtype)
+
+    with pytest.raises(ValueError):
+        N_VNew_ManyVector(-1, [x], sunctx)
+    with pytest.raises(ValueError):
+        N_VNew_ManyVector(2, [x], sunctx)
+
+    with pytest.raises(ValueError):
+        N_VLinearCombination(-1, c1, [x], z)
+    with pytest.raises(ValueError):
+        N_VLinearCombination(2, c1, [x], z)
+    assert N_VLinearCombination(0, np.empty(0, dtype=sunrealtype), [], z) == SUN_SUCCESS
+
+    with pytest.raises(ValueError):
+        N_VScaleAddMulti(-1, c1, x, [y], [z])
+    with pytest.raises(ValueError):
+        N_VScaleAddMulti(2, c1, x, [y], [z])
+    assert N_VScaleAddMulti(0, np.empty(0, dtype=sunrealtype), x, [], []) == SUN_SUCCESS
+
+    with pytest.raises(ValueError):
+        N_VDotProdMulti(-1, x, [y], c1)
+    with pytest.raises(ValueError):
+        N_VDotProdMulti(2, x, [y], c1)
+    assert N_VDotProdMulti(0, x, [], np.empty(0, dtype=sunrealtype)) == SUN_SUCCESS
+
+    with pytest.raises(ValueError):
+        N_VLinearSumVectorArray(-1, 1.0, [x], 1.0, [y], [z])
+    with pytest.raises(ValueError):
+        N_VLinearSumVectorArray(2, 1.0, [x], 1.0, [y], [z])
+    assert N_VLinearSumVectorArray(0, 1.0, [], 1.0, [], []) == SUN_SUCCESS
+
+    with pytest.raises(ValueError):
+        N_VScaleVectorArray(-1, c1, [x], [z])
+    with pytest.raises(ValueError):
+        N_VScaleVectorArray(2, c1, [x], [z])
+    assert N_VScaleVectorArray(0, np.empty(0, dtype=sunrealtype), [], []) == SUN_SUCCESS
+
+    with pytest.raises(ValueError):
+        N_VConstVectorArray(-1, 1.0, [z])
+    with pytest.raises(ValueError):
+        N_VConstVectorArray(2, 1.0, [z])
+    assert N_VConstVectorArray(0, 1.0, []) == SUN_SUCCESS
+
+    with pytest.raises(ValueError):
+        N_VWrmsNormVectorArray(-1, [x], [y], r1)
+    with pytest.raises(ValueError):
+        N_VWrmsNormVectorArray(2, [x], [y], r1)
+    assert N_VWrmsNormVectorArray(0, [], [], np.empty(0, dtype=sunrealtype)) == SUN_SUCCESS
+
+    with pytest.raises(ValueError):
+        N_VWrmsNormMaskVectorArray(-1, [x], [y], z, r1)
+    with pytest.raises(ValueError):
+        N_VWrmsNormMaskVectorArray(2, [x], [y], z, r1)
+    assert N_VWrmsNormMaskVectorArray(0, [], [], z, np.empty(0, dtype=sunrealtype)) == SUN_SUCCESS
+
+    with pytest.raises(ValueError):
+        N_VDotProdMultiLocal(-1, x, [y], c1)
+    with pytest.raises(ValueError):
+        N_VDotProdMultiLocal(2, x, [y], c1)
+    assert N_VDotProdMultiLocal(0, x, [], np.empty(0, dtype=sunrealtype)) == SUN_SUCCESS
+
+    with pytest.raises(ValueError):
+        N_VDotProdMultiAllReduce(-1, x, c1)
+    with pytest.raises(ValueError):
+        N_VDotProdMultiAllReduce(2, x, c1)
+    assert N_VDotProdMultiAllReduce(0, x, np.empty(0, dtype=sunrealtype)) == SUN_SUCCESS
+
+    # 2D vector array bounds and ragged-row validation
+    c2 = np.ones(2, dtype=sunrealtype)
+    with pytest.raises(ValueError):
+        N_VScaleAddMultiVectorArray(-1, 1, c1, [x], [[y]], [[z]])
+    with pytest.raises(ValueError):
+        N_VScaleAddMultiVectorArray(1, -1, c1, [x], [[y]], [[z]])
+    with pytest.raises(ValueError):
+        N_VScaleAddMultiVectorArray(2, 2, c2, [x, y], [[x, y], [x]], [[z, z], [z, z]])
+    with pytest.raises(ValueError):
+        N_VScaleAddMultiVectorArray(2, 2, c1, [x, y], [[x, y], [x, y]], [[z, z], [z, z]])
+    assert N_VScaleAddMultiVectorArray(0, 0, np.empty(0, dtype=sunrealtype), [], [], []) == SUN_SUCCESS
+
+    with pytest.raises(ValueError):
+        N_VLinearCombinationVectorArray(-1, 1, c1, [[x]], [z])
+    with pytest.raises(ValueError):
+        N_VLinearCombinationVectorArray(1, -1, c1, [[x]], [z])
+    with pytest.raises(ValueError):
+        N_VLinearCombinationVectorArray(2, 2, c2, [[x, y], [x]], [z, z])
+    with pytest.raises(ValueError):
+        N_VLinearCombinationVectorArray(2, 2, c2, [[x, y], [x, y]], [z])
+    assert N_VLinearCombinationVectorArray(0, 0, np.empty(0, dtype=sunrealtype), [], []) == SUN_SUCCESS
+
+
+def test_set_nvector_serial_jax_ref_rejects_active_views_and_supports_clone(sunctx):
+    jax = pytest.importorskip("jax")
+    if np.dtype(sunrealtype) == np.dtype(np.float64):
+        jax.config.update("jax_enable_x64", True)
+
+    import jax.numpy as jnp
+
+    nvec = N_VNew_Serial(5, sunctx)
+    N_VConst(1.0, nvec)
+    view = N_VGetNumpyArray(nvec)
+
+    array = jax.device_put(
+        jnp.full(5, 2.0, dtype=_jax_dtype(jnp)), jax.devices("cpu")[0]
+    ).block_until_ready()
+    ref = jax.ref.new_ref(array)
+    ref[...].block_until_ready()
+
+    with pytest.raises(RuntimeError, match="exported views exist"):
+        N_VSetJaxArray(ref, nvec, copy=False)
+    assert_allclose(view, 1.0)
+
+    del view
+    gc.collect()
+
+    N_VSetJaxArray(ref, nvec, copy=False)
+    assert_allclose(N_VGetArrayPointer(nvec), 2.0)
+
+    # Clones created after hooking nvdestroy must still destroy cleanly and
+    # support their own zero-copy JAX Ref attachments.
+    clone = N_VClone(nvec)
+    N_VConst(3.0, clone)
+    assert_allclose(N_VGetArrayPointer(clone), 3.0)
+    assert_allclose(N_VGetArrayPointer(nvec), 2.0)
+
+    array2 = jax.device_put(
+        jnp.full(5, 4.0, dtype=_jax_dtype(jnp)), jax.devices("cpu")[0]
+    ).block_until_ready()
+    ref2 = jax.ref.new_ref(array2)
+    ref2[...].block_until_ready()
+    ref2_weak = weakref.ref(ref2)
+    N_VSetJaxArray(ref2, clone, copy=False)
+    del array2, ref2
+    gc.collect()
+    assert ref2_weak() is not None
+
+    del clone
+    gc.collect()
+    assert ref2_weak() is None
+
+
+@pytest.mark.skipif("N_VMake_Cuda" not in globals(), reason="CUDA bindings are not enabled")
+def test_make_nvector_cuda_rejects_cpu_jax_array(sunctx):
+    jax = pytest.importorskip("jax")
+    if np.dtype(sunrealtype) == np.dtype(np.float64):
+        jax.config.update("jax_enable_x64", True)
+
+    import jax.numpy as jnp
+
+    h_arr = np.zeros(5, dtype=sunrealtype)
+    cpu_arr = jax.device_put(
+        jnp.arange(5, dtype=_jax_dtype(jnp)), jax.devices("cpu")[0]
+    ).block_until_ready()
+
+    with pytest.raises(RuntimeError, match="not CUDA-accessible"):
+        N_VMake_Cuda(5, h_arr, cpu_arr, sunctx)
+
+
+@pytest.mark.skipif("N_VMake_Cuda" not in globals(), reason="CUDA bindings are not enabled")
+def test_set_nvector_cuda_jax_ref_rejects_active_views_and_supports_clone(sunctx):
+    jax = pytest.importorskip("jax")
+    if np.dtype(sunrealtype) == np.dtype(np.float64):
+        jax.config.update("jax_enable_x64", True)
+
+    import jax.numpy as jnp
+
+    device = _jax_cuda_device_or_skip(jax)
+    nvec = _cuda_nvector_or_fail(lambda: N_VNew_Cuda(5, sunctx))
+    N_VConst(1.0, nvec)
+    view = N_VGetJaxArray(nvec)
+
+    d_arr = jax.device_put(jnp.full(5, 2.0, dtype=_jax_dtype(jnp)), device)
+    d_arr.block_until_ready()
+    ref = jax.ref.new_ref(d_arr)
+    ref[...].block_until_ready()
+
+    with pytest.raises(RuntimeError, match="exported device views exist"):
+        N_VSetJaxArray(ref, nvec, copy=False)
+    assert_allclose(np.asarray(view), 1.0)
+
+    del view
+    gc.collect()
+
+    N_VSetJaxArray(ref, nvec, copy=False)
+    clone = N_VClone(nvec)
+    N_VConst(3.0, clone)
+    assert_allclose(np.asarray(N_VGetJaxArray(clone)), 3.0)
+    del clone
+    gc.collect()

@@ -46,6 +46,13 @@ void replace_host_array_pointer(N_Vector v, sunscalartype* ptr, nb::object owner
   {
     if (N_VGetLength(v) == 0 || N_VGetArrayPointer(v) == ptr) { return; }
 
+    if (nvector_detail::has_active_host_views(v))
+    {
+      throw sundials4py::error_returned(
+        "Cannot replace serial N_Vector array pointer while exported views "
+        "exist");
+    }
+
     // Reserve the owner's entry before changing the pointer. If allocation
     // fails, the vector still points to its original array.
     nvector_detail::prepare_python_array_owners(v);
@@ -317,21 +324,36 @@ void bind_nvector(nb::module_& m)
        std::vector<N_Vector> X_1d, std::vector<std::vector<N_Vector>> Y_2d,
        std::vector<std::vector<N_Vector>> Z_2d) -> SUNErrCode
     {
+      nvector_detail::require_non_negative_count(nvec, "nvec");
+      nvector_detail::require_non_negative_count(nsum, "nsum");
+      const auto u_nvec = static_cast<size_t>(nvec);
+      const auto u_nsum = static_cast<size_t>(nsum);
+
+      nvector_detail::require_size_at_least(c_1d.size(), u_nsum, "c_1d", "nsum");
+      nvector_detail::require_nvector_list(X_1d, u_nvec, "X_1d", "nvec");
+      nvector_detail::require_nvector_2d(Y_2d, u_nsum, u_nvec, "Y_2d");
+      nvector_detail::require_nvector_2d(Z_2d, u_nsum, u_nvec, "Z_2d");
+
+      if (nvec == 0 || nsum == 0) { return SUN_SUCCESS; }
+
       sunscalartype* c_1d_ptr = c_1d.data();
-      N_Vector* X_1d_ptr =
-        reinterpret_cast<N_Vector*>(X_1d.empty() ? nullptr : X_1d.data());
+      N_Vector* X_1d_ptr      = X_1d.data();
 
-      // Convert Y_2d and Z_2d to N_Vector**
-      std::vector<N_Vector*> Y_2d_ptrs, Z_2d_ptrs;
-      for (auto& row : Y_2d) { Y_2d_ptrs.push_back(row.data()); }
-      for (auto& row : Z_2d) { Z_2d_ptrs.push_back(row.data()); }
-
-      N_Vector** Y_2d_ptr = Y_2d_ptrs.data();
-      N_Vector** Z_2d_ptr = Z_2d_ptrs.data();
+      // Convert the active nsum rows of Y_2d and Z_2d to N_Vector**
+      std::vector<N_Vector*> Y_2d_ptrs;
+      std::vector<N_Vector*> Z_2d_ptrs;
+      Y_2d_ptrs.reserve(u_nsum);
+      Z_2d_ptrs.reserve(u_nsum);
+      for (size_t s = 0; s < u_nsum; ++s)
+      {
+        Y_2d_ptrs.push_back(Y_2d[s].data());
+        Z_2d_ptrs.push_back(Z_2d[s].data());
+      }
 
       auto lambda_result = N_VScaleAddMultiVectorArray(nvec, nsum, c_1d_ptr,
-                                                       X_1d_ptr, Y_2d_ptr,
-                                                       Z_2d_ptr);
+                                                       X_1d_ptr,
+                                                       Y_2d_ptrs.data(),
+                                                       Z_2d_ptrs.data());
       return lambda_result;
     },
     nb::arg("nvec"), nb::arg("nsum"), nb::arg("c_1d"), nb::arg("X_1d"),
@@ -343,18 +365,32 @@ void bind_nvector(nb::module_& m)
        std::vector<std::vector<N_Vector>> X_2d,
        std::vector<N_Vector> Z_1d) -> SUNErrCode
     {
+      nvector_detail::require_non_negative_count(nvec, "nvec");
+      nvector_detail::require_non_negative_count(nsum, "nsum");
+      const auto u_nvec = static_cast<size_t>(nvec);
+      const auto u_nsum = static_cast<size_t>(nsum);
+
+      nvector_detail::require_size_at_least(c_1d.size(), u_nsum, "c_1d", "nsum");
+      nvector_detail::require_nvector_2d(X_2d, u_nsum, u_nvec, "X_2d");
+      nvector_detail::require_nvector_list(Z_1d, u_nvec, "Z_1d", "nvec");
+
+      if (nvec == 0 || nsum == 0) { return SUN_SUCCESS; }
+
       sunscalartype* c_1d_ptr = c_1d.data();
 
-      // Convert X_2d to N_Vector**
+      // Convert the active nsum rows of X_2d to N_Vector**
       std::vector<N_Vector*> X_2d_ptrs;
-      for (auto& row : X_2d) { X_2d_ptrs.push_back(row.data()); }
-      N_Vector** X_2d_ptr = X_2d_ptrs.data();
+      X_2d_ptrs.reserve(u_nsum);
+      for (size_t s = 0; s < u_nsum; ++s)
+      {
+        X_2d_ptrs.push_back(X_2d[s].data());
+      }
 
-      N_Vector* Z_1d_ptr =
-        reinterpret_cast<N_Vector*>(Z_1d.empty() ? nullptr : Z_1d.data());
+      N_Vector* Z_1d_ptr = Z_1d.data();
 
       auto lambda_result = N_VLinearCombinationVectorArray(nvec, nsum, c_1d_ptr,
-                                                           X_2d_ptr, Z_1d_ptr);
+                                                           X_2d_ptrs.data(),
+                                                           Z_1d_ptr);
       return lambda_result;
     },
     nb::arg("nvec"), nb::arg("nsum"), nb::arg("c_1d"), nb::arg("X_2d"),

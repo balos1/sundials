@@ -497,6 +497,15 @@ static int Test_CudaStorageAPIs(N_Vector x, bool custom_helper)
   CUDA_STORAGE_CHECK(*N_VGetKernelExecPolicy_Cuda(w)->stream() == *policy->stream());
   CUDA_STORAGE_CHECK(N_VGetKernelExecPolicy_Cuda(NULL) == NULL);
   CUDA_STORAGE_CHECK(N_VGetKernelExecPolicy_Cuda(serial) == NULL);
+  CUDA_STORAGE_CHECK(N_VSetKernelExecPolicy_Cuda(NULL, NULL, NULL) ==
+                     SUN_ERR_ARG_CORRUPT);
+  CUDA_STORAGE_CHECK(N_VSetKernelExecPolicy_Cuda(serial, NULL, NULL) ==
+                     SUN_ERR_ARG_WRONGTYPE);
+  CUDA_STORAGE_CHECK(N_VSetKernelExecPolicy_Cuda(
+                       w, N_VGetKernelExecPolicy_Cuda(w), NULL) == SUN_SUCCESS);
+  CUDA_STORAGE_CHECK(*N_VGetKernelExecPolicy_Cuda(w)->stream() ==
+                     *policy->stream());
+  storage_queue = (void*)N_VGetKernelExecPolicy_Cuda(w)->stream();
   CUDA_STORAGE_CHECK(N_VReplaceArrayPointer_Cuda(NULL, NULL, NULL) ==
                      SUN_ERR_ARG_CORRUPT);
   CUDA_STORAGE_CHECK(N_VReplaceArrayPointer_Cuda(NULL, NULL, serial) ==

@@ -241,6 +241,17 @@ int main(int argc, char* argv[])
         fails++;
       }
 
+      /* Self-aliased policy reuse and invalid vector guards. */
+      if (N_VSetKernelExecPolicy_Hip(NULL, NULL, NULL) != SUN_ERR_ARG_CORRUPT ||
+          N_VSetKernelExecPolicy_Hip(X, N_VGetKernelExecPolicy_Hip(X),
+                                     reduce_exec_policy) != SUN_SUCCESS ||
+          !N_VGetKernelExecPolicy_Hip(X) ||
+          *N_VGetKernelExecPolicy_Hip(X)->stream() != *ypolicy->stream())
+      {
+        printf("FAIL: N_VSetKernelExecPolicy_Hip self-alias or guard check failed\n");
+        fails++;
+      }
+
       /* Fill vectors with uniform random data in [-1,1] */
       sunrealtype* ydata = N_VGetArrayPointer(Y);
       sunrealtype* zdata = N_VGetArrayPointer(Z);

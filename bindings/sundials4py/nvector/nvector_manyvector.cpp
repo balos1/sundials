@@ -4,6 +4,8 @@
 #include <sundials/sundials_core.h>
 #include <sundials/sundials_nvector.hpp>
 
+#include "nvector_array_helpers.hpp"
+
 namespace nb = nanobind;
 using namespace sundials::experimental;
 
@@ -18,6 +20,11 @@ void bind_nvector_manyvector(nb::module_& m)
     [](sunindextype num_subvectors, std::vector<N_Vector> vec_array_1d,
        SUNContext sunctx) -> std::shared_ptr<std::remove_pointer_t<N_Vector>>
     {
+      nvector_detail::require_non_negative_count(num_subvectors,
+                                                 "num_subvectors");
+      nvector_detail::require_nvector_list(vec_array_1d,
+                                           static_cast<size_t>(num_subvectors),
+                                           "vec_array_1d", "num_subvectors");
       N_Vector* vec_array_1d_ptr = vec_array_1d.empty() ? nullptr
                                                         : vec_array_1d.data();
       return our_make_shared<std::remove_pointer_t<N_Vector>, N_VectorDeleter>(

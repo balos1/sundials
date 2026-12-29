@@ -117,6 +117,28 @@ void replace_cuda_array_pointer(N_Vector v, sunscalartype* ptr,
   if (current == ptr) { return; }
 
   const bool managed = N_VIsManagedMemory_Cuda(v);
+  if (managed)
+  {
+    if (has_active_host_views(v) || has_active_device_views(v))
+    {
+      throw sundials4py::error_returned(
+        "Cannot replace managed CUDA N_Vector array pointer while exported "
+        "views exist");
+    }
+  }
+  else if (device == ArrayDevice::Cpu && has_active_host_views(v))
+  {
+    throw sundials4py::error_returned(
+      "Cannot replace CUDA N_Vector host array pointer while exported host "
+      "views exist");
+  }
+  else if (device == ArrayDevice::Cuda && has_active_device_views(v))
+  {
+    throw sundials4py::error_returned(
+      "Cannot replace CUDA N_Vector device array pointer while exported device "
+      "views exist");
+  }
+
   prepare_python_array_owners(v);
 
   auto stream = cuda_stream(v);
@@ -138,14 +160,7 @@ void replace_cuda_array_pointer(N_Vector v, sunscalartype* ptr,
       "Failed to replace the CUDA array pointer");
   }
 
-  if (managed)
-  {
-    auto& owners        = prepare_python_array_owners(v);
-    owners.host_array   = nb::object();
-    owners.device_array = nb::object();
-    if (device == ArrayDevice::Cpu) { owners.host_array = std::move(owner); }
-    else { owners.device_array = std::move(owner); }
-  }
+  if (managed) { retain_python_managed_array(v, device, std::move(owner)); }
   else if (device == ArrayDevice::Cpu)
   {
     retain_python_host_array(v, std::move(owner));
@@ -227,7 +242,35 @@ std::uintptr_t device_array_pointer(nb::object data)
       "Device array does not provide unsafe_buffer_pointer()");
   }
 
+  if (PyObject_HasAttrString(data.ptr(), "block_until_ready"))
+  {
+    data.attr("block_until_ready")();
+  }
+  else if (nvector_detail::is_jax_ref(data))
+  {
+    nb::module_::import_("jax").attr("effects_barrier")();
+  }
+
   return nb::cast<std::uintptr_t>(data.attr("unsafe_buffer_pointer")());
+}
+
+void require_cuda_device_pointer(const void* ptr, sunindextype vec_length)
+{
+  if (!ptr && vec_length == 0) { return; }
+  if (!ptr)
+  {
+    throw sundials4py::error_returned("Device array pointer must not be null");
+  }
+
+  cudaPointerAttributes attrs;
+  auto status = cudaPointerGetAttributes(&attrs, ptr);
+  if (status != cudaSuccess || (attrs.type != cudaMemoryTypeDevice &&
+                                attrs.type != cudaMemoryTypeManaged))
+  {
+    cudaGetLastError();
+    throw sundials4py::error_returned(
+      "Device array pointer is not CUDA-accessible");
+  }
 }
 
 int device_id_for_pointer(void* ptr)
@@ -296,8 +339,10 @@ struct CudaDeviceArrayPointer
     {
       throw sundials4py::error_returned("Failed to get device array pointer");
     }
+    auto view_owner =
+      nvector_detail::make_view_owner_capsule(x, /*is_device=*/true, owner);
     size_t shape[1]{static_cast<size_t>(N_VGetLength(x))};
-    return CudaArray1d(ptr, 1, shape, owner);
+    return CudaArray1d(ptr, 1, shape, view_owner);
   }
 };
 
@@ -450,10 +495,10 @@ void bind_nvector_cuda(nb::module_& m)
       nvector_detail::require_vector_length(vec_length, h_vdata_1d);
       nvector_detail::require_vector_length(vec_length, d_vdata_1d);
       nvector_detail::require_scalar_dtype(d_vdata_1d);
-      auto v = N_VMake_Cuda(vec_length, h_vdata_1d.data(),
-                            reinterpret_cast<sunscalartype*>(
-                              device_array_pointer(d_vdata_1d)),
-                            sunctx);
+      auto* d_ptr =
+        reinterpret_cast<sunscalartype*>(device_array_pointer(d_vdata_1d));
+      require_cuda_device_pointer(d_ptr, vec_length);
+      auto v = N_VMake_Cuda(vec_length, h_vdata_1d.data(), d_ptr, sunctx);
       return nvector_detail::wrap_nvector(v);
     },
     nb::arg("vec_length"), nb::arg("h_vdata_1d").noconvert(),

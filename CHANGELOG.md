@@ -103,6 +103,19 @@ to match the configuration of the `sunscalartype` alias.
 
 ### New Features and Enhancements
 
+`NVECTOR_CUDA` now executes all vector operations through the shared
+`sundials_nvector_blas1_ops.hpp` definitions and the new
+`sundials::precision::exec::Cuda` backend
+(`src/sundials/sundials_blas_exec_cuda.cuh`) in both working-only and
+multi-precision builds, replacing the legacy `VectorKernels.cuh` /
+`VectorArrayKernels.cuh` kernels. `NVECTOR_CUDA` can opt into real and complex
+single and double storage through `SUNDIALS_PRECISIONS` /
+`SUNDIALS_NVECTOR_CUDA_PRECISIONS`. Added `N_VNewWithPrecision_Cuda`,
+`N_VNewManagedWithPrecision_Cuda`, and `N_VNewWithMemHelpAndPrecision_Cuda`,
+extended `N_VMakeWithPrecision_Cuda` and `N_VMakeManagedWithPrecision_Cuda` to
+all compiled formats, and enabled `SUNDIALS_ENABLE_THRUST_REDUCTIONS` for CUDA
+via `SUNCudaThrustExecPolicy`.
+
 Added multi-precision LU factorization (including non-finite entry/multiplier
 rejection) and mixed-precision triangular solve support to `SUNLINSOL_DENSE`
 (automatically enabled whenever `SUNMATRIX_DENSE` compiles multiple formats via
@@ -148,7 +161,8 @@ for looking up built-in format descriptors and registering custom descriptors,
 host+device C++17 format traits (`sundials/sundials_precision.hpp`),
 `SUNComplexCoefficient` (with C11 `_Generic` helper `SUNComplexCoeffFrom`), and
 CMake precision-selection infrastructure (`SUNDIALS_PRECISIONS`,
-`SUNDIALS_NVECTOR_SERIAL_PRECISIONS`, `SUNDIALS_SUNMATRIX_DENSE_PRECISIONS`).
+`SUNDIALS_NVECTOR_SERIAL_PRECISIONS`, `SUNDIALS_NVECTOR_CUDA_PRECISIONS`,
+`SUNDIALS_SUNMATRIX_DENSE_PRECISIONS`).
 
 Added 16 NVECTOR and two SUNMatrix always-complex operations in both REAL and
 COMPLEX builds, without changing the regular operations. By-value coefficients

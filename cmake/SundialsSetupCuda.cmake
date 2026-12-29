@@ -38,9 +38,9 @@ endif()
 sundials_option(CMAKE_CUDA_STANDARD_REQUIRED BOOL
                 "Require C++ standard version" ON)
 
-set(DOCSTR "The CUDA standard to use if CUDA is enabled (14, 17, 20)")
+set(DOCSTR "The CUDA standard to use if CUDA is enabled (17, 20)")
 sundials_option(CMAKE_CUDA_STANDARD STRING "${DOCSTR}" "${CMAKE_CXX_STANDARD}"
-                OPTIONS "14;17;20")
+                OPTIONS "17;20")
 message(STATUS "CUDA standard set to ${CMAKE_CUDA_STANDARD}")
 
 set(CMAKE_CUDA_FLAGS

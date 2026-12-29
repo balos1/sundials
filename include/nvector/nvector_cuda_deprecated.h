@@ -49,20 +49,14 @@ SUNDIALS_DEPRECATED_MSG(
 
 static inline sunrealtype* N_VGetHostArrayPointer_Cuda(N_Vector x)
 {
-  N_VectorContent_Cuda content = (N_VectorContent_Cuda)x->content;
-
-  return (content->host_data == NULL ? NULL
-                                     : (sunrealtype*)content->host_data->ptr);
+  return N_VGetArrayPointer(x);
 }
 SUNDIALS_DEPRECATED_MSG(
   "use N_VGetDeviceArrayPointer instead; will be removed in version 8.1.0")
 
 static inline sunrealtype* N_VGetDeviceArrayPointer_Cuda(N_Vector x)
 {
-  N_VectorContent_Cuda content = (N_VectorContent_Cuda)x->content;
-
-  return (content->device_data == NULL ? NULL
-                                       : (sunrealtype*)content->device_data->ptr);
+  return N_VGetDeviceArrayPointer(x);
 }
 SUNDIALS_DEPRECATED_MSG(
   "use N_VGetVectorID instead; will be removed in version 8.1.0")

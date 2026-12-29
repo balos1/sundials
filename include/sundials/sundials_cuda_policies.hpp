@@ -25,6 +25,7 @@
 
 #include <cstdio>
 #include <stdexcept>
+#include <sundials/sundials_config.h>
 #include <sundials/sundials_types.h>
 
 namespace sundials {
@@ -54,6 +55,10 @@ public:
   }
 
   virtual bool atomic() const { return false; }
+
+#ifdef SUNDIALS_ENABLE_THRUST_REDUCTIONS
+  virtual bool usesThrust() const { return false; }
+#endif
 
   virtual ~ExecPolicy() {}
 
@@ -242,6 +247,42 @@ private:
   const size_t gridDim_;
 };
 
+#ifdef SUNDIALS_ENABLE_THRUST_REDUCTIONS
+/*
+ * A kernel execution policy that performs reductions with Thrust on the given
+ * stream. The grid and block sizes are unused by the Thrust reduction paths,
+ * which do not launch the block-reduce kernels, and are only reported so that
+ * the policy satisfies the ExecPolicy interface.
+ */
+class ThrustExecPolicy : public ExecPolicy
+{
+public:
+  explicit ThrustExecPolicy(cudaStream_t stream = nullptr) : ExecPolicy(stream)
+  {}
+
+  ThrustExecPolicy(const ThrustExecPolicy& ex) : ExecPolicy(ex.stream_) {}
+
+  virtual size_t gridSize(size_t /*numWorkUnits*/ = 0,
+                          size_t /*blockDim*/ = 0) const final
+  {
+    return 1;
+  }
+
+  virtual size_t blockSize(size_t /*numWorkUnits*/ = 0,
+                           size_t /*gridDim*/ = 0) const final
+  {
+    return 256;
+  }
+
+  virtual ExecPolicy* clone() const final
+  {
+    return static_cast<ExecPolicy*>(new ThrustExecPolicy(*this));
+  }
+
+  virtual bool usesThrust() const final { return true; }
+};
+#endif
+
 } // namespace cuda
 } // namespace sundials
 
@@ -250,5 +291,8 @@ typedef sundials::cuda::ThreadDirectExecPolicy SUNCudaThreadDirectExecPolicy;
 typedef sundials::cuda::GridStrideExecPolicy SUNCudaGridStrideExecPolicy;
 typedef sundials::cuda::BlockReduceExecPolicy SUNCudaBlockReduceExecPolicy;
 typedef sundials::cuda::BlockReduceAtomicExecPolicy SUNCudaBlockReduceAtomicExecPolicy;
+#ifdef SUNDIALS_ENABLE_THRUST_REDUCTIONS
+typedef sundials::cuda::ThrustExecPolicy SUNCudaThrustExecPolicy;
+#endif
 
 #endif

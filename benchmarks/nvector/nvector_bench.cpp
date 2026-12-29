@@ -981,7 +981,7 @@ REGISTER_REDUCE_POLICIES(VecOp::WrmsNormVectorArray, "BM_WrmsNormVectorArray",
 REGISTER_REDUCE_POLICIES(VecOp::WrmsNormMaskVectorArray,
                          "BM_WrmsNormMaskVectorArray", register_multi);
 
-#if defined(BENCH_GPU_HIP) && defined(SUNDIALS_ENABLE_THRUST_REDUCTIONS)
+#if defined(SUNDIALS_ENABLE_THRUST_REDUCTIONS)
 BENCHMARK_TEMPLATE(run_nvector_bench, VecOp::DotProd, BenchGpuPolicy::Thrust)
   ->Name("BM_DotProd_Thrust")
   ->Apply(register_1d);

@@ -25,11 +25,11 @@ working precision (``SUN_PRECISION_WORKING``) with zero multi-format dispatch
 overhead. When enabled at configure time, supported modules can store and
 operate on narrower or complex formats alongside working-precision objects.
 
-Currently supported multi-precision modules are ``NVECTOR_SERIAL``, composite
-vectors (``NVECTOR_MANYVECTOR``, ``NVECTOR_MPIMANYVECTOR``,
-``NVECTOR_MPIPLUSX``), ``SUNMATRIX_DENSE``, and ``SUNLINSOL_DENSE`` (including
-mixed-precision Jacobians and linear solves inside CVODE, CVODES, ARKODE, IDA,
-IDAS, and KINSOL).
+Currently supported multi-precision modules are ``NVECTOR_SERIAL``,
+``NVECTOR_CUDA``, composite vectors (``NVECTOR_MANYVECTOR``,
+``NVECTOR_MPIMANYVECTOR``, ``NVECTOR_MPIPLUSX``), ``SUNMATRIX_DENSE``, and
+``SUNLINSOL_DENSE`` (including mixed-precision Jacobians and linear solves
+inside CVODE, CVODES, ARKODE, IDA, IDAS, and KINSOL).
 
 Working Precision vs. Storage Precision
 ---------------------------------------
@@ -62,7 +62,8 @@ Working Precision vs. Storage Precision
    * - ``SUNDIALS_<MODULE>_PRECISIONS``
      - Configure-time (override)
      - Per-module override of ``SUNDIALS_PRECISIONS`` (for example,
-       ``SUNDIALS_NVECTOR_SERIAL_PRECISIONS`` or
+       ``SUNDIALS_NVECTOR_SERIAL_PRECISIONS``,
+       ``SUNDIALS_NVECTOR_CUDA_PRECISIONS``, or
        ``SUNDIALS_SUNMATRIX_DENSE_PRECISIONS``). Empty inherits
        ``SUNDIALS_PRECISIONS``.
 
@@ -129,11 +130,14 @@ value inherits ``SUNDIALS_PRECISIONS``):
 
 * ``SUNDIALS_NVECTOR_SERIAL_PRECISIONS`` -- override formats for
   ``NVECTOR_SERIAL``.
+* ``SUNDIALS_NVECTOR_CUDA_PRECISIONS`` -- override formats for
+  ``NVECTOR_CUDA``.
 * ``SUNDIALS_SUNMATRIX_DENSE_PRECISIONS`` -- override formats for
   ``SUNMATRIX_DENSE``.
 
 Downstream CMake projects can inspect
-``SUNDIALS_NVECTOR_SERIAL_COMPILED_PRECISIONS`` and
+``SUNDIALS_NVECTOR_SERIAL_COMPILED_PRECISIONS``,
+``SUNDIALS_NVECTOR_CUDA_COMPILED_PRECISIONS``, and
 ``SUNDIALS_SUNMATRIX_DENSE_COMPILED_PRECISIONS`` exported by
 ``SUNDIALSConfig.cmake``.
 
@@ -149,7 +153,11 @@ Constructing, Querying, and Converting Objects
 * **Create or clone at a chosen format:**
 
   - :c:func:`N_VNewWithPrecision_Serial`, :c:func:`N_VMakeWithPrecision_Serial`,
-    and :c:func:`N_VCloneWithPrecision`
+    :c:func:`N_VNewWithPrecision_Cuda`, :c:func:`N_VNewManagedWithPrecision_Cuda`,
+    :c:func:`N_VNewWithMemHelpAndPrecision_Cuda`,
+    :c:func:`N_VMakeWithPrecision_Cuda`,
+    :c:func:`N_VMakeManagedWithPrecision_Cuda`, and
+    :c:func:`N_VCloneWithPrecision`
   - :c:func:`N_VCloneWithPrecisions_ManyVector` and
     :c:func:`N_VCloneWithPrecisions_MPIManyVector` (per-subvector precisions)
   - :c:func:`SUNDenseMatrixWithPrecision` and :c:func:`SUNMatCloneWithPrecision`

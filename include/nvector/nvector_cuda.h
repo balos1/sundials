@@ -80,7 +80,23 @@ SUNDIALS_EXPORT N_Vector N_VMakeManaged_Cuda(sunindextype length,
 SUNDIALS_EXPORT SUNErrCode N_VReplaceArrayPointer_Cuda(sunrealtype* h_data,
                                                        sunrealtype* d_data,
                                                        N_Vector v);
-/* Borrow buffers; only real builds with SUN_PRECISION_WORKING are supported. */
+/* Allocate a CUDA vector in a compiled storage format (configured via
+ * SUNDIALS_PRECISIONS or SUNDIALS_NVECTOR_CUDA_PRECISIONS). Unavailable
+ * formats return NULL and report SUN_ERR_ARG_INCOMPATIBLE. */
+SUNDIALS_EXPORT
+N_Vector N_VNewWithPrecision_Cuda(sunindextype length, SUNPrecision precision,
+                                  SUNContext sunctx);
+SUNDIALS_EXPORT
+N_Vector N_VNewManagedWithPrecision_Cuda(sunindextype length,
+                                         SUNPrecision precision,
+                                         SUNContext sunctx);
+SUNDIALS_EXPORT
+N_Vector N_VNewWithMemHelpAndPrecision_Cuda(sunindextype length,
+                                            SUNPrecision precision,
+                                            sunbooleantype use_managed_mem,
+                                            SUNMemoryHelper helper,
+                                            SUNContext sunctx);
+/* Borrow buffers in a compiled storage format. */
 SUNDIALS_EXPORT
 N_Vector N_VMakeWithPrecision_Cuda(sunindextype length, SUNPrecision precision,
                                    void* h_vdata, void* d_vdata,

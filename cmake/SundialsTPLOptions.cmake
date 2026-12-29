@@ -107,10 +107,16 @@ sundials_option(SUNDIALS_ENABLE_HIP BOOL "Enable HIP support" OFF
 # Enable Thrust based reductions?
 # -------------------------------------------------------------
 
+if(SUNDIALS_ENABLE_CUDA OR SUNDIALS_ENABLE_HIP)
+  set(CUDA_OR_HIP TRUE)
+else()
+  set(CUDA_OR_HIP FALSE)
+endif()
+
 sundials_option(
   SUNDIALS_ENABLE_THRUST_REDUCTIONS BOOL
   "Enable Thrust based N_Vector reduction implementations" OFF
-  DEPENDS_ON SUNDIALS_ENABLE_HIP)
+  DEPENDS_ON CUDA_OR_HIP)
 
 # -------------------------------------------------------------
 # Enable SYCL support?

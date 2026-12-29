@@ -324,7 +324,8 @@ Mixed-Precision Format Requests
 
 ``SUNDIALS_PRECISIONS`` sets the default semicolon-separated format request
 list for all multi-precision modules (default: ``WORKING``). Per-module
-options ``SUNDIALS_NVECTOR_SERIAL_PRECISIONS`` and
+options ``SUNDIALS_NVECTOR_SERIAL_PRECISIONS``,
+``SUNDIALS_NVECTOR_CUDA_PRECISIONS``, and
 ``SUNDIALS_SUNMATRIX_DENSE_PRECISIONS`` inherit ``SUNDIALS_PRECISIONS`` when
 left empty and override it when set (for example,
 ``WORKING;SINGLE;COMPLEX_SINGLE``). ``WORKING`` is always included.
@@ -1308,14 +1309,15 @@ configure SUNDIALS with HIP support for a system with an MI250X GPU:
 
    Default: ``OFF``
 
-   This option requires :cmakeop:`SUNDIALS_ENABLE_HIP` to be ``ON`` and
-   :cmakeop:`CMAKE_CXX_STANDARD` to be ``20`` or greater (the SUNDIALS minimum),
-   which also satisfies the C++17 requirement of rocThrust and rocPRIM. When
-   enabled, the
-   :cpp:func:`SUNHipThrustExecPolicy` reduction execution policy becomes
-   available; see :ref:`NVectors.HIP.SUNHipExecPolicy`. Enabling this option
-   does not change the default execution policies, so the Thrust
-   implementations are only used if that policy is selected.
+   This option requires :cmakeop:`SUNDIALS_ENABLE_CUDA` or
+   :cmakeop:`SUNDIALS_ENABLE_HIP` to be ``ON`` and
+   :cmakeop:`CMAKE_CXX_STANDARD` to be ``17`` or greater (the SUNDIALS minimum).
+   When enabled, the :cpp:func:`SUNCudaThrustExecPolicy` (for CUDA) and/or
+   :cpp:func:`SUNHipThrustExecPolicy` (for HIP) reduction execution policies
+   become available; see :ref:`NVectors.CUDA.SUNCudaExecPolicy` and
+   :ref:`NVectors.HIP.SUNHipExecPolicy`. Enabling this option does not change
+   the default execution policies, so the Thrust implementations are only used
+   if a Thrust policy is selected.
 
    .. versionadded:: X.Y.Z
 

@@ -22,7 +22,7 @@ install(CODE "MESSAGE(\"\nInstall NVECTOR_CUDA\n\")")
 # Create the library
 sundials_add_library(
   sundials_nveccuda
-  SOURCES nvector_cuda.cu
+  SOURCES nvector_cuda.cu nvector_cuda_kernels.cu
   HEADERS ${SUNDIALS_SOURCE_DIR}/include/nvector/nvector_cuda.h
           ${SUNDIALS_SOURCE_DIR}/include/nvector/nvector_cuda_deprecated.h
   INCLUDE_SUBDIR nvector

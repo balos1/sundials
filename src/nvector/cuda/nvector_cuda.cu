@@ -18,27 +18,24 @@
  * of the NVECTOR package.
  * -----------------------------------------------------------------*/
 
-#include <cmath>
+#include <algorithm>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
-#include <iostream>
 #include <limits>
 #include <nvector/nvector_cuda_deprecated.h>
 #include <sundials/priv/sundials_context_impl.h>
 #include <sundials/priv/sundials_errors_impl.h>
 #include <sundials/sundials_core.h>
-#include "VectorArrayKernels.cuh"
-#include "VectorKernels.cuh"
+#include "nvector_cuda_impl.h"
 #include "sundials/sundials_errors.h"
+#include "sundials_compiled_formats.hpp"
 #include "sundials_cuda.h"
 #include "sundials_debug.h"
-
-#define ZERO SUN_RCONST(0.0)
-#define HALF SUN_RCONST(0.5)
+#include "sundials_precision_impl.h"
 
 using namespace sundials;
 using namespace sundials::cuda;
-using namespace sundials::cuda::impl;
 /*
  * Private function definitions
  */
@@ -46,166 +43,254 @@ using namespace sundials::cuda::impl;
 // Functions attached to the N_Vector
 extern "C" {
 
-static void nvAbs_Cuda(N_Vector x, N_Vector z);
-static void nvAddConst_Cuda(N_Vector x, sunrealtype b, N_Vector z);
 static SUNErrCode nvBufPack_Cuda(N_Vector x, void* buf);
 static SUNErrCode nvBufSize_Cuda(N_Vector x, sunindextype* size);
 static SUNErrCode nvBufUnpack_Cuda(N_Vector x, void* buf);
 static N_Vector nvCloneEmpty_Cuda(N_Vector w);
 static N_Vector nvClone_Cuda(N_Vector w);
-static void nvCompare_Cuda(sunrealtype c, N_Vector x, N_Vector z);
-static SUNErrCode nvConstVectorArray_Cuda(int nvec, sunrealtype c, N_Vector* Z);
-static void nvConst_Cuda(sunrealtype c, N_Vector z);
-static sunbooleantype nvConstrMask_Cuda(N_Vector c, N_Vector x, N_Vector m);
 static void nvDestroy_Cuda(N_Vector v);
-static void nvDiv_Cuda(N_Vector x, N_Vector y, N_Vector z);
-static SUNErrCode nvDotProdMulti_Cuda(int nvec, N_Vector x, N_Vector* Y,
-                                      sunrealtype* dotprods);
-static SUNErrCode nvDotProdReal_Cuda(N_Vector x, N_Vector y, sunrealtype* result);
 
-static inline sunrealtype* nvGetDeviceArrayPointer_Cuda(N_Vector x)
+static inline void* nvGetDeviceArrayPointerRaw_Cuda(N_Vector x)
 {
+  if (!x || !x->content) { return NULL; }
   N_VectorContent_Cuda content = (N_VectorContent_Cuda)x->content;
-  return (content->device_data == NULL ? NULL
-                                       : (sunrealtype*)content->device_data->ptr);
+  return (content->device_data == NULL ? NULL : content->device_data->ptr);
 }
 
-static inline sunrealtype* nvGetHostArrayPointer_Cuda(N_Vector x)
+static inline void* nvGetHostArrayPointerRaw_Cuda(N_Vector x)
 {
+  if (!x || !x->content) { return NULL; }
   N_VectorContent_Cuda content = (N_VectorContent_Cuda)x->content;
-  return (content->host_data == NULL ? NULL
-                                     : (sunrealtype*)content->host_data->ptr);
+  return (content->host_data == NULL ? NULL : content->host_data->ptr);
 }
+
+static sunrealtype* nvGetDeviceArrayPointer_Cuda(N_Vector x);
+static sunrealtype* nvGetHostArrayPointer_Cuda(N_Vector x);
 
 static inline sunindextype nvGetLength_Cuda(N_Vector x)
 {
+  if (!x || !x->content) { return 0; }
   N_VectorContent_Cuda content = (N_VectorContent_Cuda)x->content;
   return content->length;
 }
 
-static inline N_Vector_ID nvGetVectorID_Cuda(N_Vector /*v*/)
+N_Vector_ID nvGetVectorID_CudaImpl(N_Vector /*v*/)
 {
   return SUNDIALS_NVEC_CUDA;
 }
 
-static sunbooleantype nvInvTest_Cuda(N_Vector x, N_Vector z);
-static void nvInv_Cuda(N_Vector x, N_Vector z);
-static sunrealtype nvL1Norm_Cuda(N_Vector x);
-static SUNErrCode nvLinearCombinationVectorArray_Cuda(int nvec, int nsum,
-                                                      sunrealtype* c,
-                                                      N_Vector** X, N_Vector* Z);
-static SUNErrCode nvLinearCombination_Cuda(int nvec, sunrealtype* c,
-                                           N_Vector* X, N_Vector Z);
-static SUNErrCode nvLinearSumVectorArray_Cuda(int nvec, sunrealtype a,
-                                              N_Vector* X, sunrealtype b,
-                                              N_Vector* Y, N_Vector* Z);
-static void nvLinearSum_Cuda(sunrealtype a, N_Vector x, sunrealtype b,
-                             N_Vector y, N_Vector z);
-static sunrealtype nvMaxNorm_Cuda(N_Vector x);
-static sunrealtype nvMinQuotient_Cuda(N_Vector num, N_Vector denom);
-static sunrealtype nvMin_Cuda(N_Vector x);
+SUNPrecision nvGetPrecision_Cuda(N_Vector v)
+{
+  if (!v || !v->content || !NVEC_CUDA_CONTENT(v)->priv)
+  {
+    return SUN_PRECISION_NONE;
+  }
+  return NVEC_CUDA_PRIVATE(v)->precision;
+}
+
+void* nvScratch_CudaImpl(void* owner, int slot, size_t bytes)
+{
+  if (owner == NULL || slot < 0 || slot >= 2 || bytes == 0) { return NULL; }
+  N_Vector v = static_cast<N_Vector>(owner);
+  if (v->content == NULL || NVEC_CUDA_CONTENT(v)->priv == NULL) { return NULL; }
+  N_VectorContent_Cuda vc         = NVEC_CUDA_CONTENT(v);
+  N_PrivateVectorContent_Cuda vcp = NVEC_CUDA_PRIVATE(v);
+  if (vc->mem_helper == NULL) { return NULL; }
+
+  if (vcp->scratch[slot] != NULL && vcp->scratch_bytes[slot] >= bytes)
+  {
+    return vcp->scratch[slot]->ptr;
+  }
+
+  void* queue =
+    vc->reduce_exec_policy && vc->reduce_exec_policy->stream()
+      ? static_cast<void*>(
+          const_cast<cudaStream_t*>(vc->reduce_exec_policy->stream()))
+      : (vc->stream_exec_policy && vc->stream_exec_policy->stream()
+           ? static_cast<void*>(
+               const_cast<cudaStream_t*>(vc->stream_exec_policy->stream()))
+           : NULL);
+
+  SUNMemory new_buf = NULL;
+  if (SUNMemoryHelper_Alloc(vc->mem_helper, &new_buf, bytes, SUNMEMTYPE_DEVICE,
+                            queue) != SUN_SUCCESS ||
+      new_buf == NULL)
+  {
+    return NULL;
+  }
+
+  if (vcp->scratch[slot] != NULL)
+  {
+    (void)SUNMemoryHelper_Dealloc(vc->mem_helper, vcp->scratch[slot], queue);
+  }
+  vcp->scratch[slot]       = new_buf;
+  vcp->scratch_bytes[slot] = bytes;
+  return new_buf->ptr;
+}
+
+static inline bool cudaRequireWorkingPrecision(N_Vector v, const char* func,
+                                               bool is_setter)
+{
+  if (!v || !v->content || !NVEC_CUDA_CONTENT(v)->priv)
+  {
+    SUNHandleErrWithMsg(__LINE__, func, __FILE__, "Invalid CUDA vector",
+                        SUN_ERR_ARG_CORRUPT, v ? v->sunctx : NULL);
+    return false;
+  }
+#ifdef SUNDIALS_NVECTOR_CUDA_MULTI_FORMAT
+  const SUNPrecision prec = nvGetPrecision_Cuda(v);
+  if (prec != SUN_PRECISION_WORKING)
+  {
+    char work_buf[32], act_buf[32], msg[256];
+    std::snprintf(msg, sizeof(msg),
+                  "Legacy CUDA array access requires %s (working) storage, "
+                  "but the vector stores %s (use %s)",
+                  sunPrecisionName(v->sunctx, SUN_PRECISION_WORKING, work_buf,
+                                   sizeof(work_buf)),
+                  sunPrecisionName(v->sunctx, prec, act_buf, sizeof(act_buf)),
+                  is_setter
+                    ? "N_VSetArrayPointerRaw or N_VSetDeviceArrayPointerRaw"
+                    : "N_VGetArrayPointerAs, N_VGetArrayPointerRaw, or "
+                      "N_VGetDeviceArrayPointerRaw");
+    SUNHandleErrWithMsg(__LINE__, func, __FILE__, msg, SUN_ERR_ARG_INCOMPATIBLE,
+                        v->sunctx);
+    return false;
+  }
+#else
+  (void)func;
+  (void)is_setter;
+#endif
+  return true;
+}
+
+static sunrealtype* nvGetDeviceArrayPointer_Cuda(N_Vector x)
+{
+  if (!cudaRequireWorkingPrecision(x, __func__, false)) { return NULL; }
+  return (sunrealtype*)nvGetDeviceArrayPointerRaw_Cuda(x);
+}
+
+static sunrealtype* nvGetHostArrayPointer_Cuda(N_Vector x)
+{
+  if (!cudaRequireWorkingPrecision(x, __func__, false)) { return NULL; }
+  return (sunrealtype*)nvGetHostArrayPointerRaw_Cuda(x);
+}
+
+static SUNErrCode nvSetHostArrayPointerRaw_Cuda(void* h_vdata, N_Vector v);
+static SUNErrCode nvSetDeviceArrayPointerRaw_Cuda(void* d_vdata, N_Vector v);
+#ifdef SUNDIALS_NVECTOR_CUDA_MULTI_FORMAT
+static N_Vector nvCloneWithPrecision_Cuda(N_Vector w, SUNPrecision precision);
+#endif
 static void nvPrintFile_Cuda(N_Vector v, FILE* outfile);
 static void nvPrint_Cuda(N_Vector v);
-static void nvProd_Cuda(N_Vector x, N_Vector y, N_Vector z);
-static SUNErrCode nvScaleAddMultiVectorArray_Cuda(int nvec, int nsum,
-                                                  sunrealtype* a, N_Vector* X,
-                                                  N_Vector** Y, N_Vector** Z);
-static SUNErrCode nvScaleAddMulti_Cuda(int nvec, sunrealtype* c, N_Vector X,
-                                       N_Vector* Y, N_Vector* Z);
-static SUNErrCode nvScaleVectorArray_Cuda(int nvec, sunrealtype* c, N_Vector* X,
-                                          N_Vector* Z);
-static void nvScale_Cuda(sunrealtype c, N_Vector x, N_Vector z);
 static void nvSetDeviceArrayPointer_Cuda(sunrealtype* d_vdata_1d, N_Vector v);
 static void nvSetHostArrayPointer_Cuda(sunrealtype* h_vdata_1d, N_Vector v);
-static sunrealtype nvWL2Norm_Cuda(N_Vector x, N_Vector w);
-static sunrealtype nvWSqrSumLocal_Cuda(N_Vector x, N_Vector w);
-static sunrealtype nvWSqrSumMaskLocal_Cuda(N_Vector x, N_Vector w, N_Vector id);
-static SUNErrCode nvWrmsNormMaskVectorArray_Cuda(int nvec, N_Vector* X,
-                                                 N_Vector* W, N_Vector id,
-                                                 sunrealtype* nrm);
-static sunrealtype nvWrmsNormMask_Cuda(N_Vector x, N_Vector w, N_Vector id);
-static SUNErrCode nvWrmsNormVectorArray_Cuda(int nvec, N_Vector* X, N_Vector* W,
-                                             sunrealtype* nrm);
-static sunrealtype nvWrmsNorm_Cuda(N_Vector x, N_Vector w);
 
 } // extern "C"
 
 // Allocate vector data
 static int AllocateData(N_Vector v);
 
-// Reduction buffer functions
-static int InitializeDeviceCounter(N_Vector v);
-static int FreeDeviceCounter(N_Vector v);
-static int InitializeReductionBuffer(N_Vector v, sunrealtype value, size_t n = 1);
-static void FreeReductionBuffer(N_Vector v);
-static int CopyReductionBufferFromDevice(N_Vector v, size_t n = 1);
-
-// Fused operation buffer functions
-static int FusedBuffer_Init(N_Vector v, int nreal, int nptr);
-static int FusedBuffer_CopyRealArray(N_Vector v, sunrealtype* r_data, int nval,
-                                     sunrealtype** shortcut);
-static int FusedBuffer_CopyPtrArray1D(N_Vector v, N_Vector* X, int nvec,
-                                      sunrealtype*** shortcut);
-static int FusedBuffer_CopyPtrArray2D(N_Vector v, N_Vector** X, int nvec,
-                                      int nsum, sunrealtype*** shortcut);
-static int FusedBuffer_CopyToDevice(N_Vector v);
-static int FusedBuffer_Free(N_Vector v);
-
-// Kernel launch parameters
-static int GetKernelParameters(N_Vector v, sunbooleantype reduction,
-                               size_t& grid, size_t& block, size_t& shMemSize,
-                               cudaStream_t& stream, size_t n = 0);
-static int GetKernelParameters(N_Vector v, sunbooleantype reduction,
-                               size_t& grid, size_t& block, size_t& shMemSize,
-                               cudaStream_t& stream, bool& atomic, size_t n = 0);
-static void PostKernelLaunch();
-
 /*
  * Macro definitions
  */
 
-// Macros to access vector content
-#define NVEC_CUDA_CONTENT(x) ((N_VectorContent_Cuda)(x->content))
-#define NVEC_CUDA_MEMSIZE(x) \
-  (NVEC_CUDA_CONTENT(x)->length * sizeof(sunrealtype))
-#define NVEC_CUDA_MEMHELP(x) (NVEC_CUDA_CONTENT(x)->mem_helper)
-#define NVEC_CUDA_HDATAp(x)  ((sunrealtype*)NVEC_CUDA_CONTENT(x)->host_data->ptr)
-#define NVEC_CUDA_DDATAp(x) \
-  ((sunrealtype*)NVEC_CUDA_CONTENT(x)->device_data->ptr)
-#define NVEC_CUDA_STREAM(x) (NVEC_CUDA_CONTENT(x)->stream_exec_policy->stream())
-
-// Macros to access vector private content
-#define NVEC_CUDA_PRIVATE(x) \
-  ((N_PrivateVectorContent_Cuda)(NVEC_CUDA_CONTENT(x)->priv))
-#define NVEC_CUDA_HBUFFERp(x) \
-  ((sunrealtype*)NVEC_CUDA_PRIVATE(x)->reduce_buffer_host->ptr)
-#define NVEC_CUDA_DBUFFERp(x) \
-  ((sunrealtype*)NVEC_CUDA_PRIVATE(x)->reduce_buffer_dev->ptr)
-#define NVEC_CUDA_DCOUNTERp(x) \
-  ((unsigned int*)NVEC_CUDA_PRIVATE(x)->device_counter->ptr)
-
-/*
- * Private structure definition
- */
-
-struct N_PrivateVectorContent_Cuda_
+// Precision-aware capability and byte-size helpers
+static inline bool cudaIsCompiledPrecision(SUNPrecision precision)
 {
-  sunbooleantype use_managed_mem; /* do data pointers use managed memory */
+  return sundials::precision::contains<
+    sundials::precision::compiled::nvector_cuda>(precision);
+}
 
-  // reduction workspace
-  SUNMemory device_counter; // device memory for a counter (used in LDS reductions)
-  SUNMemory reduce_buffer_dev;  // device memory for reductions
-  SUNMemory reduce_buffer_host; // host memory for reductions
-  size_t reduce_buffer_bytes;   // current size of reduction buffers
+static sunbooleantype nvSupportsPrecision_Cuda(N_Vector, SUNPrecision precision)
+{
+  return cudaIsCompiledPrecision(precision) ? SUNTRUE : SUNFALSE;
+}
 
-  // fused op workspace
-  SUNMemory fused_buffer_dev;  // device memory for fused ops
-  SUNMemory fused_buffer_host; // host memory for fused ops
-  size_t fused_buffer_bytes;   // current size of the buffers
-  size_t fused_buffer_offset;  // current offset into the buffer
-};
+static void cudaReportUncompiledPrecision(SUNPrecision precision,
+                                          const char* func, SUNContext sunctx)
+{
+  char req_buf[32], msg[256];
+  std::snprintf(msg, sizeof(msg),
+                "Requested CUDA storage precision %s is not compiled in "
+                "(configure with -DSUNDIALS_PRECISIONS=... or "
+                "-DSUNDIALS_NVECTOR_CUDA_PRECISIONS=...)",
+                sunPrecisionName(sunctx, precision, req_buf, sizeof(req_buf)));
+  SUNHandleErrWithMsg(__LINE__, func, __FILE__, msg, SUN_ERR_ARG_INCOMPATIBLE,
+                      sunctx);
+}
 
-typedef struct N_PrivateVectorContent_Cuda_* N_PrivateVectorContent_Cuda;
+#ifdef SUNDIALS_NVECTOR_CUDA_MULTI_FORMAT
+static inline size_t cudaElementBytes(SUNPrecision precision)
+{
+  switch (precision)
+  {
+  case SUN_PRECISION_SINGLE: return sizeof(float);
+  case SUN_PRECISION_DOUBLE: return sizeof(double);
+  case SUN_PRECISION_EXTENDED: return sizeof(long double);
+  case SUN_PRECISION_COMPLEX_SINGLE: return 2 * sizeof(float);
+  case SUN_PRECISION_COMPLEX_DOUBLE: return 2 * sizeof(double);
+  case SUN_PRECISION_COMPLEX_EXTENDED: return 2 * sizeof(long double);
+  default: return 0;
+  }
+}
+#endif
+
+static inline SUNErrCode cudaStorageBytes(sunindextype length,
+                                          SUNPrecision precision,
+                                          size_t* bytes_out)
+{
+  size_t elem_bytes = sizeof(sunrealtype);
+  if (precision != SUN_PRECISION_WORKING)
+  {
+#ifdef SUNDIALS_NVECTOR_CUDA_MULTI_FORMAT
+    if (!cudaIsCompiledPrecision(precision)) { return SUN_ERR_ARG_INCOMPATIBLE; }
+    elem_bytes = cudaElementBytes(precision);
+    if (elem_bytes == 0) { return SUN_ERR_ARG_INCOMPATIBLE; }
+#else
+    return SUN_ERR_ARG_INCOMPATIBLE;
+#endif
+  }
+
+  constexpr auto limit =
+    std::min<std::uintmax_t>(std::numeric_limits<sunindextype>::max(),
+                             std::numeric_limits<size_t>::max());
+  if (length < 0 ||
+      static_cast<std::uintmax_t>(length) > limit / elem_bytes)
+  {
+    return SUN_ERR_ARG_OUTOFRANGE;
+  }
+
+  if (bytes_out != NULL)
+  {
+    *bytes_out = static_cast<size_t>(length) * elem_bytes;
+  }
+  return SUN_SUCCESS;
+}
+
+static inline size_t cudaVectorMemBytes(N_Vector x)
+{
+  if (!x || !x->content) { return 0; }
+  size_t bytes = 0;
+  if (cudaStorageBytes(NVEC_CUDA_CONTENT(x)->length, nvGetPrecision_Cuda(x),
+                       &bytes) != SUN_SUCCESS)
+  {
+    return 0;
+  }
+  return bytes;
+}
+
+static inline void* cudaQueueOrNull(N_Vector v)
+{
+  if (!v || !v->content || !NVEC_CUDA_CONTENT(v)->stream_exec_policy)
+  {
+    return NULL;
+  }
+  return (void*)NVEC_CUDA_STREAM(v);
+}
+
+// Macros to access vector content
+#define NVEC_CUDA_MEMSIZE(x) (cudaVectorMemBytes(x))
+#define NVEC_CUDA_MEMHELP(x) (NVEC_CUDA_CONTENT(x)->mem_helper)
 
 /* Default policies to clone */
 ThreadDirectExecPolicy DEFAULT_STREAMING_EXECPOLICY(256);
@@ -225,52 +310,89 @@ N_Vector N_VNewEmpty_Cuda(SUNContext sunctx)
   /* Attach operations */
 
   /* constructors, destructors, and utility operations */
-  v->ops->nvgetvectorid           = nvGetVectorID_Cuda;
-  v->ops->nvclone                 = nvClone_Cuda;
-  v->ops->nvcloneempty            = nvCloneEmpty_Cuda;
-  v->ops->nvdestroy               = nvDestroy_Cuda;
-  v->ops->nvgetlength             = nvGetLength_Cuda;
-  v->ops->nvgetarraypointer       = nvGetHostArrayPointer_Cuda;
-  v->ops->nvgetdevicearraypointer = nvGetDeviceArrayPointer_Cuda;
-  v->ops->nvsetarraypointer       = nvSetHostArrayPointer_Cuda;
-  v->ops->nvsetdevicearraypointer = nvSetDeviceArrayPointer_Cuda;
+  v->ops->nvgetvectorid              = nvGetVectorID_CudaImpl;
+  v->ops->nvclone                    = nvClone_Cuda;
+  v->ops->nvcloneempty               = nvCloneEmpty_Cuda;
+  v->ops->nvdestroy                  = nvDestroy_Cuda;
+  v->ops->nvgetlength                = nvGetLength_Cuda;
+  v->ops->nvgetlocallength           = nvGetLength_Cuda;
+  v->ops->nvgetarraypointer          = nvGetHostArrayPointer_Cuda;
+  v->ops->nvgetdevicearraypointer    = nvGetDeviceArrayPointer_Cuda;
+  v->ops->nvsetarraypointer          = nvSetHostArrayPointer_Cuda;
+  v->ops->nvsetdevicearraypointer    = nvSetDeviceArrayPointer_Cuda;
+  v->ops->nvgetarraypointerraw       = nvGetHostArrayPointerRaw_Cuda;
+  v->ops->nvgetdevicearraypointerraw = nvGetDeviceArrayPointerRaw_Cuda;
+  v->ops->nvsetarraypointerraw       = nvSetHostArrayPointerRaw_Cuda;
+  v->ops->nvsetdevicearraypointerraw = nvSetDeviceArrayPointerRaw_Cuda;
+  v->ops->nvsupportsprecision        = nvSupportsPrecision_Cuda;
 
-  /* standard vector operations */
-  v->ops->nvlinearsum    = nvLinearSum_Cuda;
-  v->ops->nvconst        = nvConst_Cuda;
-  v->ops->nvprod         = nvProd_Cuda;
-  v->ops->nvdiv          = nvDiv_Cuda;
-  v->ops->nvscale        = nvScale_Cuda;
-  v->ops->nvabs          = nvAbs_Cuda;
-  v->ops->nvinv          = nvInv_Cuda;
-  v->ops->nvaddconst     = nvAddConst_Cuda;
-  v->ops->nvdotprodreal      = nvDotProdReal_Cuda;
-  v->ops->nvmaxnorm      = nvMaxNorm_Cuda;
-  v->ops->nvmin          = nvMin_Cuda;
-  v->ops->nvl1norm       = nvL1Norm_Cuda;
-  v->ops->nvinvtest      = nvInvTest_Cuda;
-  v->ops->nvconstrmask   = nvConstrMask_Cuda;
-  v->ops->nvminquotient  = nvMinQuotient_Cuda;
-  v->ops->nvwrmsnormmask = nvWrmsNormMask_Cuda;
-  v->ops->nvwrmsnorm     = nvWrmsNorm_Cuda;
-  v->ops->nvwl2norm      = nvWL2Norm_Cuda;
-  v->ops->nvcompare      = nvCompare_Cuda;
-
-  /* fused and vector array operations are disabled (NULL) by default */
+  /* standard vector operations (unified shared BLAS-1 ops via exec::Cuda) */
+  v->ops->nvlinearsum     = nvLinearSum_Cuda;
+  v->ops->nvconst         = nvConst_Cuda;
+  v->ops->nvprod          = nvProd_Cuda;
+  v->ops->nvdiv           = nvDiv_Cuda;
+  v->ops->nvscale         = nvScale_Cuda;
+  v->ops->nvabs           = nvAbs_Cuda;
+  v->ops->nvinv           = nvInv_Cuda;
+  v->ops->nvaddconst      = nvAddConst_Cuda;
+  v->ops->nvdotprodreal   = nvDotProdReal_Cuda;
+  v->ops->nvdotprodscalar = nvDotProd_Cuda;
+  v->ops->nvmaxnorm       = nvMaxNorm_Cuda;
+  v->ops->nvmin           = nvMin_Cuda;
+  v->ops->nvl1norm        = nvL1Norm_Cuda;
+  v->ops->nvinvtest       = nvInvTest_Cuda;
+  v->ops->nvconstrmask    = nvConstrMask_Cuda;
+  v->ops->nvminquotient   = nvMinQuotient_Cuda;
+  v->ops->nvwrmsnormmask  = nvWrmsNormMask_Cuda;
+  v->ops->nvwrmsnorm      = nvWrmsNorm_Cuda;
+  v->ops->nvwl2norm       = nvWL2Norm_Cuda;
+  v->ops->nvcompare       = nvCompare_Cuda;
 
   /* local reduction operations */
-  v->ops->nvdotprodlocalreal     = nvDotProdReal_Cuda;
-  v->ops->nvmaxnormlocal     = nvMaxNorm_Cuda;
-  v->ops->nvminlocal         = nvMin_Cuda;
-  v->ops->nvl1normlocal      = nvL1Norm_Cuda;
-  v->ops->nvinvtestlocal     = nvInvTest_Cuda;
-  v->ops->nvconstrmasklocal  = nvConstrMask_Cuda;
-  v->ops->nvminquotientlocal = nvMinQuotient_Cuda;
-  v->ops->nvwsqrsumlocal     = nvWSqrSumLocal_Cuda;
-  v->ops->nvwsqrsummasklocal = nvWSqrSumMaskLocal_Cuda;
+  v->ops->nvdotprodlocalreal   = nvDotProdReal_Cuda;
+  v->ops->nvdotprodlocalscalar = nvDotProd_Cuda;
+  v->ops->nvmaxnormlocal       = nvMaxNorm_Cuda;
+  v->ops->nvminlocal           = nvMin_Cuda;
+  v->ops->nvl1normlocal        = nvL1Norm_Cuda;
+  v->ops->nvinvtestlocal       = nvInvTest_Cuda;
+  v->ops->nvconstrmasklocal    = nvConstrMask_Cuda;
+  v->ops->nvminquotientlocal   = nvMinQuotient_Cuda;
+  v->ops->nvwsqrsumlocal       = nvWSqrSumLocal_Cuda;
+  v->ops->nvwsqrsummasklocal   = nvWSqrSumMaskLocal_Cuda;
+
+#ifdef SUNDIALS_NVECTOR_CUDA_MULTI_FORMAT
+  v->ops->nvgetprecision       = nvGetPrecision_Cuda;
+  v->ops->nvclonewithprecision = nvCloneWithPrecision_Cuda;
+  v->ops->nvconvert            = nvConvert_Cuda;
+
+  /* Guarded fused and vector-array ops installed by default in multi-format
+     builds so mixed-precision arrays never fall into generic void loops. */
+  N_VEnableFusedOps_Cuda(v, SUNFALSE);
+
+  /* explicit always-complex operations */
+  v->ops->nvlinearsumcomplex            = nvLinearSumComplex_Cuda;
+  v->ops->nvscalecomplex                = nvScaleComplex_Cuda;
+  v->ops->nvconstcomplex                = nvConstComplex_Cuda;
+  v->ops->nvaddconstcomplex             = nvAddConstComplex_Cuda;
+  v->ops->nvdotprodcomplex              = nvDotProdComplex_Cuda;
+  v->ops->nvdotprodlocalcomplex         = nvDotProdComplex_Cuda;
+  v->ops->nvdotprodmulticomplex         = nvDotProdMultiComplex_Cuda;
+  v->ops->nvdotprodmultilocalcomplex    = nvDotProdMultiComplex_Cuda;
+  v->ops->nvlinearcombinationcomplex    = nvLinearCombinationComplex_Cuda;
+  v->ops->nvscaleaddmulticomplex        = nvScaleAddMultiComplex_Cuda;
+  v->ops->nvlinearsumvectorarraycomplex = nvLinearSumVectorArrayComplex_Cuda;
+  v->ops->nvscalevectorarraycomplex     = nvScaleVectorArrayComplex_Cuda;
+  v->ops->nvconstvectorarraycomplex     = nvConstVectorArrayComplex_Cuda;
+  v->ops->nvscaleaddmultivectorarraycomplex =
+    nvScaleAddMultiVectorArrayComplex_Cuda;
+  v->ops->nvlinearcombinationvectorarraycomplex =
+    nvLinearCombinationVectorArrayComplex_Cuda;
+#else
+  /* fused and vector array operations are disabled (NULL) by default */
 
   /* single buffer reduction operations */
   v->ops->nvdotprodmultilocal = nvDotProdMulti_Cuda;
+#endif
 
   /* XBraid interface operations */
   v->ops->nvbufsize   = nvBufSize_Cuda;
@@ -281,16 +403,16 @@ N_Vector N_VNewEmpty_Cuda(SUNContext sunctx)
   v->ops->nvprint     = nvPrint_Cuda;
   v->ops->nvprintfile = nvPrintFile_Cuda;
 
-  /* Create content */
+  /* Create content (zero-initialized so partial init teardown is safe) */
 
-  v->content = (N_VectorContent_Cuda)malloc(sizeof(N_VectorContent_Cuda_));
+  v->content = (N_VectorContent_Cuda)calloc(1, sizeof(N_VectorContent_Cuda_));
   if (v->content == NULL)
   {
     N_VDestroy(v);
     return (NULL);
   }
 
-  NVEC_CUDA_CONTENT(v)->priv = malloc(sizeof(N_PrivateVectorContent_Cuda_));
+  NVEC_CUDA_CONTENT(v)->priv = calloc(1, sizeof(N_PrivateVectorContent_Cuda_));
   if (NVEC_CUDA_CONTENT(v)->priv == NULL)
   {
     N_VDestroy(v);
@@ -307,125 +429,95 @@ N_Vector N_VNewEmpty_Cuda(SUNContext sunctx)
   NVEC_CUDA_CONTENT(v)->own_helper         = SUNFALSE;
 
   // Initialize private content
-  NVEC_CUDA_PRIVATE(v)->use_managed_mem     = SUNFALSE;
-  NVEC_CUDA_PRIVATE(v)->device_counter      = NULL;
-  NVEC_CUDA_PRIVATE(v)->reduce_buffer_dev   = NULL;
-  NVEC_CUDA_PRIVATE(v)->reduce_buffer_host  = NULL;
-  NVEC_CUDA_PRIVATE(v)->reduce_buffer_bytes = 0;
-  NVEC_CUDA_PRIVATE(v)->fused_buffer_dev    = NULL;
-  NVEC_CUDA_PRIVATE(v)->fused_buffer_host   = NULL;
-  NVEC_CUDA_PRIVATE(v)->fused_buffer_bytes  = 0;
-  NVEC_CUDA_PRIVATE(v)->fused_buffer_offset = 0;
+  NVEC_CUDA_PRIVATE(v)->use_managed_mem = SUNFALSE;
+  NVEC_CUDA_PRIVATE(v)->precision       = SUN_PRECISION_WORKING;
 
   return (v);
 }
 
-N_Vector N_VNew_Cuda(sunindextype length, SUNContext sunctx)
+static N_Vector cudaCreateAllocatingVector(sunindextype length,
+                                           SUNPrecision precision,
+                                           sunbooleantype use_managed_mem,
+                                           sunbooleantype own_helper,
+                                           SUNMemoryHelper helper,
+                                           const char* func, SUNContext sunctx)
 {
-  N_Vector v;
+  if (!cudaIsCompiledPrecision(precision))
+  {
+    cudaReportUncompiledPrecision(precision, func, sunctx);
+    return NULL;
+  }
+  SUNErrCode size_err = cudaStorageBytes(length, precision, NULL);
+  if (size_err != SUN_SUCCESS)
+  {
+    SUNHandleErrWithMsg(__LINE__, func, __FILE__,
+                        "Vector length is negative or overflows storage size",
+                        size_err, sunctx);
+    return NULL;
+  }
+  if (!own_helper &&
+      (helper == NULL || !SUNMemoryHelper_ImplementsRequiredOps(helper)))
+  {
+    SUNHandleErrWithMsg(__LINE__, func, __FILE__, "Invalid memory helper",
+                        SUN_ERR_ARG_CORRUPT, sunctx);
+    return NULL;
+  }
 
-  v = NULL;
-  v = N_VNewEmpty_Cuda(sunctx);
-  if (v == NULL) { return (NULL); }
+  N_Vector v = N_VNewEmpty_Cuda(sunctx);
+  if (v == NULL) { return NULL; }
 
-  NVEC_CUDA_CONTENT(v)->length     = length;
-  NVEC_CUDA_CONTENT(v)->mem_helper = SUNMemoryHelper_Cuda(sunctx);
-  NVEC_CUDA_CONTENT(v)->stream_exec_policy = DEFAULT_STREAMING_EXECPOLICY.clone();
-  NVEC_CUDA_CONTENT(v)->reduce_exec_policy = DEFAULT_REDUCTION_EXECPOLICY.clone();
-  NVEC_CUDA_CONTENT(v)->own_helper      = SUNTRUE;
-  NVEC_CUDA_PRIVATE(v)->use_managed_mem = SUNFALSE;
+  NVEC_CUDA_CONTENT(v)->length = length;
+  NVEC_CUDA_CONTENT(v)->mem_helper =
+    own_helper ? SUNMemoryHelper_Cuda(sunctx) : helper;
+  NVEC_CUDA_CONTENT(v)->own_helper      = own_helper;
+  NVEC_CUDA_PRIVATE(v)->use_managed_mem = use_managed_mem;
+  NVEC_CUDA_PRIVATE(v)->precision       = precision;
 
   if (NVEC_CUDA_MEMHELP(v) == NULL)
   {
-    SUNDIALS_DEBUG_PRINT("ERROR in N_VNew_Cuda: memory helper is NULL\n");
+    SUNDIALS_DEBUG_PRINT("ERROR in cudaCreateAllocatingVector: memory helper is NULL\n");
     N_VDestroy(v);
-    return (NULL);
+    return NULL;
+  }
+
+  NVEC_CUDA_CONTENT(v)->stream_exec_policy = DEFAULT_STREAMING_EXECPOLICY.clone();
+  NVEC_CUDA_CONTENT(v)->reduce_exec_policy = DEFAULT_REDUCTION_EXECPOLICY.clone();
+  if (NVEC_CUDA_CONTENT(v)->stream_exec_policy == NULL ||
+      NVEC_CUDA_CONTENT(v)->reduce_exec_policy == NULL)
+  {
+    N_VDestroy(v);
+    return NULL;
   }
 
   if (AllocateData(v))
   {
     SUNDIALS_DEBUG_PRINT(
-      "ERROR in N_VNew_Cuda: AllocateData returned nonzero\n");
+      "ERROR in cudaCreateAllocatingVector: AllocateData returned nonzero\n");
     N_VDestroy(v);
-    return (NULL);
+    return NULL;
   }
+  return v;
+}
 
-  return (v);
+N_Vector N_VNew_Cuda(sunindextype length, SUNContext sunctx)
+{
+  return cudaCreateAllocatingVector(length, SUN_PRECISION_WORKING, SUNFALSE,
+                                    SUNTRUE, NULL, __func__, sunctx);
 }
 
 N_Vector N_VNewWithMemHelp_Cuda(sunindextype length,
                                 sunbooleantype use_managed_mem,
                                 SUNMemoryHelper helper, SUNContext sunctx)
 {
-  N_Vector v;
-
-  if (helper == NULL)
-  {
-    SUNDIALS_DEBUG_PRINT("ERROR in N_VNewWithMemHelp_Cuda: helper is NULL\n");
-    return (NULL);
-  }
-
-  if (!SUNMemoryHelper_ImplementsRequiredOps(helper))
-  {
-    SUNDIALS_DEBUG_PRINT("ERROR in N_VNewWithMemHelp_Cuda: helper doesn't "
-                         "implement all required ops\n");
-    return (NULL);
-  }
-
-  v = NULL;
-  v = N_VNewEmpty_Cuda(sunctx);
-  if (v == NULL) { return (NULL); }
-
-  NVEC_CUDA_CONTENT(v)->length     = length;
-  NVEC_CUDA_CONTENT(v)->mem_helper = helper;
-  NVEC_CUDA_CONTENT(v)->stream_exec_policy = DEFAULT_STREAMING_EXECPOLICY.clone();
-  NVEC_CUDA_CONTENT(v)->reduce_exec_policy = DEFAULT_REDUCTION_EXECPOLICY.clone();
-  NVEC_CUDA_CONTENT(v)->own_helper      = SUNFALSE;
-  NVEC_CUDA_PRIVATE(v)->use_managed_mem = use_managed_mem;
-
-  if (AllocateData(v))
-  {
-    SUNDIALS_DEBUG_PRINT(
-      "ERROR in N_VNewWithMemHelp_Cuda: AllocateData returned nonzero\n");
-    N_VDestroy(v);
-    return (NULL);
-  }
-
-  return (v);
+  return cudaCreateAllocatingVector(length, SUN_PRECISION_WORKING,
+                                    use_managed_mem, SUNFALSE, helper, __func__,
+                                    sunctx);
 }
 
 N_Vector N_VNewManaged_Cuda(sunindextype length, SUNContext sunctx)
 {
-  N_Vector v;
-
-  v = NULL;
-  v = N_VNewEmpty_Cuda(sunctx);
-  if (v == NULL) { return (NULL); }
-
-  NVEC_CUDA_CONTENT(v)->length = length;
-  NVEC_CUDA_CONTENT(v)->stream_exec_policy = DEFAULT_STREAMING_EXECPOLICY.clone();
-  NVEC_CUDA_CONTENT(v)->reduce_exec_policy = DEFAULT_REDUCTION_EXECPOLICY.clone();
-  NVEC_CUDA_CONTENT(v)->mem_helper      = SUNMemoryHelper_Cuda(sunctx);
-  NVEC_CUDA_CONTENT(v)->own_helper      = SUNTRUE;
-  NVEC_CUDA_PRIVATE(v)->use_managed_mem = SUNTRUE;
-
-  if (NVEC_CUDA_MEMHELP(v) == NULL)
-  {
-    SUNDIALS_DEBUG_PRINT(
-      "ERROR in N_VNewManaged_Cuda: memory helper is NULL\n");
-    N_VDestroy(v);
-    return (NULL);
-  }
-
-  if (AllocateData(v))
-  {
-    SUNDIALS_DEBUG_PRINT(
-      "ERROR in N_VNewManaged_Cuda: AllocateData returned nonzero\n");
-    N_VDestroy(v);
-    return (NULL);
-  }
-
-  return (v);
+  return cudaCreateAllocatingVector(length, SUN_PRECISION_WORKING, SUNTRUE,
+                                    SUNTRUE, NULL, __func__, sunctx);
 }
 
 N_Vector N_VMake_Cuda(sunindextype length, sunrealtype* h_vdata,
@@ -433,20 +525,23 @@ N_Vector N_VMake_Cuda(sunindextype length, sunrealtype* h_vdata,
 {
   N_Vector v;
 
+  SUNErrCode size_err = cudaStorageBytes(length, SUN_PRECISION_WORKING, NULL);
+  if (size_err != SUN_SUCCESS)
+  {
+    SUNHandleErrWithMsg(__LINE__, __func__, __FILE__,
+                        "Vector length is negative or overflows storage size",
+                        size_err, sunctx);
+    return (NULL);
+  }
+
   if (h_vdata == NULL || d_vdata == NULL) { return (NULL); }
 
   v = NULL;
   v = N_VNewEmpty_Cuda(sunctx);
   if (v == NULL) { return (NULL); }
 
-  NVEC_CUDA_CONTENT(v)->length     = length;
-  NVEC_CUDA_CONTENT(v)->mem_helper = SUNMemoryHelper_Cuda(sunctx);
-  NVEC_CUDA_CONTENT(v)->host_data =
-    SUNMemoryHelper_Wrap(NVEC_CUDA_MEMHELP(v), h_vdata, SUNMEMTYPE_HOST);
-  NVEC_CUDA_CONTENT(v)->device_data =
-    SUNMemoryHelper_Wrap(NVEC_CUDA_MEMHELP(v), d_vdata, SUNMEMTYPE_DEVICE);
-  NVEC_CUDA_CONTENT(v)->stream_exec_policy = DEFAULT_STREAMING_EXECPOLICY.clone();
-  NVEC_CUDA_CONTENT(v)->reduce_exec_policy = DEFAULT_REDUCTION_EXECPOLICY.clone();
+  NVEC_CUDA_CONTENT(v)->length          = length;
+  NVEC_CUDA_CONTENT(v)->mem_helper      = SUNMemoryHelper_Cuda(sunctx);
   NVEC_CUDA_CONTENT(v)->own_helper      = SUNTRUE;
   NVEC_CUDA_PRIVATE(v)->use_managed_mem = SUNFALSE;
 
@@ -456,6 +551,20 @@ N_Vector N_VMake_Cuda(sunindextype length, sunrealtype* h_vdata,
     N_VDestroy(v);
     return (NULL);
   }
+
+  NVEC_CUDA_CONTENT(v)->stream_exec_policy = DEFAULT_STREAMING_EXECPOLICY.clone();
+  NVEC_CUDA_CONTENT(v)->reduce_exec_policy = DEFAULT_REDUCTION_EXECPOLICY.clone();
+  if (NVEC_CUDA_CONTENT(v)->stream_exec_policy == NULL ||
+      NVEC_CUDA_CONTENT(v)->reduce_exec_policy == NULL)
+  {
+    N_VDestroy(v);
+    return (NULL);
+  }
+
+  NVEC_CUDA_CONTENT(v)->host_data =
+    SUNMemoryHelper_Wrap(NVEC_CUDA_MEMHELP(v), h_vdata, SUNMEMTYPE_HOST);
+  NVEC_CUDA_CONTENT(v)->device_data =
+    SUNMemoryHelper_Wrap(NVEC_CUDA_MEMHELP(v), d_vdata, SUNMEMTYPE_DEVICE);
 
   if (NVEC_CUDA_CONTENT(v)->device_data == NULL ||
       NVEC_CUDA_CONTENT(v)->host_data == NULL)
@@ -474,20 +583,23 @@ N_Vector N_VMakeManaged_Cuda(sunindextype length, sunrealtype* vdata,
 {
   N_Vector v;
 
+  SUNErrCode size_err = cudaStorageBytes(length, SUN_PRECISION_WORKING, NULL);
+  if (size_err != SUN_SUCCESS)
+  {
+    SUNHandleErrWithMsg(__LINE__, __func__, __FILE__,
+                        "Vector length is negative or overflows storage size",
+                        size_err, sunctx);
+    return (NULL);
+  }
+
   if (vdata == NULL) { return (NULL); }
 
   v = NULL;
   v = N_VNewEmpty_Cuda(sunctx);
   if (v == NULL) { return (NULL); }
 
-  NVEC_CUDA_CONTENT(v)->length     = length;
-  NVEC_CUDA_CONTENT(v)->mem_helper = SUNMemoryHelper_Cuda(sunctx);
-  NVEC_CUDA_CONTENT(v)->host_data  = SUNMemoryHelper_Wrap(NVEC_CUDA_MEMHELP(v),
-                                                          vdata, SUNMEMTYPE_UVM);
-  NVEC_CUDA_CONTENT(v)->device_data =
-    SUNMemoryHelper_Alias(NVEC_CUDA_MEMHELP(v), NVEC_CUDA_CONTENT(v)->host_data);
-  NVEC_CUDA_CONTENT(v)->stream_exec_policy = DEFAULT_STREAMING_EXECPOLICY.clone();
-  NVEC_CUDA_CONTENT(v)->reduce_exec_policy = DEFAULT_REDUCTION_EXECPOLICY.clone();
+  NVEC_CUDA_CONTENT(v)->length          = length;
+  NVEC_CUDA_CONTENT(v)->mem_helper      = SUNMemoryHelper_Cuda(sunctx);
   NVEC_CUDA_CONTENT(v)->own_helper      = SUNTRUE;
   NVEC_CUDA_PRIVATE(v)->use_managed_mem = SUNTRUE;
 
@@ -499,8 +611,18 @@ N_Vector N_VMakeManaged_Cuda(sunindextype length, sunrealtype* vdata,
     return (NULL);
   }
 
-  if (NVEC_CUDA_CONTENT(v)->device_data == NULL ||
-      NVEC_CUDA_CONTENT(v)->host_data == NULL)
+  NVEC_CUDA_CONTENT(v)->stream_exec_policy = DEFAULT_STREAMING_EXECPOLICY.clone();
+  NVEC_CUDA_CONTENT(v)->reduce_exec_policy = DEFAULT_REDUCTION_EXECPOLICY.clone();
+  if (NVEC_CUDA_CONTENT(v)->stream_exec_policy == NULL ||
+      NVEC_CUDA_CONTENT(v)->reduce_exec_policy == NULL)
+  {
+    N_VDestroy(v);
+    return (NULL);
+  }
+
+  NVEC_CUDA_CONTENT(v)->host_data =
+    SUNMemoryHelper_Wrap(NVEC_CUDA_MEMHELP(v), vdata, SUNMEMTYPE_UVM);
+  if (NVEC_CUDA_CONTENT(v)->host_data == NULL)
   {
     SUNDIALS_DEBUG_PRINT(
       "ERROR in N_VMakeManaged_Cuda: SUNMemoryHelper_Wrap returned NULL\n");
@@ -508,7 +630,42 @@ N_Vector N_VMakeManaged_Cuda(sunindextype length, sunrealtype* vdata,
     return (NULL);
   }
 
+  NVEC_CUDA_CONTENT(v)->device_data =
+    SUNMemoryHelper_Alias(NVEC_CUDA_MEMHELP(v), NVEC_CUDA_CONTENT(v)->host_data);
+  if (NVEC_CUDA_CONTENT(v)->device_data == NULL)
+  {
+    SUNDIALS_DEBUG_PRINT(
+      "ERROR in N_VMakeManaged_Cuda: SUNMemoryHelper_Alias returned NULL\n");
+    N_VDestroy(v);
+    return (NULL);
+  }
+
   return (v);
+}
+
+N_Vector N_VNewWithPrecision_Cuda(sunindextype length, SUNPrecision precision,
+                                  SUNContext sunctx)
+{
+  return cudaCreateAllocatingVector(length, precision, SUNFALSE, SUNTRUE, NULL,
+                                    __func__, sunctx);
+}
+
+N_Vector N_VNewManagedWithPrecision_Cuda(sunindextype length,
+                                         SUNPrecision precision,
+                                         SUNContext sunctx)
+{
+  return cudaCreateAllocatingVector(length, precision, SUNTRUE, SUNTRUE, NULL,
+                                    __func__, sunctx);
+}
+
+N_Vector N_VNewWithMemHelpAndPrecision_Cuda(sunindextype length,
+                                            SUNPrecision precision,
+                                            sunbooleantype use_managed_mem,
+                                            SUNMemoryHelper helper,
+                                            SUNContext sunctx)
+{
+  return cudaCreateAllocatingVector(length, precision, use_managed_mem,
+                                    SUNFALSE, helper, __func__, sunctx);
 }
 
 N_Vector N_VMakeWithPrecision_Cuda(sunindextype length, SUNPrecision precision,
@@ -520,18 +677,64 @@ N_Vector N_VMakeWithPrecision_Cuda(sunindextype length, SUNPrecision precision,
   (void)precision;
   (void)h_vdata;
   (void)d_vdata;
-#else
-  if (precision == SUN_PRECISION_WORKING)
-  {
-    return N_VMake_Cuda(length, static_cast<sunrealtype*>(h_vdata),
-                        static_cast<sunrealtype*>(d_vdata), sunctx);
-  }
-#endif
-
   SUNHandleErrWithMsg(__LINE__, __func__, __FILE__,
-                      "CUDA vectors require real working precision storage",
+                      "CUDA vectors require real working builds",
                       SUN_ERR_ARG_INCOMPATIBLE, sunctx);
   return NULL;
+#else
+  if (!cudaIsCompiledPrecision(precision))
+  {
+    cudaReportUncompiledPrecision(precision, __func__, sunctx);
+    return NULL;
+  }
+  SUNErrCode size_err = cudaStorageBytes(length, precision, NULL);
+  if (size_err != SUN_SUCCESS)
+  {
+    SUNHandleErrWithMsg(__LINE__, __func__, __FILE__,
+                        "Vector length is negative or overflows storage size",
+                        size_err, sunctx);
+    return NULL;
+  }
+  if (length > 0 && (h_vdata == NULL || d_vdata == NULL)) { return NULL; }
+
+  N_Vector v = N_VNewEmpty_Cuda(sunctx);
+  if (v == NULL) { return NULL; }
+
+  NVEC_CUDA_CONTENT(v)->length          = length;
+  NVEC_CUDA_CONTENT(v)->mem_helper      = SUNMemoryHelper_Cuda(sunctx);
+  NVEC_CUDA_CONTENT(v)->own_helper      = SUNTRUE;
+  NVEC_CUDA_PRIVATE(v)->use_managed_mem = SUNFALSE;
+  NVEC_CUDA_PRIVATE(v)->precision       = precision;
+  if (NVEC_CUDA_MEMHELP(v) == NULL)
+  {
+    N_VDestroy(v);
+    return NULL;
+  }
+
+  NVEC_CUDA_CONTENT(v)->stream_exec_policy = DEFAULT_STREAMING_EXECPOLICY.clone();
+  NVEC_CUDA_CONTENT(v)->reduce_exec_policy = DEFAULT_REDUCTION_EXECPOLICY.clone();
+  if (NVEC_CUDA_CONTENT(v)->stream_exec_policy == NULL ||
+      NVEC_CUDA_CONTENT(v)->reduce_exec_policy == NULL)
+  {
+    N_VDestroy(v);
+    return NULL;
+  }
+
+  if (length > 0)
+  {
+    NVEC_CUDA_CONTENT(v)->host_data =
+      SUNMemoryHelper_Wrap(NVEC_CUDA_MEMHELP(v), h_vdata, SUNMEMTYPE_HOST);
+    NVEC_CUDA_CONTENT(v)->device_data =
+      SUNMemoryHelper_Wrap(NVEC_CUDA_MEMHELP(v), d_vdata, SUNMEMTYPE_DEVICE);
+    if (NVEC_CUDA_CONTENT(v)->host_data == NULL ||
+        NVEC_CUDA_CONTENT(v)->device_data == NULL)
+    {
+      N_VDestroy(v);
+      return NULL;
+    }
+  }
+  return v;
+#endif
 }
 
 N_Vector N_VMakeManagedWithPrecision_Cuda(sunindextype length,
@@ -542,17 +745,217 @@ N_Vector N_VMakeManagedWithPrecision_Cuda(sunindextype length,
   (void)length;
   (void)precision;
   (void)vdata;
-#else
-  if (precision == SUN_PRECISION_WORKING)
-  {
-    return N_VMakeManaged_Cuda(length, static_cast<sunrealtype*>(vdata), sunctx);
-  }
-#endif
-
   SUNHandleErrWithMsg(__LINE__, __func__, __FILE__,
-                      "CUDA vectors require real working precision storage",
+                      "CUDA vectors require real working builds",
                       SUN_ERR_ARG_INCOMPATIBLE, sunctx);
   return NULL;
+#else
+  if (!cudaIsCompiledPrecision(precision))
+  {
+    cudaReportUncompiledPrecision(precision, __func__, sunctx);
+    return NULL;
+  }
+  SUNErrCode size_err = cudaStorageBytes(length, precision, NULL);
+  if (size_err != SUN_SUCCESS)
+  {
+    SUNHandleErrWithMsg(__LINE__, __func__, __FILE__,
+                        "Vector length is negative or overflows storage size",
+                        size_err, sunctx);
+    return NULL;
+  }
+  if (length > 0 && vdata == NULL) { return NULL; }
+
+  N_Vector v = N_VNewEmpty_Cuda(sunctx);
+  if (v == NULL) { return NULL; }
+
+  NVEC_CUDA_CONTENT(v)->length          = length;
+  NVEC_CUDA_CONTENT(v)->mem_helper      = SUNMemoryHelper_Cuda(sunctx);
+  NVEC_CUDA_CONTENT(v)->own_helper      = SUNTRUE;
+  NVEC_CUDA_PRIVATE(v)->use_managed_mem = SUNTRUE;
+  NVEC_CUDA_PRIVATE(v)->precision       = precision;
+  if (NVEC_CUDA_MEMHELP(v) == NULL)
+  {
+    N_VDestroy(v);
+    return NULL;
+  }
+
+  NVEC_CUDA_CONTENT(v)->stream_exec_policy = DEFAULT_STREAMING_EXECPOLICY.clone();
+  NVEC_CUDA_CONTENT(v)->reduce_exec_policy = DEFAULT_REDUCTION_EXECPOLICY.clone();
+  if (NVEC_CUDA_CONTENT(v)->stream_exec_policy == NULL ||
+      NVEC_CUDA_CONTENT(v)->reduce_exec_policy == NULL)
+  {
+    N_VDestroy(v);
+    return NULL;
+  }
+
+  if (length > 0)
+  {
+    NVEC_CUDA_CONTENT(v)->host_data =
+      SUNMemoryHelper_Wrap(NVEC_CUDA_MEMHELP(v), vdata, SUNMEMTYPE_UVM);
+    if (NVEC_CUDA_CONTENT(v)->host_data == NULL)
+    {
+      N_VDestroy(v);
+      return NULL;
+    }
+    NVEC_CUDA_CONTENT(v)->device_data =
+      SUNMemoryHelper_Alias(NVEC_CUDA_MEMHELP(v),
+                            NVEC_CUDA_CONTENT(v)->host_data);
+    if (NVEC_CUDA_CONTENT(v)->device_data == NULL)
+    {
+      N_VDestroy(v);
+      return NULL;
+    }
+  }
+  return v;
+#endif
+}
+
+static SUNErrCode cudaReplaceSinglePointerRaw(void* data, N_Vector v,
+                                              bool device, const char* func)
+{
+  SUNFunctionBegin(v ? v->sunctx : NULL);
+  SUNErrCode err = SUN_SUCCESS;
+  if (!v || !v->ops || !v->ops->nvgetvectorid || !v->content)
+  {
+    err = SUN_ERR_ARG_CORRUPT;
+  }
+  else if (N_VGetVectorID(v) != SUNDIALS_NVEC_CUDA)
+  {
+    err = SUN_ERR_ARG_WRONGTYPE;
+  }
+  if (err != SUN_SUCCESS)
+  {
+    SUNHandleErrWithMsg(__LINE__, func, __FILE__, NULL, err, SUNCTX_);
+    return err;
+  }
+
+  N_VectorContent_Cuda vc = NVEC_CUDA_CONTENT(v);
+  if (!vc->priv || !vc->mem_helper || !vc->mem_helper->ops ||
+      !vc->mem_helper->ops->dealloc || !vc->stream_exec_policy ||
+      !NVEC_CUDA_STREAM(v))
+  {
+    err = SUN_ERR_ARG_CORRUPT;
+    SUNHandleErrWithMsg(__LINE__, func, __FILE__, NULL, err, SUNCTX_);
+    return err;
+  }
+
+  void* queue        = (void*)NVEC_CUDA_STREAM(v);
+  const bool managed = N_VIsManagedMemory_Cuda(v);
+
+  if (managed)
+  {
+    if (data != NULL)
+    {
+      if (vc->host_data && vc->device_data && vc->host_data->ptr == data &&
+          vc->device_data->ptr == data)
+      {
+        return SUN_SUCCESS;
+      }
+      if (vc->device_data && vc->device_data->ptr == data && !vc->host_data)
+      {
+        SUNMemory new_host = SUNMemoryHelper_Alias(vc->mem_helper,
+                                                   vc->device_data);
+        if (!new_host)
+        {
+          SUNHandleErrWithMsg(__LINE__, func, __FILE__, NULL,
+                              SUN_ERR_MALLOC_FAIL, SUNCTX_);
+          return SUN_ERR_MALLOC_FAIL;
+        }
+        vc->host_data = new_host;
+        return SUN_SUCCESS;
+      }
+      if (vc->host_data && vc->host_data->ptr == data && !vc->device_data)
+      {
+        SUNMemory new_device = SUNMemoryHelper_Alias(vc->mem_helper,
+                                                     vc->host_data);
+        if (!new_device)
+        {
+          SUNHandleErrWithMsg(__LINE__, func, __FILE__, NULL,
+                              SUN_ERR_MALLOC_FAIL, SUNCTX_);
+          return SUN_ERR_MALLOC_FAIL;
+        }
+        vc->device_data = new_device;
+        return SUN_SUCCESS;
+      }
+    }
+    else if (!vc->host_data && !vc->device_data) { return SUN_SUCCESS; }
+
+    SUNMemory new_host   = NULL;
+    SUNMemory new_device = NULL;
+    if (data != NULL)
+    {
+      new_host = SUNMemoryHelper_Wrap(vc->mem_helper, data, SUNMEMTYPE_UVM);
+      if (!new_host) { err = SUN_ERR_MALLOC_FAIL; }
+      if (err == SUN_SUCCESS)
+      {
+        new_device = SUNMemoryHelper_Alias(vc->mem_helper, new_host);
+        if (!new_device) { err = SUN_ERR_MALLOC_FAIL; }
+      }
+    }
+
+    /* Release owning descriptor first so a failed release preserves aliases. */
+    SUNMemory* old_data[2] = {&vc->host_data, &vc->device_data};
+    if (vc->device_data && vc->device_data->own)
+    {
+      old_data[0] = &vc->device_data;
+      old_data[1] = &vc->host_data;
+    }
+    for (int i = 0; i < 2 && err == SUN_SUCCESS; i++)
+    {
+      if (!*old_data[i]) { continue; }
+      err = SUNMemoryHelper_Dealloc(vc->mem_helper, *old_data[i], queue);
+      if (err == SUN_SUCCESS) { *old_data[i] = NULL; }
+    }
+    if (err != SUN_SUCCESS)
+    {
+      (void)SUNMemoryHelper_Dealloc(vc->mem_helper, new_host, queue);
+      (void)SUNMemoryHelper_Dealloc(vc->mem_helper, new_device, queue);
+      SUNHandleErrWithMsg(__LINE__, func, __FILE__, NULL, err, SUNCTX_);
+      return err;
+    }
+
+    vc->host_data   = new_host;
+    vc->device_data = new_device;
+    return SUN_SUCCESS;
+  }
+
+  SUNMemory* target      = device ? &vc->device_data : &vc->host_data;
+  SUNMemoryType mem_type = device ? SUNMEMTYPE_DEVICE : SUNMEMTYPE_HOST;
+
+  if (data != NULL && *target && (*target)->ptr == data) { return SUN_SUCCESS; }
+  if (data == NULL && !*target) { return SUN_SUCCESS; }
+
+  SUNMemory new_mem = NULL;
+  if (data != NULL)
+  {
+    new_mem = SUNMemoryHelper_Wrap(vc->mem_helper, data, mem_type);
+    if (!new_mem) { err = SUN_ERR_MALLOC_FAIL; }
+  }
+
+  if (err == SUN_SUCCESS && *target)
+  {
+    err = SUNMemoryHelper_Dealloc(vc->mem_helper, *target, queue);
+    if (err == SUN_SUCCESS) { *target = NULL; }
+  }
+  if (err != SUN_SUCCESS)
+  {
+    (void)SUNMemoryHelper_Dealloc(vc->mem_helper, new_mem, queue);
+    SUNHandleErrWithMsg(__LINE__, func, __FILE__, NULL, err, SUNCTX_);
+    return err;
+  }
+
+  *target = new_mem;
+  return SUN_SUCCESS;
+}
+
+static SUNErrCode nvSetHostArrayPointerRaw_Cuda(void* h_vdata, N_Vector v)
+{
+  return cudaReplaceSinglePointerRaw(h_vdata, v, false, __func__);
+}
+
+static SUNErrCode nvSetDeviceArrayPointerRaw_Cuda(void* d_vdata, N_Vector v)
+{
+  return cudaReplaceSinglePointerRaw(d_vdata, v, true, __func__);
 }
 
 /* ----------------------------------------------------------------------------
@@ -561,34 +964,42 @@ N_Vector N_VMakeManagedWithPrecision_Cuda(sunindextype length,
 
 void nvSetHostArrayPointer_Cuda(sunrealtype* h_vdata, N_Vector v)
 {
+  if (!cudaRequireWorkingPrecision(v, __func__, true)) { return; }
+
+  N_VectorContent_Cuda vc = NVEC_CUDA_CONTENT(v);
   if (N_VIsManagedMemory_Cuda(v))
   {
-    if (NVEC_CUDA_CONTENT(v)->host_data)
+    if (vc->host_data)
     {
-      NVEC_CUDA_CONTENT(v)->host_data->ptr   = (void*)h_vdata;
-      NVEC_CUDA_CONTENT(v)->device_data->ptr = (void*)h_vdata;
+      vc->host_data->ptr = (void*)h_vdata;
+      if (vc->device_data) { vc->device_data->ptr = (void*)h_vdata; }
+      else if (vc->mem_helper)
+      {
+        vc->device_data = SUNMemoryHelper_Alias(vc->mem_helper, vc->host_data);
+      }
     }
-    else
+    else if (vc->mem_helper)
     {
-      NVEC_CUDA_CONTENT(v)->host_data =
-        SUNMemoryHelper_Wrap(NVEC_CUDA_MEMHELP(v), (void*)h_vdata,
-                             SUNMEMTYPE_UVM);
-      NVEC_CUDA_CONTENT(v)->device_data =
-        SUNMemoryHelper_Alias(NVEC_CUDA_MEMHELP(v),
-                              NVEC_CUDA_CONTENT(v)->host_data);
+      SUNMemory new_host =
+        SUNMemoryHelper_Wrap(vc->mem_helper, (void*)h_vdata, SUNMEMTYPE_UVM);
+      if (new_host)
+      {
+        vc->host_data = new_host;
+        if (vc->device_data) { vc->device_data->ptr = (void*)h_vdata; }
+        else
+        {
+          vc->device_data = SUNMemoryHelper_Alias(vc->mem_helper, new_host);
+        }
+      }
     }
   }
   else
   {
-    if (NVEC_CUDA_CONTENT(v)->host_data)
+    if (vc->host_data) { vc->host_data->ptr = (void*)h_vdata; }
+    else if (vc->mem_helper)
     {
-      NVEC_CUDA_CONTENT(v)->host_data->ptr = (void*)h_vdata;
-    }
-    else
-    {
-      NVEC_CUDA_CONTENT(v)->host_data =
-        SUNMemoryHelper_Wrap(NVEC_CUDA_MEMHELP(v), (void*)h_vdata,
-                             SUNMEMTYPE_HOST);
+      vc->host_data =
+        SUNMemoryHelper_Wrap(vc->mem_helper, (void*)h_vdata, SUNMEMTYPE_HOST);
     }
   }
 }
@@ -599,34 +1010,42 @@ void nvSetHostArrayPointer_Cuda(sunrealtype* h_vdata, N_Vector v)
 
 void nvSetDeviceArrayPointer_Cuda(sunrealtype* d_vdata, N_Vector v)
 {
+  if (!cudaRequireWorkingPrecision(v, __func__, true)) { return; }
+
+  N_VectorContent_Cuda vc = NVEC_CUDA_CONTENT(v);
   if (N_VIsManagedMemory_Cuda(v))
   {
-    if (NVEC_CUDA_CONTENT(v)->device_data)
+    if (vc->device_data)
     {
-      NVEC_CUDA_CONTENT(v)->device_data->ptr = (void*)d_vdata;
-      NVEC_CUDA_CONTENT(v)->host_data->ptr   = (void*)d_vdata;
+      vc->device_data->ptr = (void*)d_vdata;
+      if (vc->host_data) { vc->host_data->ptr = (void*)d_vdata; }
+      else if (vc->mem_helper)
+      {
+        vc->host_data = SUNMemoryHelper_Alias(vc->mem_helper, vc->device_data);
+      }
     }
-    else
+    else if (vc->mem_helper)
     {
-      NVEC_CUDA_CONTENT(v)->device_data =
-        SUNMemoryHelper_Wrap(NVEC_CUDA_MEMHELP(v), (void*)d_vdata,
-                             SUNMEMTYPE_UVM);
-      NVEC_CUDA_CONTENT(v)->host_data =
-        SUNMemoryHelper_Alias(NVEC_CUDA_MEMHELP(v),
-                              NVEC_CUDA_CONTENT(v)->device_data);
+      SUNMemory new_device =
+        SUNMemoryHelper_Wrap(vc->mem_helper, (void*)d_vdata, SUNMEMTYPE_UVM);
+      if (new_device)
+      {
+        vc->device_data = new_device;
+        if (vc->host_data) { vc->host_data->ptr = (void*)d_vdata; }
+        else
+        {
+          vc->host_data = SUNMemoryHelper_Alias(vc->mem_helper, new_device);
+        }
+      }
     }
   }
   else
   {
-    if (NVEC_CUDA_CONTENT(v)->device_data)
+    if (vc->device_data) { vc->device_data->ptr = (void*)d_vdata; }
+    else if (vc->mem_helper)
     {
-      NVEC_CUDA_CONTENT(v)->device_data->ptr = (void*)d_vdata;
-    }
-    else
-    {
-      NVEC_CUDA_CONTENT(v)->device_data =
-        SUNMemoryHelper_Wrap(NVEC_CUDA_MEMHELP(v), (void*)d_vdata,
-                             SUNMEMTYPE_DEVICE);
+      vc->device_data =
+        SUNMemoryHelper_Wrap(vc->mem_helper, (void*)d_vdata, SUNMEMTYPE_DEVICE);
     }
   }
 }
@@ -661,6 +1080,10 @@ SUNErrCode N_VReplaceArrayPointer_Cuda(sunrealtype* h_data, sunrealtype* d_data,
     err = SUN_ERR_ARG_CORRUPT;
   }
   else if (N_VIsManagedMemory_Cuda(v) && h_data != d_data)
+  {
+    err = SUN_ERR_ARG_INCOMPATIBLE;
+  }
+  else if (nvGetPrecision_Cuda(v) != SUN_PRECISION_WORKING)
   {
     err = SUN_ERR_ARG_INCOMPATIBLE;
   }
@@ -736,6 +1159,7 @@ SUNErrCode N_VReplaceArrayPointer_Cuda(sunrealtype* h_data, sunrealtype* d_data,
 
 sunbooleantype N_VIsManagedMemory_Cuda(N_Vector x)
 {
+  if (!x || !x->content || !NVEC_CUDA_CONTENT(x)->priv) { return SUNFALSE; }
   return NVEC_CUDA_PRIVATE(x)->use_managed_mem;
 }
 
@@ -866,6 +1290,10 @@ SUNErrCode N_VCopyFromArray_Cuda(const sunrealtype* data,
   {
     err = SUN_ERR_ARG_INCOMPATIBLE;
   }
+  else if (nvGetPrecision_Cuda(v) != SUN_PRECISION_WORKING)
+  {
+    err = SUN_ERR_ARG_INCOMPATIBLE;
+  }
   if (err == SUN_SUCCESS && vc->length > 0)
   {
     /* The helper consumes the descriptor during the call; only data must
@@ -890,11 +1318,42 @@ SUNErrCode N_VCopyFromArray_Cuda(const sunrealtype* data,
 void N_VCopyToDevice_Cuda(N_Vector x)
 {
   int copy_fail;
+  size_t bytes = 0;
 
-  copy_fail = SUNMemoryHelper_CopyAsync(NVEC_CUDA_MEMHELP(x),
-                                        NVEC_CUDA_CONTENT(x)->device_data,
-                                        NVEC_CUDA_CONTENT(x)->host_data,
-                                        NVEC_CUDA_MEMSIZE(x),
+  if (x == NULL || x->content == NULL || NVEC_CUDA_CONTENT(x)->priv == NULL)
+  {
+    SUNHandleErrWithMsg(__LINE__, __func__, __FILE__, "Invalid CUDA vector",
+                        SUN_ERR_ARG_CORRUPT, x ? x->sunctx : NULL);
+    return;
+  }
+
+  N_VectorContent_Cuda vc = NVEC_CUDA_CONTENT(x);
+  SUNErrCode size_err =
+    cudaStorageBytes(vc->length, nvGetPrecision_Cuda(x), &bytes);
+  if (size_err != SUN_SUCCESS)
+  {
+    SUNHandleErrWithMsg(__LINE__, __func__, __FILE__,
+                        "Vector length is negative or overflows storage size",
+                        size_err, x->sunctx);
+    return;
+  }
+  if (bytes == 0) { return; }
+
+  if (vc->mem_helper == NULL || vc->mem_helper->ops == NULL ||
+      (!vc->mem_helper->ops->copyasync && !vc->mem_helper->ops->copy) ||
+      vc->stream_exec_policy == NULL || NVEC_CUDA_STREAM(x) == NULL ||
+      vc->host_data == NULL || vc->host_data->ptr == NULL ||
+      vc->device_data == NULL || vc->device_data->ptr == NULL)
+  {
+    SUNHandleErrWithMsg(__LINE__, __func__, __FILE__,
+                        "Cannot copy CUDA vector with NULL storage, memory "
+                        "helper, or execution policy",
+                        SUN_ERR_ARG_CORRUPT, x->sunctx);
+    return;
+  }
+
+  copy_fail = SUNMemoryHelper_CopyAsync(vc->mem_helper, vc->device_data,
+                                        vc->host_data, bytes,
                                         (void*)NVEC_CUDA_STREAM(x));
 
   if (copy_fail)
@@ -914,11 +1373,42 @@ void N_VCopyToDevice_Cuda(N_Vector x)
 void N_VCopyFromDevice_Cuda(N_Vector x)
 {
   int copy_fail;
+  size_t bytes = 0;
 
-  copy_fail = SUNMemoryHelper_CopyAsync(NVEC_CUDA_MEMHELP(x),
-                                        NVEC_CUDA_CONTENT(x)->host_data,
-                                        NVEC_CUDA_CONTENT(x)->device_data,
-                                        NVEC_CUDA_MEMSIZE(x),
+  if (x == NULL || x->content == NULL || NVEC_CUDA_CONTENT(x)->priv == NULL)
+  {
+    SUNHandleErrWithMsg(__LINE__, __func__, __FILE__, "Invalid CUDA vector",
+                        SUN_ERR_ARG_CORRUPT, x ? x->sunctx : NULL);
+    return;
+  }
+
+  N_VectorContent_Cuda vc = NVEC_CUDA_CONTENT(x);
+  SUNErrCode size_err =
+    cudaStorageBytes(vc->length, nvGetPrecision_Cuda(x), &bytes);
+  if (size_err != SUN_SUCCESS)
+  {
+    SUNHandleErrWithMsg(__LINE__, __func__, __FILE__,
+                        "Vector length is negative or overflows storage size",
+                        size_err, x->sunctx);
+    return;
+  }
+  if (bytes == 0) { return; }
+
+  if (vc->mem_helper == NULL || vc->mem_helper->ops == NULL ||
+      (!vc->mem_helper->ops->copyasync && !vc->mem_helper->ops->copy) ||
+      vc->stream_exec_policy == NULL || NVEC_CUDA_STREAM(x) == NULL ||
+      vc->host_data == NULL || vc->host_data->ptr == NULL ||
+      vc->device_data == NULL || vc->device_data->ptr == NULL)
+  {
+    SUNHandleErrWithMsg(__LINE__, __func__, __FILE__,
+                        "Cannot copy CUDA vector with NULL storage, memory "
+                        "helper, or execution policy",
+                        SUN_ERR_ARG_CORRUPT, x->sunctx);
+    return;
+  }
+
+  copy_fail = SUNMemoryHelper_CopyAsync(vc->mem_helper, vc->host_data,
+                                        vc->device_data, bytes,
                                         (void*)NVEC_CUDA_STREAM(x));
 
   if (copy_fail)
@@ -945,14 +1435,74 @@ void nvPrintFile_Cuda(N_Vector x, FILE* outfile)
 {
   sunindextype i;
 
+  if (x == NULL || x->content == NULL || NVEC_CUDA_CONTENT(x)->priv == NULL ||
+      outfile == NULL)
+  {
+    SUNHandleErrWithMsg(__LINE__, __func__, __FILE__,
+                        "Cannot print CUDA vector with NULL vector or output "
+                        "file",
+                        SUN_ERR_ARG_CORRUPT, x ? x->sunctx : NULL);
+    return;
+  }
+
+  const sunindextype length = NVEC_CUDA_CONTENT(x)->length;
+  if (length < 0)
+  {
+    SUNHandleErrWithMsg(__LINE__, __func__, __FILE__,
+                        "Vector length must be non-negative",
+                        SUN_ERR_ARG_OUTOFRANGE, x->sunctx);
+    return;
+  }
+  if (length == 0) { return; }
+
+  const void* hptr = nvGetHostArrayPointerRaw_Cuda(x);
+  if (hptr == NULL)
+  {
+    SUNHandleErrWithMsg(__LINE__, __func__, __FILE__,
+                        "Cannot print a CUDA vector without host data",
+                        SUN_ERR_ARG_CORRUPT, x->sunctx);
+    return;
+  }
+
 #ifdef SUNDIALS_DEBUG_PRINTVEC
   N_VCopyFromDevice_Cuda(x);
 #endif
 
-  for (i = 0; i < NVEC_CUDA_CONTENT(x)->length; i++)
+#ifdef SUNDIALS_NVECTOR_CUDA_MULTI_FORMAT
+  const SUNPrecision prec = nvGetPrecision_Cuda(x);
+  if (prec != SUN_PRECISION_WORKING)
   {
-    fprintf(outfile, SUN_FORMAT_E "\n", NVEC_CUDA_HDATAp(x)[i]);
+    for (i = 0; i < length; i++)
+    {
+      const size_t idx = 2 * static_cast<size_t>(i);
+      switch (prec)
+      {
+      case SUN_PRECISION_SINGLE:
+        fprintf(outfile, "% .8e\n",
+                static_cast<double>(static_cast<const float*>(hptr)[i]));
+        break;
+      case SUN_PRECISION_DOUBLE:
+        fprintf(outfile, "% .16e\n", static_cast<const double*>(hptr)[i]);
+        break;
+      case SUN_PRECISION_COMPLEX_SINGLE:
+        fprintf(outfile, "% .8e + i% .8e\n",
+                static_cast<double>(static_cast<const float*>(hptr)[idx]),
+                static_cast<double>(static_cast<const float*>(hptr)[idx + 1]));
+        break;
+      case SUN_PRECISION_COMPLEX_DOUBLE:
+        fprintf(outfile, "% .16e + i% .16e\n",
+                static_cast<const double*>(hptr)[idx],
+                static_cast<const double*>(hptr)[idx + 1]);
+        break;
+      default: break;
+      }
+    }
+    return;
   }
+#endif
+
+  const sunrealtype* rptr = static_cast<const sunrealtype*>(hptr);
+  for (i = 0; i < length; i++) { fprintf(outfile, SUN_FORMAT_E "\n", rptr[i]); }
 
   return;
 }
@@ -967,7 +1517,15 @@ N_Vector nvCloneEmpty_Cuda(N_Vector w)
 {
   N_Vector v;
 
-  if (w == NULL) { return (NULL); }
+  if (w == NULL || w->content == NULL || NVEC_CUDA_CONTENT(w)->priv == NULL)
+  {
+    return (NULL);
+  }
+  if (cudaStorageBytes(NVEC_CUDA_CONTENT(w)->length, nvGetPrecision_Cuda(w),
+                       NULL) != SUN_SUCCESS)
+  {
+    return (NULL);
+  }
 
   /* Create vector */
   v = NULL;
@@ -984,29 +1542,118 @@ N_Vector nvCloneEmpty_Cuda(N_Vector w)
   /* Set content */
   NVEC_CUDA_CONTENT(v)->length          = NVEC_CUDA_CONTENT(w)->length;
   NVEC_CUDA_PRIVATE(v)->use_managed_mem = NVEC_CUDA_PRIVATE(w)->use_managed_mem;
+  NVEC_CUDA_PRIVATE(v)->precision       = NVEC_CUDA_PRIVATE(w)->precision;
 
   return (v);
 }
+
+#ifdef SUNDIALS_NVECTOR_CUDA_MULTI_FORMAT
+static N_Vector nvCloneWithPrecision_Cuda(N_Vector w, SUNPrecision precision)
+{
+  if (w == NULL || w->content == NULL || NVEC_CUDA_CONTENT(w)->priv == NULL)
+  {
+    return NULL;
+  }
+  if (!cudaIsCompiledPrecision(precision))
+  {
+    cudaReportUncompiledPrecision(precision, __func__, w->sunctx);
+    return NULL;
+  }
+
+  N_VectorContent_Cuda wc = NVEC_CUDA_CONTENT(w);
+  if (wc->mem_helper == NULL || wc->stream_exec_policy == NULL ||
+      wc->reduce_exec_policy == NULL)
+  {
+    SUNHandleErrWithMsg(__LINE__, __func__, __FILE__,
+                        "Cannot clone CUDA vector with uninitialized memory "
+                        "helper or execution policy",
+                        SUN_ERR_ARG_CORRUPT, w->sunctx);
+    return NULL;
+  }
+
+  SUNErrCode size_err = cudaStorageBytes(wc->length, precision, NULL);
+  if (size_err != SUN_SUCCESS)
+  {
+    SUNHandleErrWithMsg(__LINE__, __func__, __FILE__,
+                        "Vector length is negative or overflows storage size",
+                        size_err, w->sunctx);
+    return NULL;
+  }
+
+  N_Vector v = nvCloneEmpty_Cuda(w);
+  if (v == NULL) { return NULL; }
+
+  NVEC_CUDA_PRIVATE(v)->precision  = precision;
+  NVEC_CUDA_MEMHELP(v)             = SUNMemoryHelper_Clone(wc->mem_helper);
+  NVEC_CUDA_CONTENT(v)->own_helper = SUNTRUE;
+  if (NVEC_CUDA_MEMHELP(v) == NULL)
+  {
+    N_VDestroy(v);
+    return NULL;
+  }
+
+  NVEC_CUDA_CONTENT(v)->stream_exec_policy = wc->stream_exec_policy->clone();
+  NVEC_CUDA_CONTENT(v)->reduce_exec_policy = wc->reduce_exec_policy->clone();
+  if (NVEC_CUDA_CONTENT(v)->stream_exec_policy == NULL ||
+      NVEC_CUDA_CONTENT(v)->reduce_exec_policy == NULL || AllocateData(v))
+  {
+    N_VDestroy(v);
+    return NULL;
+  }
+
+  return v;
+}
+#endif
 
 N_Vector nvClone_Cuda(N_Vector w)
 {
   N_Vector v;
 
+  if (w == NULL || w->content == NULL || NVEC_CUDA_CONTENT(w)->priv == NULL)
+  {
+    return (NULL);
+  }
+
+  N_VectorContent_Cuda wc = NVEC_CUDA_CONTENT(w);
+  if (wc->mem_helper == NULL || wc->stream_exec_policy == NULL ||
+      wc->reduce_exec_policy == NULL)
+  {
+    SUNHandleErrWithMsg(__LINE__, __func__, __FILE__,
+                        "Cannot clone CUDA vector with uninitialized memory "
+                        "helper or execution policy",
+                        SUN_ERR_ARG_CORRUPT, w->sunctx);
+    return (NULL);
+  }
+
+  SUNErrCode size_err =
+    cudaStorageBytes(wc->length, nvGetPrecision_Cuda(w), NULL);
+  if (size_err != SUN_SUCCESS)
+  {
+    SUNHandleErrWithMsg(__LINE__, __func__, __FILE__,
+                        "Vector length is negative or overflows storage size",
+                        size_err, w->sunctx);
+    return (NULL);
+  }
+
   v = NULL;
   v = nvCloneEmpty_Cuda(w);
   if (v == NULL) { return (NULL); }
 
-  NVEC_CUDA_MEMHELP(v) = SUNMemoryHelper_Clone(NVEC_CUDA_MEMHELP(w));
+  NVEC_CUDA_MEMHELP(v)             = SUNMemoryHelper_Clone(wc->mem_helper);
   NVEC_CUDA_CONTENT(v)->own_helper = SUNTRUE;
-  NVEC_CUDA_CONTENT(v)->stream_exec_policy =
-    NVEC_CUDA_CONTENT(w)->stream_exec_policy->clone();
-  NVEC_CUDA_CONTENT(v)->reduce_exec_policy =
-    NVEC_CUDA_CONTENT(w)->reduce_exec_policy->clone();
-
   if (NVEC_CUDA_MEMHELP(v) == NULL)
   {
     SUNDIALS_DEBUG_PRINT(
       "ERROR in nvClone_Cuda: SUNMemoryHelper_Clone returned NULL\n");
+    N_VDestroy(v);
+    return (NULL);
+  }
+
+  NVEC_CUDA_CONTENT(v)->stream_exec_policy = wc->stream_exec_policy->clone();
+  NVEC_CUDA_CONTENT(v)->reduce_exec_policy = wc->reduce_exec_policy->clone();
+  if (NVEC_CUDA_CONTENT(v)->stream_exec_policy == NULL ||
+      NVEC_CUDA_CONTENT(v)->reduce_exec_policy == NULL)
+  {
     N_VDestroy(v);
     return (NULL);
   }
@@ -1045,34 +1692,53 @@ void nvDestroy_Cuda(N_Vector v)
     return;
   }
 
-  /* free private content */
   vcp = (N_PrivateVectorContent_Cuda)vc->priv;
-  if (vcp != NULL)
-  {
-    /* free items in private content */
-    FreeDeviceCounter(v);
-    FreeReductionBuffer(v);
-    FusedBuffer_Free(v);
-    free(vcp);
-    vc->priv = NULL;
-  }
 
-  /* free items in content */
+  /* free items in content (including reusable reduction scratch) */
   if (NVEC_CUDA_MEMHELP(v))
   {
-    SUNMemoryHelper_Dealloc(NVEC_CUDA_MEMHELP(v), vc->host_data,
-                            (void*)NVEC_CUDA_STREAM(v));
-    vc->host_data = NULL;
-    SUNMemoryHelper_Dealloc(NVEC_CUDA_MEMHELP(v), vc->device_data,
-                            (void*)NVEC_CUDA_STREAM(v));
-    vc->device_data = NULL;
+    void* queue = cudaQueueOrNull(v);
+    if (vc->mem_helper->ops && vc->mem_helper->ops->dealloc)
+    {
+      if (vcp != NULL)
+      {
+        void* rqueue =
+          vc->reduce_exec_policy && vc->reduce_exec_policy->stream()
+            ? static_cast<void*>(
+                const_cast<cudaStream_t*>(vc->reduce_exec_policy->stream()))
+            : queue;
+        for (int s = 0; s < 2; ++s)
+        {
+          if (vcp->scratch[s] != NULL)
+          {
+            SUNMemoryHelper_Dealloc(NVEC_CUDA_MEMHELP(v), vcp->scratch[s],
+                                    rqueue);
+            vcp->scratch[s]       = NULL;
+            vcp->scratch_bytes[s] = 0;
+          }
+        }
+      }
+      SUNMemoryHelper_Dealloc(NVEC_CUDA_MEMHELP(v), vc->host_data, queue);
+      vc->host_data = NULL;
+      SUNMemoryHelper_Dealloc(NVEC_CUDA_MEMHELP(v), vc->device_data, queue);
+      vc->device_data = NULL;
+    }
     if (vc->own_helper) { SUNMemoryHelper_Destroy(vc->mem_helper); }
     vc->mem_helper = NULL;
   }
 
+  /* free private content */
+  if (vcp != NULL)
+  {
+    free(vcp);
+    vc->priv = NULL;
+  }
+
   /* we can delete the exec policies now that we are done with the streams */
   delete vc->stream_exec_policy;
+  vc->stream_exec_policy = NULL;
   delete vc->reduce_exec_policy;
+  vc->reduce_exec_policy = NULL;
 
   /* free content struct */
   free(vc);
@@ -1083,1268 +1749,6 @@ void nvDestroy_Cuda(N_Vector v)
   return;
 }
 
-void nvConst_Cuda(sunrealtype a, N_Vector X)
-{
-  size_t grid, block, shMemSize;
-  cudaStream_t stream;
-
-  if (GetKernelParameters(X, false, grid, block, shMemSize, stream))
-  {
-    SUNDIALS_DEBUG_PRINT(
-      "ERROR in nvConst_Cuda: GetKernelParameters returned nonzero\n");
-  }
-
-  setConstKernel<<<grid, block, shMemSize, stream>>>(a, NVEC_CUDA_DDATAp(X),
-                                                     NVEC_CUDA_CONTENT(X)->length);
-  PostKernelLaunch();
-}
-
-void nvLinearSum_Cuda(sunrealtype a, N_Vector X, sunrealtype b, N_Vector Y,
-                      N_Vector Z)
-{
-  size_t grid, block, shMemSize;
-  cudaStream_t stream;
-
-  if (GetKernelParameters(X, false, grid, block, shMemSize, stream))
-  {
-    SUNDIALS_DEBUG_PRINT(
-      "ERROR in nvLinearSum_Cuda: GetKernelParameters returned nonzero\n");
-  }
-
-  linearSumKernel<<<grid, block, shMemSize, stream>>>(a, NVEC_CUDA_DDATAp(X), b,
-                                                      NVEC_CUDA_DDATAp(Y),
-                                                      NVEC_CUDA_DDATAp(Z),
-                                                      NVEC_CUDA_CONTENT(X)->length);
-  PostKernelLaunch();
-}
-
-void nvProd_Cuda(N_Vector X, N_Vector Y, N_Vector Z)
-{
-  size_t grid, block, shMemSize;
-  cudaStream_t stream;
-
-  if (GetKernelParameters(X, false, grid, block, shMemSize, stream))
-  {
-    SUNDIALS_DEBUG_PRINT(
-      "ERROR in nvProd_Cuda: GetKernelParameters returned nonzero\n");
-  }
-
-  prodKernel<<<grid, block, shMemSize, stream>>>(NVEC_CUDA_DDATAp(X),
-                                                 NVEC_CUDA_DDATAp(Y),
-                                                 NVEC_CUDA_DDATAp(Z),
-                                                 NVEC_CUDA_CONTENT(X)->length);
-  PostKernelLaunch();
-}
-
-void nvDiv_Cuda(N_Vector X, N_Vector Y, N_Vector Z)
-{
-  size_t grid, block, shMemSize;
-  cudaStream_t stream;
-
-  if (GetKernelParameters(X, false, grid, block, shMemSize, stream))
-  {
-    SUNDIALS_DEBUG_PRINT(
-      "ERROR in nvDiv_Cuda: GetKernelParameters returned nonzero\n");
-  }
-
-  divKernel<<<grid, block, shMemSize, stream>>>(NVEC_CUDA_DDATAp(X),
-                                                NVEC_CUDA_DDATAp(Y),
-                                                NVEC_CUDA_DDATAp(Z),
-                                                NVEC_CUDA_CONTENT(X)->length);
-  PostKernelLaunch();
-}
-
-void nvScale_Cuda(sunrealtype a, N_Vector X, N_Vector Z)
-{
-  size_t grid, block, shMemSize;
-  cudaStream_t stream;
-
-  if (GetKernelParameters(X, false, grid, block, shMemSize, stream))
-  {
-    SUNDIALS_DEBUG_PRINT(
-      "ERROR in nvScale_Cuda: GetKernelParameters returned nonzero\n");
-  }
-
-  scaleKernel<<<grid, block, shMemSize, stream>>>(a, NVEC_CUDA_DDATAp(X),
-                                                  NVEC_CUDA_DDATAp(Z),
-                                                  NVEC_CUDA_CONTENT(X)->length);
-  PostKernelLaunch();
-}
-
-void nvAbs_Cuda(N_Vector X, N_Vector Z)
-{
-  size_t grid, block, shMemSize;
-  cudaStream_t stream;
-
-  if (GetKernelParameters(X, false, grid, block, shMemSize, stream))
-  {
-    SUNDIALS_DEBUG_PRINT(
-      "ERROR in nvAbs_Cuda: GetKernelParameters returned nonzero\n");
-  }
-
-  absKernel<<<grid, block, shMemSize, stream>>>(NVEC_CUDA_DDATAp(X),
-                                                NVEC_CUDA_DDATAp(Z),
-                                                NVEC_CUDA_CONTENT(X)->length);
-  PostKernelLaunch();
-}
-
-void nvInv_Cuda(N_Vector X, N_Vector Z)
-{
-  size_t grid, block, shMemSize;
-  cudaStream_t stream;
-
-  if (GetKernelParameters(X, false, grid, block, shMemSize, stream))
-  {
-    SUNDIALS_DEBUG_PRINT(
-      "ERROR in nvInv_Cuda: GetKernelParameters returned nonzero\n");
-  }
-
-  invKernel<<<grid, block, shMemSize, stream>>>(NVEC_CUDA_DDATAp(X),
-                                                NVEC_CUDA_DDATAp(Z),
-                                                NVEC_CUDA_CONTENT(X)->length);
-  PostKernelLaunch();
-}
-
-void nvAddConst_Cuda(N_Vector X, sunrealtype b, N_Vector Z)
-{
-  size_t grid, block, shMemSize;
-  cudaStream_t stream;
-
-  if (GetKernelParameters(X, false, grid, block, shMemSize, stream))
-  {
-    SUNDIALS_DEBUG_PRINT(
-      "ERROR in nvAddConst_Cuda: GetKernelParameters returned nonzero\n");
-  }
-
-  addConstKernel<<<grid, block, shMemSize, stream>>>(b, NVEC_CUDA_DDATAp(X),
-                                                     NVEC_CUDA_DDATAp(Z),
-                                                     NVEC_CUDA_CONTENT(X)->length);
-  PostKernelLaunch();
-}
-
-SUNErrCode nvDotProdReal_Cuda(N_Vector X, N_Vector Y, sunrealtype* result)
-{
-  bool atomic;
-  size_t grid, block, shMemSize;
-  cudaStream_t stream;
-
-  sunrealtype gpu_result = ZERO;
-
-  if (GetKernelParameters(X, true, grid, block, shMemSize, stream, atomic))
-  {
-    SUNDIALS_DEBUG_PRINT(
-      "ERROR in nvDotProdReal_Cuda: GetKernelParameters returned nonzero\n");
-  }
-
-  // When using atomic reductions, we only need one output value
-  const size_t buffer_size = atomic ? 1 : grid;
-  if (InitializeReductionBuffer(X, gpu_result, buffer_size))
-  {
-    SUNDIALS_DEBUG_PRINT(
-      "ERROR in nvDotProdReal_Cuda: InitializeReductionBuffer returned nonzero\n");
-  }
-
-  if (atomic)
-  {
-    dotProdKernel<sunrealtype, sunindextype, GridReducerAtomic>
-      <<<grid, block, shMemSize, stream>>>(NVEC_CUDA_DDATAp(X),
-                                           NVEC_CUDA_DDATAp(Y),
-                                           NVEC_CUDA_DBUFFERp(X),
-                                           NVEC_CUDA_CONTENT(X)->length, nullptr);
-  }
-  else
-  {
-    dotProdKernel<sunrealtype, sunindextype, GridReducerLDS>
-      <<<grid, block, shMemSize, stream>>>(NVEC_CUDA_DDATAp(X),
-                                           NVEC_CUDA_DDATAp(Y),
-                                           NVEC_CUDA_DBUFFERp(X),
-                                           NVEC_CUDA_CONTENT(X)->length,
-                                           NVEC_CUDA_DCOUNTERp(X));
-  }
-  PostKernelLaunch();
-
-  // Get result from the GPU
-  CopyReductionBufferFromDevice(X);
-  gpu_result = NVEC_CUDA_HBUFFERp(X)[0];
-
-  *result = gpu_result;
-  return SUN_SUCCESS;
-}
-
-sunrealtype nvMaxNorm_Cuda(N_Vector X)
-{
-  bool atomic;
-  size_t grid, block, shMemSize;
-  cudaStream_t stream;
-
-  sunrealtype gpu_result = ZERO;
-
-  if (GetKernelParameters(X, true, grid, block, shMemSize, stream, atomic))
-  {
-    SUNDIALS_DEBUG_PRINT(
-      "ERROR in nvMaxNorm_Cuda: GetKernelParameters returned nonzero\n");
-  }
-
-  // When using atomic reductions, we only need one output value
-  const size_t buffer_size = atomic ? 1 : grid;
-  if (InitializeReductionBuffer(X, gpu_result, buffer_size))
-  {
-    SUNDIALS_DEBUG_PRINT(
-      "ERROR in nvMaxNorm_Cuda: InitializeReductionBuffer returned nonzero\n");
-  }
-
-  if (atomic)
-  {
-    maxNormKernel<sunrealtype, sunindextype, GridReducerAtomic>
-      <<<grid, block, shMemSize, stream>>>(NVEC_CUDA_DDATAp(X),
-                                           NVEC_CUDA_DBUFFERp(X),
-                                           NVEC_CUDA_CONTENT(X)->length, nullptr);
-  }
-  else
-  {
-    maxNormKernel<sunrealtype, sunindextype, GridReducerLDS>
-      <<<grid, block, shMemSize, stream>>>(NVEC_CUDA_DDATAp(X),
-                                           NVEC_CUDA_DBUFFERp(X),
-                                           NVEC_CUDA_CONTENT(X)->length,
-                                           NVEC_CUDA_DCOUNTERp(X));
-  }
-
-  PostKernelLaunch();
-
-  // Finish reduction on CPU if there are less than two blocks of data left.
-  CopyReductionBufferFromDevice(X);
-  gpu_result = NVEC_CUDA_HBUFFERp(X)[0];
-
-  return gpu_result;
-}
-
-sunrealtype nvWSqrSumLocal_Cuda(N_Vector X, N_Vector W)
-{
-  bool atomic;
-  size_t grid, block, shMemSize;
-  cudaStream_t stream;
-
-  sunrealtype gpu_result = ZERO;
-
-  if (GetKernelParameters(X, true, grid, block, shMemSize, stream, atomic))
-  {
-    SUNDIALS_DEBUG_PRINT(
-      "ERROR in nvWSqrSumLocal_Cuda: GetKernelParameters returned nonzero\n");
-  }
-
-  const size_t buffer_size = atomic ? 1 : grid;
-  if (InitializeReductionBuffer(X, gpu_result, buffer_size))
-  {
-    SUNDIALS_DEBUG_PRINT("ERROR in nvWSqrSumLocal_Cuda: "
-                         "InitializeReductionBuffer returned nonzero\n");
-  }
-
-  if (atomic)
-  {
-    wL2NormSquareKernel<sunrealtype, sunindextype, GridReducerAtomic>
-      <<<grid, block, shMemSize, stream>>>(NVEC_CUDA_DDATAp(X),
-                                           NVEC_CUDA_DDATAp(W),
-                                           NVEC_CUDA_DBUFFERp(X),
-                                           NVEC_CUDA_CONTENT(X)->length, nullptr);
-  }
-  else
-  {
-    wL2NormSquareKernel<sunrealtype, sunindextype, GridReducerLDS>
-      <<<grid, block, shMemSize, stream>>>(NVEC_CUDA_DDATAp(X),
-                                           NVEC_CUDA_DDATAp(W),
-                                           NVEC_CUDA_DBUFFERp(X),
-                                           NVEC_CUDA_CONTENT(X)->length,
-                                           NVEC_CUDA_DCOUNTERp(X));
-  }
-
-  PostKernelLaunch();
-
-  // Get result from the GPU
-  CopyReductionBufferFromDevice(X);
-  gpu_result = NVEC_CUDA_HBUFFERp(X)[0];
-
-  return gpu_result;
-}
-
-sunrealtype nvWrmsNorm_Cuda(N_Vector X, N_Vector W)
-{
-  const sunrealtype sum = nvWSqrSumLocal_Cuda(X, W);
-  return std::sqrt(sum / NVEC_CUDA_CONTENT(X)->length);
-}
-
-sunrealtype nvWSqrSumMaskLocal_Cuda(N_Vector X, N_Vector W, N_Vector Id)
-{
-  bool atomic;
-  size_t grid, block, shMemSize;
-  cudaStream_t stream;
-
-  sunrealtype gpu_result = ZERO;
-
-  if (GetKernelParameters(X, true, grid, block, shMemSize, stream, atomic))
-  {
-    SUNDIALS_DEBUG_PRINT("ERROR in nvWSqrSumMaskLocal_Cuda: "
-                         "GetKernelParameters returned nonzero\n");
-  }
-
-  const size_t buffer_size = atomic ? 1 : grid;
-  if (InitializeReductionBuffer(X, gpu_result, buffer_size))
-  {
-    SUNDIALS_DEBUG_PRINT("ERROR in nvWSqrSumMaskLocal_Cuda: "
-                         "InitializeReductionBuffer returned nonzero\n");
-  }
-
-  if (atomic)
-  {
-    wL2NormSquareMaskKernel<sunrealtype, sunindextype, GridReducerAtomic>
-      <<<grid, block, shMemSize, stream>>>(NVEC_CUDA_DDATAp(X),
-                                           NVEC_CUDA_DDATAp(W),
-                                           NVEC_CUDA_DDATAp(Id),
-                                           NVEC_CUDA_DBUFFERp(X),
-                                           NVEC_CUDA_CONTENT(X)->length, nullptr);
-  }
-  else
-  {
-    wL2NormSquareMaskKernel<sunrealtype, sunindextype, GridReducerLDS>
-      <<<grid, block, shMemSize, stream>>>(NVEC_CUDA_DDATAp(X),
-                                           NVEC_CUDA_DDATAp(W),
-                                           NVEC_CUDA_DDATAp(Id),
-                                           NVEC_CUDA_DBUFFERp(X),
-                                           NVEC_CUDA_CONTENT(X)->length,
-                                           NVEC_CUDA_DCOUNTERp(X));
-  }
-
-  PostKernelLaunch();
-
-  // Get result from the GPU
-  CopyReductionBufferFromDevice(X);
-  gpu_result = NVEC_CUDA_HBUFFERp(X)[0];
-
-  return gpu_result;
-}
-
-sunrealtype nvWrmsNormMask_Cuda(N_Vector X, N_Vector W, N_Vector Id)
-{
-  const sunrealtype sum = nvWSqrSumMaskLocal_Cuda(X, W, Id);
-  return std::sqrt(sum / NVEC_CUDA_CONTENT(X)->length);
-}
-
-sunrealtype nvMin_Cuda(N_Vector X)
-{
-  bool atomic;
-  size_t grid, block, shMemSize;
-  cudaStream_t stream;
-
-  sunrealtype gpu_result = std::numeric_limits<sunrealtype>::max();
-
-  if (GetKernelParameters(X, true, grid, block, shMemSize, stream, atomic))
-  {
-    SUNDIALS_DEBUG_PRINT(
-      "ERROR in nvMin_Cuda: GetKernelParameters returned nonzero\n");
-  }
-
-  const size_t buffer_size = atomic ? 1 : grid;
-  if (InitializeReductionBuffer(X, gpu_result, buffer_size))
-  {
-    SUNDIALS_DEBUG_PRINT(
-      "ERROR in nvMin_Cuda: InitializeReductionBuffer returned nonzero\n");
-  }
-
-  if (atomic)
-  {
-    findMinKernel<sunrealtype, sunindextype, GridReducerAtomic>
-      <<<grid, block, shMemSize, stream>>>(gpu_result, NVEC_CUDA_DDATAp(X),
-                                           NVEC_CUDA_DBUFFERp(X),
-                                           NVEC_CUDA_CONTENT(X)->length, nullptr);
-  }
-  else
-  {
-    findMinKernel<sunrealtype, sunindextype, GridReducerLDS>
-      <<<grid, block, shMemSize, stream>>>(gpu_result, NVEC_CUDA_DDATAp(X),
-                                           NVEC_CUDA_DBUFFERp(X),
-                                           NVEC_CUDA_CONTENT(X)->length,
-                                           NVEC_CUDA_DCOUNTERp(X));
-  }
-
-  PostKernelLaunch();
-
-  // Get result from the GPU
-  CopyReductionBufferFromDevice(X);
-  gpu_result = NVEC_CUDA_HBUFFERp(X)[0];
-
-  return gpu_result;
-}
-
-sunrealtype nvWL2Norm_Cuda(N_Vector X, N_Vector W)
-{
-  const sunrealtype sum = nvWSqrSumLocal_Cuda(X, W);
-  return std::sqrt(sum);
-}
-
-sunrealtype nvL1Norm_Cuda(N_Vector X)
-{
-  bool atomic;
-  size_t grid, block, shMemSize;
-  cudaStream_t stream;
-
-  sunrealtype gpu_result = ZERO;
-
-  if (GetKernelParameters(X, true, grid, block, shMemSize, stream, atomic))
-  {
-    SUNDIALS_DEBUG_PRINT(
-      "ERROR in nvL1Norm_Cuda: GetKernelParameters returned nonzero\n");
-  }
-
-  const size_t buffer_size = atomic ? 1 : grid;
-  if (InitializeReductionBuffer(X, gpu_result, buffer_size))
-  {
-    SUNDIALS_DEBUG_PRINT(
-      "ERROR in nvL1Norm_Cuda: InitializeReductionBuffer returned nonzero\n");
-  }
-
-  if (atomic)
-  {
-    L1NormKernel<sunrealtype, sunindextype, GridReducerAtomic>
-      <<<grid, block, shMemSize, stream>>>(NVEC_CUDA_DDATAp(X),
-                                           NVEC_CUDA_DBUFFERp(X),
-                                           NVEC_CUDA_CONTENT(X)->length, nullptr);
-  }
-  else
-  {
-    L1NormKernel<sunrealtype, sunindextype, GridReducerLDS>
-      <<<grid, block, shMemSize, stream>>>(NVEC_CUDA_DDATAp(X),
-                                           NVEC_CUDA_DBUFFERp(X),
-                                           NVEC_CUDA_CONTENT(X)->length,
-                                           NVEC_CUDA_DCOUNTERp(X));
-  }
-
-  PostKernelLaunch();
-
-  // Get result from the GPU
-  CopyReductionBufferFromDevice(X);
-  gpu_result = NVEC_CUDA_HBUFFERp(X)[0];
-
-  return gpu_result;
-}
-
-void nvCompare_Cuda(sunrealtype c, N_Vector X, N_Vector Z)
-{
-  size_t grid, block, shMemSize;
-  cudaStream_t stream;
-
-  if (GetKernelParameters(X, false, grid, block, shMemSize, stream))
-  {
-    SUNDIALS_DEBUG_PRINT(
-      "ERROR in nvCompare_Cuda: GetKernelParameters returned nonzero\n");
-  }
-
-  compareKernel<<<grid, block, shMemSize, stream>>>(c, NVEC_CUDA_DDATAp(X),
-                                                    NVEC_CUDA_DDATAp(Z),
-                                                    NVEC_CUDA_CONTENT(X)->length);
-  PostKernelLaunch();
-}
-
-sunbooleantype nvInvTest_Cuda(N_Vector X, N_Vector Z)
-{
-  bool atomic;
-  size_t grid, block, shMemSize;
-  cudaStream_t stream;
-
-  sunrealtype gpu_result = ZERO;
-
-  if (GetKernelParameters(X, true, grid, block, shMemSize, stream, atomic))
-  {
-    SUNDIALS_DEBUG_PRINT(
-      "ERROR in nvInvTest_Cuda: GetKernelParameters returned nonzero\n");
-  }
-
-  const size_t buffer_size = atomic ? 1 : grid;
-  if (InitializeReductionBuffer(X, gpu_result, buffer_size))
-  {
-    SUNDIALS_DEBUG_PRINT(
-      "ERROR in nvInvTest_Cuda: InitializeReductionBuffer returned nonzero\n");
-  }
-
-  if (atomic)
-  {
-    invTestKernel<sunrealtype, sunindextype, GridReducerAtomic>
-      <<<grid, block, shMemSize, stream>>>(NVEC_CUDA_DDATAp(X),
-                                           NVEC_CUDA_DDATAp(Z),
-                                           NVEC_CUDA_DBUFFERp(X),
-                                           NVEC_CUDA_CONTENT(X)->length, nullptr);
-  }
-  else
-  {
-    invTestKernel<sunrealtype, sunindextype, GridReducerLDS>
-      <<<grid, block, shMemSize, stream>>>(NVEC_CUDA_DDATAp(X),
-                                           NVEC_CUDA_DDATAp(Z),
-                                           NVEC_CUDA_DBUFFERp(X),
-                                           NVEC_CUDA_CONTENT(X)->length,
-                                           NVEC_CUDA_DCOUNTERp(X));
-  }
-
-  PostKernelLaunch();
-
-  // Get result from the GPU
-  CopyReductionBufferFromDevice(X);
-  gpu_result = NVEC_CUDA_HBUFFERp(X)[0];
-
-  return (gpu_result < HALF);
-}
-
-sunbooleantype nvConstrMask_Cuda(N_Vector C, N_Vector X, N_Vector M)
-{
-  bool atomic;
-  size_t grid, block, shMemSize;
-  cudaStream_t stream;
-
-  sunrealtype gpu_result = ZERO;
-
-  if (GetKernelParameters(X, true, grid, block, shMemSize, stream, atomic))
-  {
-    SUNDIALS_DEBUG_PRINT(
-      "ERROR in nvConstrMask_Cuda: GetKernelParameters returned nonzero\n");
-  }
-
-  const size_t buffer_size = atomic ? 1 : grid;
-  if (InitializeReductionBuffer(X, gpu_result, buffer_size))
-  {
-    SUNDIALS_DEBUG_PRINT("ERROR in nvConstrMask_Cuda: "
-                         "InitializeReductionBuffer returned nonzero\n");
-  }
-
-  if (atomic)
-  {
-    constrMaskKernel<sunrealtype, sunindextype, GridReducerAtomic>
-      <<<grid, block, shMemSize, stream>>>(NVEC_CUDA_DDATAp(C),
-                                           NVEC_CUDA_DDATAp(X),
-                                           NVEC_CUDA_DDATAp(M),
-                                           NVEC_CUDA_DBUFFERp(X),
-                                           NVEC_CUDA_CONTENT(X)->length, nullptr);
-  }
-  else
-  {
-    constrMaskKernel<sunrealtype, sunindextype, GridReducerLDS>
-      <<<grid, block, shMemSize, stream>>>(NVEC_CUDA_DDATAp(C),
-                                           NVEC_CUDA_DDATAp(X),
-                                           NVEC_CUDA_DDATAp(M),
-                                           NVEC_CUDA_DBUFFERp(X),
-                                           NVEC_CUDA_CONTENT(X)->length,
-                                           NVEC_CUDA_DCOUNTERp(X));
-  }
-
-  PostKernelLaunch();
-
-  // Get result from the GPU
-  CopyReductionBufferFromDevice(X);
-  gpu_result = NVEC_CUDA_HBUFFERp(X)[0];
-
-  return (gpu_result < HALF);
-}
-
-sunrealtype nvMinQuotient_Cuda(N_Vector num, N_Vector denom)
-{
-  bool atomic;
-  size_t grid, block, shMemSize;
-  cudaStream_t stream;
-
-  sunrealtype gpu_result = std::numeric_limits<sunrealtype>::max();
-  ;
-
-  if (GetKernelParameters(num, true, grid, block, shMemSize, stream, atomic))
-  {
-    SUNDIALS_DEBUG_PRINT(
-      "ERROR in nvMinQuotient_Cuda: GetKernelParameters returned nonzero\n");
-  }
-
-  const size_t buffer_size = atomic ? 1 : grid;
-  if (InitializeReductionBuffer(num, gpu_result, buffer_size))
-  {
-    SUNDIALS_DEBUG_PRINT("ERROR in nvMinQuotient_Cuda: "
-                         "InitializeReductionBuffer returned nonzero\n");
-  }
-
-  if (atomic)
-  {
-    minQuotientKernel<sunrealtype, sunindextype, GridReducerAtomic>
-      <<<grid, block, shMemSize, stream>>>(gpu_result, NVEC_CUDA_DDATAp(num),
-                                           NVEC_CUDA_DDATAp(denom),
-                                           NVEC_CUDA_DBUFFERp(num),
-                                           NVEC_CUDA_CONTENT(num)->length,
-                                           nullptr);
-  }
-  else
-  {
-    minQuotientKernel<sunrealtype, sunindextype, GridReducerLDS>
-      <<<grid, block, shMemSize, stream>>>(gpu_result, NVEC_CUDA_DDATAp(num),
-                                           NVEC_CUDA_DDATAp(denom),
-                                           NVEC_CUDA_DBUFFERp(num),
-                                           NVEC_CUDA_CONTENT(num)->length,
-                                           NVEC_CUDA_DCOUNTERp(num));
-  }
-
-  PostKernelLaunch();
-
-  // Get result from the GPU
-  CopyReductionBufferFromDevice(num);
-  gpu_result = NVEC_CUDA_HBUFFERp(num)[0];
-
-  return gpu_result;
-}
-
-/*
- * -----------------------------------------------------------------
- * fused vector operations
- * -----------------------------------------------------------------
- */
-
-SUNErrCode nvLinearCombination_Cuda(int nvec, sunrealtype* c, N_Vector* X,
-                                    N_Vector z)
-{
-  // Fused op workspace shortcuts
-  sunrealtype* cdata  = NULL;
-  sunrealtype** xdata = NULL;
-
-  // Setup the fused op workspace
-  if (FusedBuffer_Init(z, nvec, nvec))
-  {
-    SUNDIALS_DEBUG_PRINT("ERROR in nvLinearCombination_Cuda: FusedBuffer_Init "
-                         "returned nonzero\n");
-    return SUN_ERR_GENERIC;
-  }
-
-  if (FusedBuffer_CopyRealArray(z, c, nvec, &cdata))
-  {
-    SUNDIALS_DEBUG_PRINT("ERROR in nvLinearCombination_Cuda: "
-                         "FusedBuffer_CopyRealArray returned nonzero\n");
-    return SUN_ERR_GENERIC;
-  }
-
-  if (FusedBuffer_CopyPtrArray1D(z, X, nvec, &xdata))
-  {
-    SUNDIALS_DEBUG_PRINT("ERROR in nvLinearCombination_Cuda: "
-                         "FusedBuffer_CopyPtrArray1D returned nonzero\n");
-    return SUN_ERR_GENERIC;
-  }
-
-  if (FusedBuffer_CopyToDevice(z))
-  {
-    SUNDIALS_DEBUG_PRINT("ERROR in nvLinearCombination_Cuda: "
-                         "FusedBuffer_CopyToDevice returned nonzero\n");
-    return SUN_ERR_GENERIC;
-  }
-
-  // Set kernel parameters and launch
-  size_t grid, block, shMemSize;
-  cudaStream_t stream;
-
-  if (GetKernelParameters(X[0], false, grid, block, shMemSize, stream))
-  {
-    SUNDIALS_DEBUG_PRINT("ERROR in nvLinearCombination_Cuda: "
-                         "GetKernelParameters returned nonzero\n");
-    return SUN_ERR_GENERIC;
-  }
-
-  linearCombinationKernel<<<grid, block, shMemSize, stream>>>(nvec, cdata, xdata,
-                                                              NVEC_CUDA_DDATAp(z),
-                                                              NVEC_CUDA_CONTENT(z)
-                                                                ->length);
-  PostKernelLaunch();
-
-  return SUN_SUCCESS;
-}
-
-SUNErrCode nvScaleAddMulti_Cuda(int nvec, sunrealtype* c, N_Vector x,
-                                N_Vector* Y, N_Vector* Z)
-{
-  // Shortcuts to the fused op workspace
-  sunrealtype* cdata  = NULL;
-  sunrealtype** ydata = NULL;
-  sunrealtype** zdata = NULL;
-
-  // Setup the fused op workspace
-  if (FusedBuffer_Init(x, nvec, 2 * nvec))
-  {
-    SUNDIALS_DEBUG_PRINT(
-      "ERROR in nvScaleAddMulti_Cuda: FusedBuffer_Init returned nonzero\n");
-    return SUN_ERR_GENERIC;
-  }
-
-  if (FusedBuffer_CopyRealArray(x, c, nvec, &cdata))
-  {
-    SUNDIALS_DEBUG_PRINT("ERROR in nvScaleAddMulti_Cuda: "
-                         "FusedBuffer_CopyRealArray returned nonzero\n");
-    return SUN_ERR_GENERIC;
-  }
-
-  if (FusedBuffer_CopyPtrArray1D(x, Y, nvec, &ydata))
-  {
-    SUNDIALS_DEBUG_PRINT("ERROR in nvScaleAddMulti_Cuda: "
-                         "FusedBuffer_CopyPtrArray1D returned nonzero\n");
-    return SUN_ERR_GENERIC;
-  }
-
-  if (FusedBuffer_CopyPtrArray1D(x, Z, nvec, &zdata))
-  {
-    SUNDIALS_DEBUG_PRINT("ERROR in nvScaleAddMulti_Cuda: "
-                         "FusedBuffer_CopyPtrArray1D returned nonzero\n");
-    return SUN_ERR_GENERIC;
-  }
-
-  if (FusedBuffer_CopyToDevice(x))
-  {
-    SUNDIALS_DEBUG_PRINT("ERROR in nvScaleAddMulti_Cuda: "
-                         "FusedBuffer_CopyToDevice returned nonzero\n");
-    return SUN_ERR_GENERIC;
-  }
-
-  // Set kernel parameters
-  size_t grid, block, shMemSize;
-  cudaStream_t stream;
-
-  if (GetKernelParameters(x, false, grid, block, shMemSize, stream))
-  {
-    SUNDIALS_DEBUG_PRINT(
-      "ERROR in nvScaleAddMulti_Cuda: GetKernelParameters returned nonzero\n");
-    return SUN_ERR_GENERIC;
-  }
-
-  scaleAddMultiKernel<<<grid, block, shMemSize, stream>>>(nvec, cdata,
-                                                          NVEC_CUDA_DDATAp(x),
-                                                          ydata, zdata,
-                                                          NVEC_CUDA_CONTENT(x)
-                                                            ->length);
-  PostKernelLaunch();
-
-  return SUN_SUCCESS;
-}
-
-SUNErrCode nvDotProdMulti_Cuda(int nvec, N_Vector x, N_Vector* Y,
-                               sunrealtype* dots)
-{
-  // Fused op workspace shortcuts
-  sunrealtype** ydata = NULL;
-
-  // Setup the fused op workspace
-  if (FusedBuffer_Init(x, 0, nvec))
-  {
-    SUNDIALS_DEBUG_PRINT(
-      "ERROR in nvDotProdMulti_Cuda: FusedBuffer_Init returned nonzero\n");
-    return SUN_ERR_GENERIC;
-  }
-
-  if (FusedBuffer_CopyPtrArray1D(x, Y, nvec, &ydata))
-  {
-    SUNDIALS_DEBUG_PRINT("ERROR in nvDotProdMulti_Cuda: "
-                         "FusedBuffer_CopyPtrArray1D returned nonzero\n");
-    return SUN_ERR_GENERIC;
-  }
-
-  if (FusedBuffer_CopyToDevice(x))
-  {
-    SUNDIALS_DEBUG_PRINT("ERROR in nvDotProdMulti_Cuda: "
-                         "FusedBuffer_CopyToDevice returned nonzero\n");
-    return SUN_ERR_GENERIC;
-  }
-
-  // Set kernel parameters
-  size_t grid, block, shMemSize;
-  cudaStream_t stream;
-
-  if (GetKernelParameters(x, false, grid, block, shMemSize, stream))
-  {
-    SUNDIALS_DEBUG_PRINT(
-      "ERROR in nvDotProdMulti_Cuda: GetKernelParameters returned nonzero\n");
-    return SUN_ERR_GENERIC;
-  }
-  grid = nvec;
-
-  if (InitializeReductionBuffer(x, ZERO, nvec))
-  {
-    SUNDIALS_DEBUG_PRINT(
-      "ERROR in nvDotProdReal_Cuda: InitializeReductionBuffer returned nonzero\n");
-  }
-
-  dotProdMultiKernel<sunrealtype, sunindextype, GridReducerAtomic>
-    <<<grid, block, shMemSize, stream>>>(nvec, NVEC_CUDA_DDATAp(x), ydata,
-                                         NVEC_CUDA_DBUFFERp(x),
-                                         NVEC_CUDA_CONTENT(x)->length);
-
-  PostKernelLaunch();
-
-  // Get result from the GPU
-  CopyReductionBufferFromDevice(x, nvec);
-  for (int i = 0; i < nvec; ++i) { dots[i] = NVEC_CUDA_HBUFFERp(x)[i]; }
-
-  return SUN_SUCCESS;
-}
-
-/*
- * -----------------------------------------------------------------------------
- * vector array operations
- * -----------------------------------------------------------------------------
- */
-
-SUNErrCode nvLinearSumVectorArray_Cuda(int nvec, sunrealtype a, N_Vector* X,
-                                       sunrealtype b, N_Vector* Y, N_Vector* Z)
-{
-  // Shortcuts to the fused op workspace
-  sunrealtype** xdata = NULL;
-  sunrealtype** ydata = NULL;
-  sunrealtype** zdata = NULL;
-
-  // Setup the fused op workspace
-  if (FusedBuffer_Init(Z[0], 0, 3 * nvec))
-  {
-    SUNDIALS_DEBUG_PRINT("ERROR in nvLinearSumVectorArray_Cuda: "
-                         "FusedBuffer_Init returned nonzero\n");
-    return SUN_ERR_GENERIC;
-  }
-
-  if (FusedBuffer_CopyPtrArray1D(Z[0], X, nvec, &xdata))
-  {
-    SUNDIALS_DEBUG_PRINT("ERROR in nvLinearSumVectorArray_Cuda: "
-                         "FusedBuffer_CopyPtrArray1D returned nonzero\n");
-    return SUN_ERR_GENERIC;
-  }
-
-  if (FusedBuffer_CopyPtrArray1D(Z[0], Y, nvec, &ydata))
-  {
-    SUNDIALS_DEBUG_PRINT("ERROR in nvLinearSumVectorArray_Cuda: "
-                         "FusedBuffer_CopyPtrArray1D returned nonzero\n");
-    return SUN_ERR_GENERIC;
-  }
-
-  if (FusedBuffer_CopyPtrArray1D(Z[0], Z, nvec, &zdata))
-  {
-    SUNDIALS_DEBUG_PRINT("ERROR in nvLinearSumVectorArray_Cuda: "
-                         "FusedBuffer_CopyPtrArray1D returned nonzero\n");
-    return SUN_ERR_GENERIC;
-  }
-
-  if (FusedBuffer_CopyToDevice(Z[0]))
-  {
-    SUNDIALS_DEBUG_PRINT("ERROR in N_VLinaerSumVectorArray_Cuda: "
-                         "FusedBuffer_CopyToDevice returned nonzero\n");
-    return SUN_ERR_GENERIC;
-  }
-
-  // Set kernel parameters
-  size_t grid, block, shMemSize;
-  cudaStream_t stream;
-
-  if (GetKernelParameters(Z[0], false, grid, block, shMemSize, stream))
-  {
-    SUNDIALS_DEBUG_PRINT("ERROR in nvLinearSumVectorArray_Cuda: "
-                         "GetKernelParameters returned nonzero\n");
-    return SUN_ERR_GENERIC;
-  }
-
-  linearSumVectorArrayKernel<<<grid, block, shMemSize, stream>>>(nvec, a, xdata,
-                                                                 b, ydata, zdata,
-                                                                 NVEC_CUDA_CONTENT(
-                                                                   Z[0])
-                                                                   ->length);
-  PostKernelLaunch();
-
-  return SUN_SUCCESS;
-}
-
-SUNErrCode nvScaleVectorArray_Cuda(int nvec, sunrealtype* c, N_Vector* X,
-                                   N_Vector* Z)
-{
-  // Shortcuts to the fused op workspace arrays
-  sunrealtype* cdata  = NULL;
-  sunrealtype** xdata = NULL;
-  sunrealtype** zdata = NULL;
-
-  // Setup the fused op workspace
-  if (FusedBuffer_Init(Z[0], nvec, 2 * nvec))
-  {
-    SUNDIALS_DEBUG_PRINT(
-      "ERROR in nvScaleVectorArray_Cuda: FusedBuffer_Init returned nonzero\n");
-    return SUN_ERR_GENERIC;
-  }
-
-  if (FusedBuffer_CopyRealArray(Z[0], c, nvec, &cdata))
-  {
-    SUNDIALS_DEBUG_PRINT("ERROR in nvScaleVectorArray_Cuda: "
-                         "FusedBuffer_CopyRealArray returned nonzero\n");
-    return SUN_ERR_GENERIC;
-  }
-
-  if (FusedBuffer_CopyPtrArray1D(Z[0], X, nvec, &xdata))
-  {
-    SUNDIALS_DEBUG_PRINT("ERROR in nvScaleVectorArray_Cuda: "
-                         "FusedBuffer_CopyPtrArray1D returned nonzero\n");
-    return SUN_ERR_GENERIC;
-  }
-
-  if (FusedBuffer_CopyPtrArray1D(Z[0], Z, nvec, &zdata))
-  {
-    SUNDIALS_DEBUG_PRINT("ERROR in nvScaleVectorArray_Cuda: "
-                         "FusedBuffer_CopyPtrArray1D returned nonzero\n");
-    return SUN_ERR_GENERIC;
-  }
-
-  if (FusedBuffer_CopyToDevice(Z[0]))
-  {
-    SUNDIALS_DEBUG_PRINT("ERROR in nvScaleVectorArray_Cuda: "
-                         "FusedBuffer_CopyToDevice returned nonzero\n");
-    return SUN_ERR_GENERIC;
-  }
-
-  // Set kernel parameters
-  size_t grid, block, shMemSize;
-  cudaStream_t stream;
-
-  if (GetKernelParameters(Z[0], false, grid, block, shMemSize, stream))
-  {
-    SUNDIALS_DEBUG_PRINT("ERROR in nvScaleVectorArray_Cuda: "
-                         "GetKernelParameters returned nonzero\n");
-    return SUN_ERR_GENERIC;
-  }
-
-  scaleVectorArrayKernel<<<grid, block, shMemSize, stream>>>(nvec, cdata, xdata,
-                                                             zdata,
-                                                             NVEC_CUDA_CONTENT(
-                                                               Z[0])
-                                                               ->length);
-  PostKernelLaunch();
-
-  return SUN_SUCCESS;
-}
-
-SUNErrCode nvConstVectorArray_Cuda(int nvec, sunrealtype c, N_Vector* Z)
-{
-  // Shortcuts to the fused op workspace arrays
-  sunrealtype** zdata = NULL;
-
-  // Setup the fused op workspace
-  if (FusedBuffer_Init(Z[0], 0, nvec))
-  {
-    SUNDIALS_DEBUG_PRINT(
-      "ERROR in nvConstVectorArray_Cuda: FusedBuffer_Init returned nonzero\n");
-    return SUN_ERR_GENERIC;
-  }
-
-  if (FusedBuffer_CopyPtrArray1D(Z[0], Z, nvec, &zdata))
-  {
-    SUNDIALS_DEBUG_PRINT("ERROR in nvConstVectorArray_Cuda: "
-                         "FusedBuffer_CopyPtrArray1D returned nonzero\n");
-    return SUN_ERR_GENERIC;
-  }
-
-  if (FusedBuffer_CopyToDevice(Z[0]))
-  {
-    SUNDIALS_DEBUG_PRINT("ERROR in nvConstVectorArray_Cuda: "
-                         "FusedBuffer_CopyToDevice returned nonzero\n");
-    return SUN_ERR_GENERIC;
-  }
-
-  // Set kernel parameters
-  size_t grid, block, shMemSize;
-  cudaStream_t stream;
-
-  if (GetKernelParameters(Z[0], false, grid, block, shMemSize, stream))
-  {
-    SUNDIALS_DEBUG_PRINT("ERROR in nvConstVectorArray_Cuda: "
-                         "GetKernelParameters returned nonzero\n");
-    return SUN_ERR_GENERIC;
-  }
-
-  constVectorArrayKernel<<<grid, block, shMemSize, stream>>>(nvec, c, zdata,
-                                                             NVEC_CUDA_CONTENT(
-                                                               Z[0])
-                                                               ->length);
-  PostKernelLaunch();
-
-  return SUN_SUCCESS;
-}
-
-SUNErrCode nvWrmsNormVectorArray_Cuda(int nvec, N_Vector* X, N_Vector* W,
-                                      sunrealtype* norms)
-{
-  // Fused op workspace shortcuts
-  sunrealtype** xdata = NULL;
-  sunrealtype** wdata = NULL;
-
-  // Setup the fused op workspace
-  if (FusedBuffer_Init(W[0], 0, 2 * nvec))
-  {
-    SUNDIALS_DEBUG_PRINT("ERROR in nvWrmsNormVectorArray_Cuda: "
-                         "FusedBuffer_Init returned nonzero\n");
-    return SUN_ERR_GENERIC;
-  }
-
-  if (FusedBuffer_CopyPtrArray1D(W[0], X, nvec, &xdata))
-  {
-    SUNDIALS_DEBUG_PRINT("ERROR in nvWrmsNormVectorArray_Cuda: "
-                         "FusedBuffer_CopyPtrArray1D returned nonzero\n");
-    return SUN_ERR_GENERIC;
-  }
-
-  if (FusedBuffer_CopyPtrArray1D(W[0], W, nvec, &wdata))
-  {
-    SUNDIALS_DEBUG_PRINT("ERROR in nvWrmsNormVectorArray_Cuda: "
-                         "FusedBuffer_CopyPtrArray1D returned nonzero\n");
-    return SUN_ERR_GENERIC;
-  }
-
-  if (FusedBuffer_CopyToDevice(W[0]))
-  {
-    SUNDIALS_DEBUG_PRINT("ERROR in nvWrmsNormVectorArray_Cuda: "
-                         "FusedBuffer_CopyToDevice returned nonzero\n");
-    return SUN_ERR_GENERIC;
-  }
-
-  if (InitializeReductionBuffer(W[0], ZERO, nvec))
-  {
-    SUNDIALS_DEBUG_PRINT("ERROR in nvWrmsNormVectorArray_Cuda: "
-                         "InitializeReductionBuffer returned nonzero\n");
-  }
-
-  // Set kernel parameters
-  size_t grid, block, shMemSize;
-  cudaStream_t stream;
-
-  if (GetKernelParameters(W[0], true, grid, block, shMemSize, stream))
-  {
-    SUNDIALS_DEBUG_PRINT("ERROR in nvWrmsNormVectorArray_Cuda: "
-                         "GetKernelParameters returned nonzero\n");
-    return SUN_ERR_GENERIC;
-  }
-  grid = nvec;
-
-  wL2NormSquareVectorArrayKernel<sunrealtype, sunindextype, GridReducerAtomic>
-    <<<grid, block, shMemSize, stream>>>(nvec, xdata, wdata,
-                                         NVEC_CUDA_DBUFFERp(W[0]),
-                                         NVEC_CUDA_CONTENT(W[0])->length);
-  PostKernelLaunch();
-
-  // Get result from the GPU
-  CopyReductionBufferFromDevice(W[0], nvec);
-  for (int i = 0; i < nvec; ++i)
-  {
-    norms[i] =
-      std::sqrt(NVEC_CUDA_HBUFFERp(W[0])[i] / NVEC_CUDA_CONTENT(W[0])->length);
-  }
-
-  return SUN_SUCCESS;
-}
-
-SUNErrCode nvWrmsNormMaskVectorArray_Cuda(int nvec, N_Vector* X, N_Vector* W,
-                                          N_Vector id, sunrealtype* norms)
-{
-  // Fused op workspace shortcuts
-  sunrealtype** xdata = NULL;
-  sunrealtype** wdata = NULL;
-
-  // Setup the fused op workspace
-  if (FusedBuffer_Init(W[0], 0, 2 * nvec))
-  {
-    SUNDIALS_DEBUG_PRINT("ERROR in nvWrmsNormVectorArray_Cuda: "
-                         "FusedBuffer_Init returned nonzero\n");
-    return SUN_ERR_GENERIC;
-  }
-
-  if (FusedBuffer_CopyPtrArray1D(W[0], X, nvec, &xdata))
-  {
-    SUNDIALS_DEBUG_PRINT("ERROR in nvWrmsNormVectorArray_Cuda: "
-                         "FusedBuffer_CopyPtrArray1D returned nonzero\n");
-    return SUN_ERR_GENERIC;
-  }
-
-  if (FusedBuffer_CopyPtrArray1D(W[0], W, nvec, &wdata))
-  {
-    SUNDIALS_DEBUG_PRINT("ERROR in nvWrmsNormVectorArray_Cuda: "
-                         "FusedBuffer_CopyPtrArray1D returned nonzero\n");
-    return SUN_ERR_GENERIC;
-  }
-
-  if (FusedBuffer_CopyToDevice(W[0]))
-  {
-    SUNDIALS_DEBUG_PRINT("ERROR in nvWrmsNormVectorArray_Cuda: "
-                         "FusedBuffer_CopyToDevice returned nonzero\n");
-    return SUN_ERR_GENERIC;
-  }
-
-  if (InitializeReductionBuffer(W[0], ZERO, nvec))
-  {
-    SUNDIALS_DEBUG_PRINT("ERROR in nvWrmsNormVectorArray_Cuda: "
-                         "InitializeReductionBuffer returned nonzero\n");
-  }
-
-  // Set kernel parameters
-  size_t grid, block, shMemSize;
-  cudaStream_t stream;
-
-  if (GetKernelParameters(W[0], true, grid, block, shMemSize, stream))
-  {
-    SUNDIALS_DEBUG_PRINT("ERROR in nvWrmsNormMaskVectorArray_Cuda: "
-                         "GetKernelParameters returned nonzero\n");
-    return SUN_ERR_GENERIC;
-  }
-  grid = nvec;
-
-  wL2NormSquareMaskVectorArrayKernel<sunrealtype, sunindextype, GridReducerAtomic>
-    <<<grid, block, shMemSize, stream>>>(nvec, xdata, wdata, NVEC_CUDA_DDATAp(id),
-                                         NVEC_CUDA_DBUFFERp(W[0]),
-                                         NVEC_CUDA_CONTENT(W[0])->length);
-  PostKernelLaunch();
-
-  // Get result from the GPU
-  CopyReductionBufferFromDevice(W[0], nvec);
-  for (int i = 0; i < nvec; ++i)
-  {
-    norms[i] =
-      std::sqrt(NVEC_CUDA_HBUFFERp(W[0])[i] / NVEC_CUDA_CONTENT(W[0])->length);
-  }
-
-  return SUN_SUCCESS;
-}
-
-SUNErrCode nvScaleAddMultiVectorArray_Cuda(int nvec, int nsum, sunrealtype* c,
-                                           N_Vector* X, N_Vector** Y,
-                                           N_Vector** Z)
-{
-  // Shortcuts to the fused op workspace
-  sunrealtype* cdata  = NULL;
-  sunrealtype** xdata = NULL;
-  sunrealtype** ydata = NULL;
-  sunrealtype** zdata = NULL;
-
-  // Setup the fused op workspace
-  if (FusedBuffer_Init(X[0], nsum, nvec + 2 * nvec * nsum))
-  {
-    SUNDIALS_DEBUG_PRINT("ERROR in N_VScaleAddMultiArray_Cuda: "
-                         "FusedBuffer_Init returned nonzero\n");
-    return SUN_ERR_GENERIC;
-  }
-
-  if (FusedBuffer_CopyRealArray(X[0], c, nsum, &cdata))
-  {
-    SUNDIALS_DEBUG_PRINT("ERROR in N_VScaleAddMultiArray_Cuda: "
-                         "FusedBuffer_CopyRealArray returned nonzero\n");
-    return SUN_ERR_GENERIC;
-  }
-
-  if (FusedBuffer_CopyPtrArray1D(X[0], X, nvec, &xdata))
-  {
-    SUNDIALS_DEBUG_PRINT("ERROR in nvScaleAddMultiVectorArray_Cuda: "
-                         "FusedBuffer_CopyPtrArray1D returned nonzero\n");
-    return SUN_ERR_GENERIC;
-  }
-
-  if (FusedBuffer_CopyPtrArray2D(X[0], Y, nvec, nsum, &ydata))
-  {
-    SUNDIALS_DEBUG_PRINT("ERROR in nvScaleAddMultiVectorArray_Cuda: "
-                         "FusedBuffer_CopyPtrArray2D returned nonzero\n");
-    return SUN_ERR_GENERIC;
-  }
-
-  if (FusedBuffer_CopyPtrArray2D(X[0], Z, nvec, nsum, &zdata))
-  {
-    SUNDIALS_DEBUG_PRINT("ERROR in nvScaleAddMultiVectorArray_Cuda: "
-                         "FusedBuffer_CopyPtrArray2D returned nonzero\n");
-    return SUN_ERR_GENERIC;
-  }
-
-  if (FusedBuffer_CopyToDevice(X[0]))
-  {
-    SUNDIALS_DEBUG_PRINT("ERROR in nvScaleVectorArray_Cuda: "
-                         "FusedBuffer_CopyToDevice returned nonzero\n");
-    return SUN_ERR_GENERIC;
-  }
-
-  // Set kernel parameters
-  size_t grid, block, shMemSize;
-  cudaStream_t stream;
-
-  if (GetKernelParameters(X[0], false, grid, block, shMemSize, stream))
-  {
-    SUNDIALS_DEBUG_PRINT("ERROR in nvScaleAddMultiVectorArray_Cuda: "
-                         "GetKernelParameters returned nonzero\n");
-    return SUN_ERR_GENERIC;
-  }
-
-  scaleAddMultiVectorArrayKernel<<<grid, block, shMemSize, stream>>>(nvec, nsum,
-                                                                     cdata, xdata,
-                                                                     ydata, zdata,
-                                                                     NVEC_CUDA_CONTENT(
-                                                                       X[0])
-                                                                       ->length);
-  PostKernelLaunch();
-
-  return SUN_SUCCESS;
-}
-
-SUNErrCode nvLinearCombinationVectorArray_Cuda(int nvec, int nsum, sunrealtype* c,
-                                               N_Vector** X, N_Vector* Z)
-{
-  // Shortcuts to the fused op workspace arrays
-  sunrealtype* cdata  = NULL;
-  sunrealtype** xdata = NULL;
-  sunrealtype** zdata = NULL;
-
-  // Setup the fused op workspace
-  if (FusedBuffer_Init(Z[0], nsum, nvec + nvec * nsum))
-  {
-    SUNDIALS_DEBUG_PRINT("ERROR in nvLinearCombinationVectorArray_Cuda: "
-                         "FusedBuffer_Init returned nonzero\n");
-    return SUN_ERR_GENERIC;
-  }
-
-  if (FusedBuffer_CopyRealArray(Z[0], c, nsum, &cdata))
-  {
-    SUNDIALS_DEBUG_PRINT("ERROR in nvLinearCombinationVectorArray_Cuda: "
-                         "FusedBuffer_CopyRealArray returned nonzero\n");
-    return SUN_ERR_GENERIC;
-  }
-
-  if (FusedBuffer_CopyPtrArray2D(Z[0], X, nvec, nsum, &xdata))
-  {
-    SUNDIALS_DEBUG_PRINT("ERROR in nvLinearCombinationVectorArray_Cuda: "
-                         "FusedBuffer_CopyPtrArray2D returned nonzero\n");
-    return SUN_ERR_GENERIC;
-  }
-
-  if (FusedBuffer_CopyPtrArray1D(Z[0], Z, nvec, &zdata))
-  {
-    SUNDIALS_DEBUG_PRINT("ERROR in nvLinearCombinationVectorArray_Cuda: "
-                         "FusedBuffer_CopyPtrArray1D returned nonzero\n");
-    return SUN_ERR_GENERIC;
-  }
-
-  if (FusedBuffer_CopyToDevice(Z[0]))
-  {
-    SUNDIALS_DEBUG_PRINT("ERROR in nvLinearCombinationVectorArray_Cuda: "
-                         "FusedBuffer_CopyToDevice returned nonzero\n");
-    return SUN_ERR_GENERIC;
-  }
-
-  // Set kernel parameters
-  size_t grid, block, shMemSize;
-  cudaStream_t stream;
-
-  if (GetKernelParameters(Z[0], false, grid, block, shMemSize, stream))
-  {
-    SUNDIALS_DEBUG_PRINT("ERROR in nvLinearCombinationVectorArray_Cuda: "
-                         "GetKernelParameters returned nonzero\n");
-    return SUN_ERR_GENERIC;
-  }
-
-  linearCombinationVectorArrayKernel<<<grid, block, shMemSize, stream>>>(nvec,
-                                                                         nsum,
-                                                                         cdata,
-                                                                         xdata,
-                                                                         zdata,
-                                                                         NVEC_CUDA_CONTENT(
-                                                                           Z[0])
-                                                                           ->length);
-  PostKernelLaunch();
-
-  return SUN_SUCCESS;
-}
 
 /*
  * -----------------------------------------------------------------
@@ -2354,8 +1758,24 @@ SUNErrCode nvLinearCombinationVectorArray_Cuda(int nvec, int nsum, sunrealtype* 
 
 SUNErrCode nvBufSize_Cuda(N_Vector x, sunindextype* size)
 {
-  if (x == NULL) { return SUN_ERR_GENERIC; }
-  *size = (sunindextype)NVEC_CUDA_MEMSIZE(x);
+  if (x == NULL || x->content == NULL || NVEC_CUDA_CONTENT(x)->priv == NULL ||
+      size == NULL)
+  {
+    return SUN_ERR_ARG_CORRUPT;
+  }
+
+  size_t bytes = 0;
+  SUNErrCode err =
+    cudaStorageBytes(NVEC_CUDA_CONTENT(x)->length, nvGetPrecision_Cuda(x),
+                     &bytes);
+  if (err != SUN_SUCCESS) { return err; }
+  if (static_cast<std::uintmax_t>(bytes) >
+      static_cast<std::uintmax_t>(std::numeric_limits<sunindextype>::max()))
+  {
+    return SUN_ERR_ARG_OUTOFRANGE;
+  }
+
+  *size = static_cast<sunindextype>(bytes);
   return SUN_SUCCESS;
 }
 
@@ -2364,22 +1784,44 @@ SUNErrCode nvBufPack_Cuda(N_Vector x, void* buf)
   int copy_fail = 0;
   cudaError_t cuerr;
 
-  if (x == NULL || buf == NULL) { return SUN_ERR_GENERIC; }
+  if (x == NULL || x->content == NULL || NVEC_CUDA_CONTENT(x)->priv == NULL)
+  {
+    return SUN_ERR_ARG_CORRUPT;
+  }
 
-  SUNMemory buf_mem = SUNMemoryHelper_Wrap(NVEC_CUDA_MEMHELP(x), buf,
+  N_VectorContent_Cuda vc = NVEC_CUDA_CONTENT(x);
+  size_t bytes            = 0;
+  SUNErrCode err =
+    cudaStorageBytes(vc->length, nvGetPrecision_Cuda(x), &bytes);
+  if (err != SUN_SUCCESS) { return err; }
+
+  if (vc->mem_helper == NULL || vc->mem_helper->ops == NULL ||
+      (!vc->mem_helper->ops->copyasync && !vc->mem_helper->ops->copy) ||
+      vc->mem_helper->ops->dealloc == NULL ||
+      vc->stream_exec_policy == NULL || NVEC_CUDA_STREAM(x) == NULL)
+  {
+    return SUN_ERR_ARG_CORRUPT;
+  }
+
+  if (vc->length == 0) { return SUN_SUCCESS; }
+
+  if (buf == NULL || vc->device_data == NULL || vc->device_data->ptr == NULL)
+  {
+    return SUN_ERR_ARG_CORRUPT;
+  }
+
+  SUNMemory buf_mem = SUNMemoryHelper_Wrap(vc->mem_helper, buf,
                                            SUNMEMTYPE_HOST);
-  if (buf_mem == NULL) { return SUN_ERR_GENERIC; }
+  if (buf_mem == NULL) { return SUN_ERR_MALLOC_FAIL; }
 
-  copy_fail = SUNMemoryHelper_CopyAsync(NVEC_CUDA_MEMHELP(x), buf_mem,
-                                        NVEC_CUDA_CONTENT(x)->device_data,
-                                        NVEC_CUDA_MEMSIZE(x),
-                                        (void*)NVEC_CUDA_STREAM(x));
+  void* queue = (void*)NVEC_CUDA_STREAM(x);
+  copy_fail = SUNMemoryHelper_CopyAsync(vc->mem_helper, buf_mem,
+                                        vc->device_data, bytes, queue);
 
   /* we synchronize with respect to the host, but only in this stream */
   cuerr = cudaStreamSynchronize(*NVEC_CUDA_STREAM(x));
 
-  SUNMemoryHelper_Dealloc(NVEC_CUDA_MEMHELP(x), buf_mem,
-                          (void*)NVEC_CUDA_STREAM(x));
+  SUNMemoryHelper_Dealloc(vc->mem_helper, buf_mem, queue);
 
   if (!SUNDIALS_CUDA_VERIFY(cuerr) || copy_fail) { return SUN_ERR_GENERIC; }
   else { return SUN_SUCCESS; }
@@ -2390,22 +1832,44 @@ SUNErrCode nvBufUnpack_Cuda(N_Vector x, void* buf)
   int copy_fail = 0;
   cudaError_t cuerr;
 
-  if (x == NULL || buf == NULL) { return SUN_ERR_GENERIC; }
+  if (x == NULL || x->content == NULL || NVEC_CUDA_CONTENT(x)->priv == NULL)
+  {
+    return SUN_ERR_ARG_CORRUPT;
+  }
 
-  SUNMemory buf_mem = SUNMemoryHelper_Wrap(NVEC_CUDA_MEMHELP(x), buf,
+  N_VectorContent_Cuda vc = NVEC_CUDA_CONTENT(x);
+  size_t bytes            = 0;
+  SUNErrCode err =
+    cudaStorageBytes(vc->length, nvGetPrecision_Cuda(x), &bytes);
+  if (err != SUN_SUCCESS) { return err; }
+
+  if (vc->mem_helper == NULL || vc->mem_helper->ops == NULL ||
+      (!vc->mem_helper->ops->copyasync && !vc->mem_helper->ops->copy) ||
+      vc->mem_helper->ops->dealloc == NULL ||
+      vc->stream_exec_policy == NULL || NVEC_CUDA_STREAM(x) == NULL)
+  {
+    return SUN_ERR_ARG_CORRUPT;
+  }
+
+  if (vc->length == 0) { return SUN_SUCCESS; }
+
+  if (buf == NULL || vc->device_data == NULL || vc->device_data->ptr == NULL)
+  {
+    return SUN_ERR_ARG_CORRUPT;
+  }
+
+  SUNMemory buf_mem = SUNMemoryHelper_Wrap(vc->mem_helper, buf,
                                            SUNMEMTYPE_HOST);
-  if (buf_mem == NULL) { return SUN_ERR_GENERIC; }
+  if (buf_mem == NULL) { return SUN_ERR_MALLOC_FAIL; }
 
-  copy_fail = SUNMemoryHelper_CopyAsync(NVEC_CUDA_MEMHELP(x),
-                                        NVEC_CUDA_CONTENT(x)->device_data,
-                                        buf_mem, NVEC_CUDA_MEMSIZE(x),
-                                        (void*)NVEC_CUDA_STREAM(x));
+  void* queue = (void*)NVEC_CUDA_STREAM(x);
+  copy_fail = SUNMemoryHelper_CopyAsync(vc->mem_helper, vc->device_data,
+                                        buf_mem, bytes, queue);
 
   /* we synchronize with respect to the host, but only in this stream */
   cuerr = cudaStreamSynchronize(*NVEC_CUDA_STREAM(x));
 
-  SUNMemoryHelper_Dealloc(NVEC_CUDA_MEMHELP(x), buf_mem,
-                          (void*)NVEC_CUDA_STREAM(x));
+  SUNMemoryHelper_Dealloc(vc->mem_helper, buf_mem, queue);
 
   if (!SUNDIALS_CUDA_VERIFY(cuerr) || copy_fail) { return SUN_ERR_GENERIC; }
   else { return SUN_SUCCESS; }
@@ -2417,6 +1881,14 @@ SUNErrCode nvBufUnpack_Cuda(N_Vector x, void* buf)
  * -----------------------------------------------------------------
  */
 
+#ifdef SUNDIALS_NVECTOR_CUDA_MULTI_FORMAT
+/* Generic fallbacks cannot preflight mixed arrays or accumulate before a
+   narrow store. Keep guarded callbacks even when fast fused ops are disabled. */
+#define CUDA_FUSED_OPTION(name) (tf ? name##_Cuda : name##_CudaFallback)
+#else
+#define CUDA_FUSED_OPTION(name) (tf ? name##_Cuda : NULL)
+#endif
+
 SUNErrCode N_VEnableFusedOps_Cuda(N_Vector v, sunbooleantype tf)
 {
   /* check that vector is non-NULL */
@@ -2425,40 +1897,23 @@ SUNErrCode N_VEnableFusedOps_Cuda(N_Vector v, sunbooleantype tf)
   /* check that ops structure is non-NULL */
   if (v->ops == NULL) { return SUN_ERR_GENERIC; }
 
-  if (tf)
-  {
-    /* enable all fused vector operations */
-    v->ops->nvlinearcombination = nvLinearCombination_Cuda;
-    v->ops->nvscaleaddmulti     = nvScaleAddMulti_Cuda;
-    v->ops->nvdotprodmulti      = nvDotProdMulti_Cuda;
-    /* enable all vector array operations */
-    v->ops->nvlinearsumvectorarray     = nvLinearSumVectorArray_Cuda;
-    v->ops->nvscalevectorarray         = nvScaleVectorArray_Cuda;
-    v->ops->nvconstvectorarray         = nvConstVectorArray_Cuda;
-    v->ops->nvwrmsnormvectorarray      = nvWrmsNormVectorArray_Cuda;
-    v->ops->nvwrmsnormmaskvectorarray  = nvWrmsNormMaskVectorArray_Cuda;
-    v->ops->nvscaleaddmultivectorarray = nvScaleAddMultiVectorArray_Cuda;
-    v->ops->nvlinearcombinationvectorarray = nvLinearCombinationVectorArray_Cuda;
-    /* enable single buffer reduction operations */
-    v->ops->nvdotprodmultilocal = nvDotProdMulti_Cuda;
-  }
-  else
-  {
-    /* disable all fused vector operations */
-    v->ops->nvlinearcombination = NULL;
-    v->ops->nvscaleaddmulti     = NULL;
-    v->ops->nvdotprodmulti      = NULL;
-    /* disable all vector array operations */
-    v->ops->nvlinearsumvectorarray         = NULL;
-    v->ops->nvscalevectorarray             = NULL;
-    v->ops->nvconstvectorarray             = NULL;
-    v->ops->nvwrmsnormvectorarray          = NULL;
-    v->ops->nvwrmsnormmaskvectorarray      = NULL;
-    v->ops->nvscaleaddmultivectorarray     = NULL;
-    v->ops->nvlinearcombinationvectorarray = NULL;
-    /* disable single buffer reduction operations */
-    v->ops->nvdotprodmultilocal = NULL;
-  }
+  /* fused vector operations */
+  v->ops->nvlinearcombination = CUDA_FUSED_OPTION(nvLinearCombination);
+  v->ops->nvscaleaddmulti     = CUDA_FUSED_OPTION(nvScaleAddMulti);
+  v->ops->nvdotprodmulti      = CUDA_FUSED_OPTION(nvDotProdMulti);
+  /* vector array operations */
+  v->ops->nvlinearsumvectorarray = CUDA_FUSED_OPTION(nvLinearSumVectorArray);
+  v->ops->nvscalevectorarray     = CUDA_FUSED_OPTION(nvScaleVectorArray);
+  v->ops->nvconstvectorarray     = CUDA_FUSED_OPTION(nvConstVectorArray);
+  v->ops->nvwrmsnormvectorarray  = CUDA_FUSED_OPTION(nvWrmsNormVectorArray);
+  v->ops->nvwrmsnormmaskvectorarray =
+    CUDA_FUSED_OPTION(nvWrmsNormMaskVectorArray);
+  v->ops->nvscaleaddmultivectorarray =
+    CUDA_FUSED_OPTION(nvScaleAddMultiVectorArray);
+  v->ops->nvlinearcombinationvectorarray =
+    CUDA_FUSED_OPTION(nvLinearCombinationVectorArray);
+  /* single buffer reduction operations */
+  v->ops->nvdotprodmultilocal = CUDA_FUSED_OPTION(nvDotProdMulti);
 
   /* return success */
   return SUN_SUCCESS;
@@ -2468,7 +1923,7 @@ SUNErrCode N_VEnableLinearCombination_Cuda(N_Vector v, sunbooleantype tf)
 {
   if (v == NULL) { return SUN_ERR_GENERIC; }
   if (v->ops == NULL) { return SUN_ERR_GENERIC; }
-  v->ops->nvlinearcombination = tf ? nvLinearCombination_Cuda : NULL;
+  v->ops->nvlinearcombination = CUDA_FUSED_OPTION(nvLinearCombination);
   return SUN_SUCCESS;
 }
 
@@ -2476,7 +1931,7 @@ SUNErrCode N_VEnableScaleAddMulti_Cuda(N_Vector v, sunbooleantype tf)
 {
   if (v == NULL) { return SUN_ERR_GENERIC; }
   if (v->ops == NULL) { return SUN_ERR_GENERIC; }
-  v->ops->nvscaleaddmulti = tf ? nvScaleAddMulti_Cuda : NULL;
+  v->ops->nvscaleaddmulti = CUDA_FUSED_OPTION(nvScaleAddMulti);
   return SUN_SUCCESS;
 }
 
@@ -2484,8 +1939,8 @@ SUNErrCode N_VEnableDotProdMulti_Cuda(N_Vector v, sunbooleantype tf)
 {
   if (v == NULL) { return SUN_ERR_GENERIC; }
   if (v->ops == NULL) { return SUN_ERR_GENERIC; }
-  v->ops->nvdotprodmulti      = tf ? nvDotProdMulti_Cuda : NULL;
-  v->ops->nvdotprodmultilocal = tf ? nvDotProdMulti_Cuda : NULL;
+  v->ops->nvdotprodmulti      = CUDA_FUSED_OPTION(nvDotProdMulti);
+  v->ops->nvdotprodmultilocal = CUDA_FUSED_OPTION(nvDotProdMulti);
   return SUN_SUCCESS;
 }
 
@@ -2493,7 +1948,7 @@ SUNErrCode N_VEnableLinearSumVectorArray_Cuda(N_Vector v, sunbooleantype tf)
 {
   if (v == NULL) { return SUN_ERR_GENERIC; }
   if (v->ops == NULL) { return SUN_ERR_GENERIC; }
-  v->ops->nvlinearsumvectorarray = tf ? nvLinearSumVectorArray_Cuda : NULL;
+  v->ops->nvlinearsumvectorarray = CUDA_FUSED_OPTION(nvLinearSumVectorArray);
   return SUN_SUCCESS;
 }
 
@@ -2501,7 +1956,7 @@ SUNErrCode N_VEnableScaleVectorArray_Cuda(N_Vector v, sunbooleantype tf)
 {
   if (v == NULL) { return SUN_ERR_GENERIC; }
   if (v->ops == NULL) { return SUN_ERR_GENERIC; }
-  v->ops->nvscalevectorarray = tf ? nvScaleVectorArray_Cuda : NULL;
+  v->ops->nvscalevectorarray = CUDA_FUSED_OPTION(nvScaleVectorArray);
   return SUN_SUCCESS;
 }
 
@@ -2509,7 +1964,7 @@ SUNErrCode N_VEnableConstVectorArray_Cuda(N_Vector v, sunbooleantype tf)
 {
   if (v == NULL) { return SUN_ERR_GENERIC; }
   if (v->ops == NULL) { return SUN_ERR_GENERIC; }
-  v->ops->nvconstvectorarray = tf ? nvConstVectorArray_Cuda : NULL;
+  v->ops->nvconstvectorarray = CUDA_FUSED_OPTION(nvConstVectorArray);
   return SUN_SUCCESS;
 }
 
@@ -2517,7 +1972,7 @@ SUNErrCode N_VEnableWrmsNormVectorArray_Cuda(N_Vector v, sunbooleantype tf)
 {
   if (v == NULL) { return SUN_ERR_GENERIC; }
   if (v->ops == NULL) { return SUN_ERR_GENERIC; }
-  v->ops->nvwrmsnormvectorarray = tf ? nvWrmsNormVectorArray_Cuda : NULL;
+  v->ops->nvwrmsnormvectorarray = CUDA_FUSED_OPTION(nvWrmsNormVectorArray);
   return SUN_SUCCESS;
 }
 
@@ -2525,7 +1980,8 @@ SUNErrCode N_VEnableWrmsNormMaskVectorArray_Cuda(N_Vector v, sunbooleantype tf)
 {
   if (v == NULL) { return SUN_ERR_GENERIC; }
   if (v->ops == NULL) { return SUN_ERR_GENERIC; }
-  v->ops->nvwrmsnormmaskvectorarray = tf ? nvWrmsNormMaskVectorArray_Cuda : NULL;
+  v->ops->nvwrmsnormmaskvectorarray =
+    CUDA_FUSED_OPTION(nvWrmsNormMaskVectorArray);
   return SUN_SUCCESS;
 }
 
@@ -2533,8 +1989,8 @@ SUNErrCode N_VEnableScaleAddMultiVectorArray_Cuda(N_Vector v, sunbooleantype tf)
 {
   if (v == NULL) { return SUN_ERR_GENERIC; }
   if (v->ops == NULL) { return SUN_ERR_GENERIC; }
-  v->ops->nvscaleaddmultivectorarray = tf ? nvScaleAddMultiVectorArray_Cuda
-                                          : NULL;
+  v->ops->nvscaleaddmultivectorarray =
+    CUDA_FUSED_OPTION(nvScaleAddMultiVectorArray);
   return SUN_SUCCESS;
 }
 
@@ -2544,9 +2000,11 @@ SUNErrCode N_VEnableLinearCombinationVectorArray_Cuda(N_Vector v,
   if (v == NULL) { return SUN_ERR_GENERIC; }
   if (v->ops == NULL) { return SUN_ERR_GENERIC; }
   v->ops->nvlinearcombinationvectorarray =
-    tf ? nvLinearCombinationVectorArray_Cuda : NULL;
+    CUDA_FUSED_OPTION(nvLinearCombinationVectorArray);
   return SUN_SUCCESS;
 }
+
+#undef CUDA_FUSED_OPTION
 
 } // extern "C"
 
@@ -2559,521 +2017,63 @@ static int AllocateData(N_Vector v)
   int alloc_fail                  = 0;
   N_VectorContent_Cuda vc         = NVEC_CUDA_CONTENT(v);
   N_PrivateVectorContent_Cuda vcp = NVEC_CUDA_PRIVATE(v);
+  size_t bytes                    = 0;
 
-  if (nvGetLength_Cuda(v) == 0) { return SUN_SUCCESS; }
+  SUNErrCode size_err =
+    cudaStorageBytes(vc->length, nvGetPrecision_Cuda(v), &bytes);
+  if (size_err != SUN_SUCCESS) { return size_err; }
+  if (bytes == 0) { return SUN_SUCCESS; }
+
+  if (vc->mem_helper == NULL || vc->stream_exec_policy == NULL ||
+      NVEC_CUDA_STREAM(v) == NULL)
+  {
+    return SUN_ERR_ARG_CORRUPT;
+  }
+
+  void* queue = (void*)NVEC_CUDA_STREAM(v);
 
   if (vcp->use_managed_mem)
   {
-    alloc_fail = SUNMemoryHelper_Alloc(NVEC_CUDA_MEMHELP(v), &(vc->device_data),
-                                       NVEC_CUDA_MEMSIZE(v), SUNMEMTYPE_UVM,
-                                       (void*)NVEC_CUDA_STREAM(v));
-    if (alloc_fail)
+    alloc_fail = SUNMemoryHelper_Alloc(vc->mem_helper, &(vc->device_data),
+                                       bytes, SUNMEMTYPE_UVM, queue);
+    if (alloc_fail || vc->device_data == NULL)
     {
       SUNDIALS_DEBUG_PRINT("ERROR in AllocateData: SUNMemoryHelper_Alloc "
                            "failed for SUNMEMTYPE_UVM\n");
+      return SUN_ERR_GENERIC;
     }
-    vc->host_data = SUNMemoryHelper_Alias(NVEC_CUDA_MEMHELP(v), vc->device_data);
+    vc->host_data = SUNMemoryHelper_Alias(vc->mem_helper, vc->device_data);
+    if (vc->host_data == NULL)
+    {
+      SUNDIALS_DEBUG_PRINT("ERROR in AllocateData: SUNMemoryHelper_Alias "
+                           "failed for SUNMEMTYPE_UVM\n");
+      return SUN_ERR_GENERIC;
+    }
   }
   else
   {
-    alloc_fail = SUNMemoryHelper_Alloc(NVEC_CUDA_MEMHELP(v), &(vc->host_data),
-                                       NVEC_CUDA_MEMSIZE(v), SUNMEMTYPE_HOST,
-                                       (void*)NVEC_CUDA_STREAM(v));
-    if (alloc_fail)
+    alloc_fail = SUNMemoryHelper_Alloc(vc->mem_helper, &(vc->host_data), bytes,
+                                       SUNMEMTYPE_HOST, queue);
+    if (alloc_fail || vc->host_data == NULL)
     {
       SUNDIALS_DEBUG_PRINT("ERROR in AllocateData: SUNMemoryHelper_Alloc "
                            "failed to alloc SUNMEMTYPE_HOST\n");
+      return SUN_ERR_GENERIC;
     }
 
-    alloc_fail = SUNMemoryHelper_Alloc(NVEC_CUDA_MEMHELP(v), &(vc->device_data),
-                                       NVEC_CUDA_MEMSIZE(v), SUNMEMTYPE_DEVICE,
-                                       (void*)NVEC_CUDA_STREAM(v));
-    if (alloc_fail)
+    alloc_fail = SUNMemoryHelper_Alloc(vc->mem_helper, &(vc->device_data),
+                                       bytes, SUNMEMTYPE_DEVICE, queue);
+    if (alloc_fail || vc->device_data == NULL)
     {
       SUNDIALS_DEBUG_PRINT("ERROR in AllocateData: SUNMemoryHelper_Alloc "
                            "failed to alloc SUNMEMTYPE_DEVICE\n");
-    }
-  }
-
-  return (alloc_fail ? SUN_ERR_GENERIC : SUN_SUCCESS);
-}
-
-/*
- * Initializes the internal buffer used for reductions.
- * If the buffer is already allocated, it will only be reallocated
- * if it is no longer large enough. This may occur if the length
- * of the vector is increased. The buffer is initialized to the
- * value given.
- */
-static int InitializeReductionBuffer(N_Vector v, sunrealtype value, size_t n)
-{
-  int alloc_fail           = 0;
-  int copy_fail            = 0;
-  sunbooleantype alloc_mem = SUNFALSE;
-  size_t bytes             = n * sizeof(sunrealtype);
-
-  // Get the vector private memory structure
-  N_PrivateVectorContent_Cuda vcp = NVEC_CUDA_PRIVATE(v);
-
-  // Check if the existing reduction memory is not large enough
-  if (vcp->reduce_buffer_bytes < bytes)
-  {
-    FreeReductionBuffer(v);
-    alloc_mem = SUNTRUE;
-  }
-
-  if (alloc_mem)
-  {
-    // Allocate pinned memory on the host
-    alloc_fail = SUNMemoryHelper_Alloc(NVEC_CUDA_MEMHELP(v),
-                                       &(vcp->reduce_buffer_host), bytes,
-                                       SUNMEMTYPE_PINNED,
-                                       (void*)NVEC_CUDA_STREAM(v));
-    if (alloc_fail)
-    {
-      SUNDIALS_DEBUG_PRINT(
-        "WARNING in InitializeReductionBuffer: SUNMemoryHelper_Alloc failed to "
-        "alloc SUNMEMTYPE_PINNED, using SUNMEMTYPE_HOST instead\n");
-
-      // If pinned alloc failed, allocate plain host memory
-      alloc_fail = SUNMemoryHelper_Alloc(NVEC_CUDA_MEMHELP(v),
-                                         &(vcp->reduce_buffer_host), bytes,
-                                         SUNMEMTYPE_HOST,
-                                         (void*)NVEC_CUDA_STREAM(v));
-      if (alloc_fail)
-      {
-        SUNDIALS_DEBUG_PRINT(
-          "ERROR in InitializeReductionBuffer: SUNMemoryHelper_Alloc failed to "
-          "alloc SUNMEMTYPE_HOST\n");
-      }
-    }
-
-    // Allocate device memory
-    alloc_fail = SUNMemoryHelper_Alloc(NVEC_CUDA_MEMHELP(v),
-                                       &(vcp->reduce_buffer_dev), bytes,
-                                       SUNMEMTYPE_DEVICE,
-                                       (void*)NVEC_CUDA_STREAM(v));
-    if (alloc_fail)
-    {
-      SUNDIALS_DEBUG_PRINT(
-        "ERROR in InitializeReductionBuffer: SUNMemoryHelper_Alloc failed to "
-        "alloc SUNMEMTYPE_DEVICE\n");
-    }
-  }
-
-  if (!alloc_fail)
-  {
-    // Store the size of the reduction memory buffer
-    vcp->reduce_buffer_bytes = bytes;
-
-    // Initialize the host memory with the value
-    for (int i = 0; i < n; ++i)
-    {
-      ((sunrealtype*)vcp->reduce_buffer_host->ptr)[i] = value;
-    }
-
-    // Initialize the device memory with the value
-    copy_fail = SUNMemoryHelper_CopyAsync(NVEC_CUDA_MEMHELP(v),
-                                          vcp->reduce_buffer_dev,
-                                          vcp->reduce_buffer_host, bytes,
-                                          (void*)NVEC_CUDA_STREAM(v));
-
-    if (copy_fail)
-    {
-      SUNDIALS_DEBUG_PRINT("ERROR in InitializeReductionBuffer: "
-                           "SUNMemoryHelper_CopyAsync failed\n");
-    }
-  }
-
-  return ((alloc_fail || copy_fail) ? SUN_ERR_GENERIC : SUN_SUCCESS);
-}
-
-/* Free the reduction buffer
- */
-static void FreeReductionBuffer(N_Vector v)
-{
-  N_PrivateVectorContent_Cuda vcp = NVEC_CUDA_PRIVATE(v);
-
-  if (vcp == NULL) { return; }
-
-  // Free device mem
-  if (vcp->reduce_buffer_dev != NULL)
-  {
-    SUNMemoryHelper_Dealloc(NVEC_CUDA_MEMHELP(v), vcp->reduce_buffer_dev,
-                            (void*)NVEC_CUDA_STREAM(v));
-  }
-  vcp->reduce_buffer_dev = NULL;
-
-  // Free host mem
-  if (vcp->reduce_buffer_host != NULL)
-  {
-    SUNMemoryHelper_Dealloc(NVEC_CUDA_MEMHELP(v), vcp->reduce_buffer_host,
-                            (void*)NVEC_CUDA_STREAM(v));
-  }
-  vcp->reduce_buffer_host = NULL;
-
-  // Reset allocated memory size
-  vcp->reduce_buffer_bytes = 0;
-}
-
-/* Copy the reduction buffer from the device to the host.
- */
-static int CopyReductionBufferFromDevice(N_Vector v, size_t n)
-{
-  int copy_fail;
-  cudaError_t cuerr;
-
-  copy_fail = SUNMemoryHelper_CopyAsync(NVEC_CUDA_MEMHELP(v),
-                                        NVEC_CUDA_PRIVATE(v)->reduce_buffer_host,
-                                        NVEC_CUDA_PRIVATE(v)->reduce_buffer_dev,
-                                        n * sizeof(sunrealtype),
-                                        (void*)NVEC_CUDA_STREAM(v));
-
-  if (copy_fail)
-  {
-    SUNDIALS_DEBUG_PRINT("ERROR in CopyReductionBufferFromDevice: "
-                         "SUNMemoryHelper_CopyAsync returned nonzero\n");
-  }
-
-  /* we synchronize with respect to the host, but only in this stream */
-  cuerr = cudaStreamSynchronize(*NVEC_CUDA_STREAM(v));
-  if (!SUNDIALS_CUDA_VERIFY(cuerr) || copy_fail) { return SUN_ERR_GENERIC; }
-  else { return SUN_SUCCESS; }
-}
-
-static int FusedBuffer_Init(N_Vector v, int nreal, int nptr)
-{
-  int alloc_fail           = 0;
-  sunbooleantype alloc_mem = SUNFALSE;
-
-  // pad buffer with single precision data
-#if defined(SUNDIALS_SINGLE_PRECISION)
-  size_t bytes = nreal * 2 * sizeof(sunrealtype) + nptr * sizeof(sunrealtype*);
-#elif defined(SUNDIALS_DOUBLE_PRECISION)
-  size_t bytes = nreal * sizeof(sunrealtype) + nptr * sizeof(sunrealtype*);
-#else
-#error Incompatible precision for CUDA
-#endif
-
-  // Get the vector private memory structure
-  N_PrivateVectorContent_Cuda vcp = NVEC_CUDA_PRIVATE(v);
-
-  // Check if the existing memory is not large enough
-  if (vcp->fused_buffer_bytes < bytes)
-  {
-    FusedBuffer_Free(v);
-    alloc_mem = SUNTRUE;
-  }
-
-  if (alloc_mem)
-  {
-    // Allocate pinned memory on the host
-    alloc_fail = SUNMemoryHelper_Alloc(NVEC_CUDA_MEMHELP(v),
-                                       &(vcp->fused_buffer_host), bytes,
-                                       SUNMEMTYPE_PINNED,
-                                       (void*)NVEC_CUDA_STREAM(v));
-    if (alloc_fail)
-    {
-      SUNDIALS_DEBUG_PRINT(
-        "WARNING in FusedBuffer_Init: SUNMemoryHelper_Alloc failed to alloc "
-        "SUNMEMTYPE_PINNED, using SUNMEMTYPE_HOST instead\n");
-
-      // If pinned alloc failed, allocate plain host memory
-      alloc_fail = SUNMemoryHelper_Alloc(NVEC_CUDA_MEMHELP(v),
-                                         &(vcp->fused_buffer_host), bytes,
-                                         SUNMEMTYPE_HOST,
-                                         (void*)NVEC_CUDA_STREAM(v));
-      if (alloc_fail)
-      {
-        SUNDIALS_DEBUG_PRINT("ERROR in FusedBuffer_Init: SUNMemoryHelper_Alloc "
-                             "failed to alloc SUNMEMTYPE_HOST\n");
-        return SUN_ERR_GENERIC;
-      }
-    }
-
-    // Allocate device memory
-    alloc_fail = SUNMemoryHelper_Alloc(NVEC_CUDA_MEMHELP(v),
-                                       &(vcp->fused_buffer_dev), bytes,
-                                       SUNMEMTYPE_DEVICE,
-                                       (void*)NVEC_CUDA_STREAM(v));
-    if (alloc_fail)
-    {
-      SUNDIALS_DEBUG_PRINT("ERROR in FusedBuffer_Init: SUNMemoryHelper_Alloc "
-                           "failed to alloc SUNMEMTYPE_DEVICE\n");
-      return SUN_ERR_GENERIC;
-    }
-
-    // Store the size of the fused op buffer
-    vcp->fused_buffer_bytes = bytes;
-  }
-
-  // Reset the buffer offset
-  vcp->fused_buffer_offset = 0;
-
-  return SUN_SUCCESS;
-}
-
-static int FusedBuffer_CopyRealArray(N_Vector v, sunrealtype* rdata, int nval,
-                                     sunrealtype** shortcut)
-{
-  // Get the vector private memory structure
-  N_PrivateVectorContent_Cuda vcp = NVEC_CUDA_PRIVATE(v);
-
-  // Check buffer space and fill the host buffer
-  if (vcp->fused_buffer_offset >= vcp->fused_buffer_bytes)
-  {
-    SUNDIALS_DEBUG_PRINT("ERROR in FusedBuffer_CopyRealArray: Buffer offset is "
-                         "exceedes the buffer size\n");
-    return SUN_ERR_GENERIC;
-  }
-
-  sunrealtype* h_buffer = (sunrealtype*)((char*)(vcp->fused_buffer_host->ptr) +
-                                         vcp->fused_buffer_offset);
-
-  for (int j = 0; j < nval; j++) { h_buffer[j] = rdata[j]; }
-
-  // Set shortcut to the device buffer and update offset
-  *shortcut = (sunrealtype*)((char*)(vcp->fused_buffer_dev->ptr) +
-                             vcp->fused_buffer_offset);
-
-  // accounting for buffer padding
-#if defined(SUNDIALS_SINGLE_PRECISION)
-  vcp->fused_buffer_offset += nval * 2 * sizeof(sunrealtype);
-#elif defined(SUNDIALS_DOUBLE_PRECISION)
-  vcp->fused_buffer_offset += nval * sizeof(sunrealtype);
-#else
-#error Incompatible precision for CUDA
-#endif
-
-  return SUN_SUCCESS;
-}
-
-static int FusedBuffer_CopyPtrArray1D(N_Vector v, N_Vector* X, int nvec,
-                                      sunrealtype*** shortcut)
-{
-  // Get the vector private memory structure
-  N_PrivateVectorContent_Cuda vcp = NVEC_CUDA_PRIVATE(v);
-
-  // Check buffer space and fill the host buffer
-  if (vcp->fused_buffer_offset >= vcp->fused_buffer_bytes)
-  {
-    SUNDIALS_DEBUG_PRINT("ERROR in FusedBuffer_CopyPtrArray1D: Buffer offset "
-                         "is exceedes the buffer size\n");
-    return SUN_ERR_GENERIC;
-  }
-
-  sunrealtype** h_buffer = (sunrealtype**)((char*)(vcp->fused_buffer_host->ptr) +
-                                           vcp->fused_buffer_offset);
-
-  for (int j = 0; j < nvec; j++) { h_buffer[j] = NVEC_CUDA_DDATAp(X[j]); }
-
-  // Set shortcut to the device buffer and update offset
-  *shortcut = (sunrealtype**)((char*)(vcp->fused_buffer_dev->ptr) +
-                              vcp->fused_buffer_offset);
-
-  vcp->fused_buffer_offset += nvec * sizeof(sunrealtype*);
-
-  return SUN_SUCCESS;
-}
-
-static int FusedBuffer_CopyPtrArray2D(N_Vector v, N_Vector** X, int nvec,
-                                      int nsum, sunrealtype*** shortcut)
-{
-  // Get the vector private memory structure
-  N_PrivateVectorContent_Cuda vcp = NVEC_CUDA_PRIVATE(v);
-
-  // Check buffer space and fill the host buffer
-  if (vcp->fused_buffer_offset >= vcp->fused_buffer_bytes)
-  {
-    SUNDIALS_DEBUG_PRINT("ERROR in FusedBuffer_CopyPtrArray2D: Buffer offset "
-                         "is exceedes the buffer size\n");
-    return SUN_ERR_GENERIC;
-  }
-
-  sunrealtype** h_buffer = (sunrealtype**)((char*)(vcp->fused_buffer_host->ptr) +
-                                           vcp->fused_buffer_offset);
-
-  for (int j = 0; j < nvec; j++)
-  {
-    for (int k = 0; k < nsum; k++)
-    {
-      h_buffer[j * nsum + k] = NVEC_CUDA_DDATAp(X[k][j]);
-    }
-  }
-
-  // Set shortcut to the device buffer and update offset
-  *shortcut = (sunrealtype**)((char*)(vcp->fused_buffer_dev->ptr) +
-                              vcp->fused_buffer_offset);
-
-  // Update the offset
-  vcp->fused_buffer_offset += nvec * nsum * sizeof(sunrealtype*);
-
-  return SUN_SUCCESS;
-}
-
-static int FusedBuffer_CopyToDevice(N_Vector v)
-{
-  // Get the vector private memory structure
-  N_PrivateVectorContent_Cuda vcp = NVEC_CUDA_PRIVATE(v);
-
-  // Copy the fused buffer to the device
-  int copy_fail =
-    SUNMemoryHelper_CopyAsync(NVEC_CUDA_MEMHELP(v), vcp->fused_buffer_dev,
-                              vcp->fused_buffer_host, vcp->fused_buffer_offset,
-                              (void*)NVEC_CUDA_STREAM(v));
-  if (copy_fail)
-  {
-    SUNDIALS_DEBUG_PRINT(
-      "ERROR in FusedBuffer_CopyToDevice: SUNMemoryHelper_CopyAsync failed\n");
-    return SUN_ERR_GENERIC;
-  }
-
-  // Synchronize with respect to the host, but only in this stream
-  SUNDIALS_CUDA_VERIFY(cudaStreamSynchronize(*NVEC_CUDA_STREAM(v)));
-
-  return SUN_SUCCESS;
-}
-
-static int FusedBuffer_Free(N_Vector v)
-{
-  N_PrivateVectorContent_Cuda vcp = NVEC_CUDA_PRIVATE(v);
-
-  if (vcp == NULL) { return SUN_SUCCESS; }
-
-  if (vcp->fused_buffer_host)
-  {
-    SUNMemoryHelper_Dealloc(NVEC_CUDA_MEMHELP(v), vcp->fused_buffer_host,
-                            (void*)NVEC_CUDA_STREAM(v));
-    vcp->fused_buffer_host = NULL;
-  }
-
-  if (vcp->fused_buffer_dev)
-  {
-    SUNMemoryHelper_Dealloc(NVEC_CUDA_MEMHELP(v), vcp->fused_buffer_dev,
-                            (void*)NVEC_CUDA_STREAM(v));
-    vcp->fused_buffer_dev = NULL;
-  }
-
-  vcp->fused_buffer_bytes  = 0;
-  vcp->fused_buffer_offset = 0;
-
-  return SUN_SUCCESS;
-}
-
-static int InitializeDeviceCounter(N_Vector v)
-{
-  int retval = 0;
-  if (NVEC_CUDA_PRIVATE(v)->device_counter == NULL)
-  {
-    retval = SUNMemoryHelper_Alloc(NVEC_CUDA_MEMHELP(v),
-                                   &(NVEC_CUDA_PRIVATE(v)->device_counter),
-                                   sizeof(unsigned int), SUNMEMTYPE_DEVICE,
-                                   (void*)NVEC_CUDA_STREAM(v));
-  }
-  cudaMemsetAsync(NVEC_CUDA_DCOUNTERp(v), 0, sizeof(unsigned int),
-                  *NVEC_CUDA_STREAM(v));
-  return retval;
-}
-
-static int FreeDeviceCounter(N_Vector v)
-{
-  int retval = 0;
-  if (NVEC_CUDA_PRIVATE(v)->device_counter)
-  {
-    retval = SUNMemoryHelper_Dealloc(NVEC_CUDA_MEMHELP(v),
-                                     NVEC_CUDA_PRIVATE(v)->device_counter,
-                                     (void*)NVEC_CUDA_STREAM(v));
-  }
-  return retval;
-}
-
-/* Get the kernel launch parameters based on the kernel type (reduction or not),
- * using the appropriate kernel execution policy.
- */
-static int GetKernelParameters(N_Vector v, sunbooleantype reduction,
-                               size_t& grid, size_t& block, size_t& shMemSize,
-                               cudaStream_t& stream, bool& atomic, size_t n)
-{
-  n = (n == 0) ? NVEC_CUDA_CONTENT(v)->length : n;
-  if (reduction)
-  {
-    SUNCudaExecPolicy* reduce_exec_policy =
-      NVEC_CUDA_CONTENT(v)->reduce_exec_policy;
-    grid      = reduce_exec_policy->gridSize(n);
-    block     = reduce_exec_policy->blockSize();
-    shMemSize = 0;
-    stream    = *(reduce_exec_policy->stream());
-    atomic    = reduce_exec_policy->atomic();
-
-    if (!atomic)
-    {
-      if (InitializeDeviceCounter(v))
-      {
-#ifdef SUNDIALS_DEBUG
-        throw std::runtime_error("SUNMemoryHelper_Alloc returned nonzero\n");
-#endif
-        return SUN_ERR_GENERIC;
-      }
-    }
-
-    if (block % sundials::cuda::WARP_SIZE)
-    {
-#ifdef SUNDIALS_DEBUG
-      throw std::runtime_error(
-        "the block size must be a multiple must be of the CUDA warp size");
-#endif
       return SUN_ERR_GENERIC;
     }
   }
-  else
-  {
-    SUNCudaExecPolicy* stream_exec_policy =
-      NVEC_CUDA_CONTENT(v)->stream_exec_policy;
-    grid      = stream_exec_policy->gridSize(n);
-    block     = stream_exec_policy->blockSize();
-    shMemSize = 0;
-    stream    = *(stream_exec_policy->stream());
-    atomic    = false;
-  }
-
-  if (grid == 0)
-  {
-#ifdef SUNDIALS_DEBUG
-    throw std::runtime_error("the grid size must be > 0");
-#endif
-    return SUN_ERR_GENERIC;
-  }
-  if (block == 0)
-  {
-#ifdef SUNDIALS_DEBUG
-    throw std::runtime_error("the block size must be > 0");
-#endif
-    return SUN_ERR_GENERIC;
-  }
 
   return SUN_SUCCESS;
 }
 
-static int GetKernelParameters(N_Vector v, sunbooleantype reduction,
-                               size_t& grid, size_t& block, size_t& shMemSize,
-                               cudaStream_t& stream, size_t n)
-{
-  bool atomic;
-  return GetKernelParameters(v, reduction, grid, block, shMemSize, stream,
-                             atomic, n);
-}
-
-/* Should be called after a kernel launch.
- * If SUNDIALS_DEBUG_CUDA_LASTERROR is not defined, then the function does nothing.
- * If it is defined, the function will synchronize and check the last CUDA error.
- */
-static void PostKernelLaunch()
-{
-#ifdef SUNDIALS_DEBUG_CUDA_LASTERROR
-  cudaDeviceSynchronize();
-  SUNDIALS_CUDA_VERIFY(cudaGetLastError());
-#endif
-}
 
 /* Deprecated concrete operation wrappers */
 
@@ -3215,12 +2215,12 @@ void N_VScale_Cuda(sunrealtype c, N_Vector x, N_Vector z)
 
 void N_VSetDeviceArrayPointer_Cuda(sunrealtype* d_vdata_1d, N_Vector v)
 {
-  nvSetDeviceArrayPointer_Cuda(d_vdata_1d, v);
+  N_VSetDeviceArrayPointer(d_vdata_1d, v);
 }
 
 void N_VSetHostArrayPointer_Cuda(sunrealtype* h_vdata_1d, N_Vector v)
 {
-  nvSetHostArrayPointer_Cuda(h_vdata_1d, v);
+  N_VSetArrayPointer(h_vdata_1d, v);
 }
 
 sunrealtype N_VWL2Norm_Cuda(N_Vector x, N_Vector w)

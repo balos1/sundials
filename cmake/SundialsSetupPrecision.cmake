@@ -62,7 +62,9 @@ foreach(_backend IN LISTS _SUNDIALS_PRECISION_BACKENDS)
   endforeach()
 
   set(_compiled "${_SUNDIALS_WORKING_FORMAT}")
-  if(_backend STREQUAL "NVECTOR_SERIAL" OR _backend STREQUAL "SUNMATRIX_DENSE")
+  if(_backend STREQUAL "NVECTOR_SERIAL"
+     OR _backend STREQUAL "NVECTOR_CUDA"
+     OR _backend STREQUAL "SUNMATRIX_DENSE")
     foreach(_format IN LISTS SUNDIALS_${_backend}_REQUESTED_PRECISIONS)
       if(_format MATCHES "^(COMPLEX_)?(SINGLE|DOUBLE)$"
          AND NOT _format IN_LIST _compiled)

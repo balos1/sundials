@@ -41,7 +41,11 @@ enum pol_type
   DEFAULT_POL,
   DEFAULT_POL_W_STREAM,
   GRID_STRIDE,
-  LDS_REDUCTIONS
+  LDS_REDUCTIONS,
+#ifdef SUNDIALS_ENABLE_THRUST_REDUCTIONS
+  THRUST_REDUCTIONS,
+#endif
+  LAST_POL
 };
 
 static int Test_CudaStorageAPIs(N_Vector x, bool custom_helper);
@@ -89,7 +93,7 @@ int main(int argc, char* argv[])
   SetTiming(print_timing, 0);
 
   /* test with all policy variants */
-  for (policy = DEFAULT_POL; policy <= LDS_REDUCTIONS; ++policy)
+  for (policy = DEFAULT_POL; policy < LAST_POL; ++policy)
   {
     int actualThreadsPerBlock = threadsPerBlock ? threadsPerBlock : 256;
     SUNCudaExecPolicy* stream_exec_policy = NULL;
@@ -116,6 +120,14 @@ int main(int argc, char* argv[])
         new SUNCudaThreadDirectExecPolicy(actualThreadsPerBlock);
       reduce_exec_policy = new SUNCudaBlockReduceExecPolicy(actualThreadsPerBlock);
     }
+#ifdef SUNDIALS_ENABLE_THRUST_REDUCTIONS
+    else if (policy == THRUST_REDUCTIONS)
+    {
+      stream_exec_policy =
+        new SUNCudaThreadDirectExecPolicy(actualThreadsPerBlock, stream);
+      reduce_exec_policy = new SUNCudaThrustExecPolicy(stream);
+    }
+#endif
 
     /* test with all memory variants */
     for (memtype = UNMANAGED; memtype <= SUNMEMORY; ++memtype)

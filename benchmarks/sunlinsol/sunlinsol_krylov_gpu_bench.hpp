@@ -221,7 +221,7 @@ REGISTER_GPU_KRYLOV(BenchKrylovKind::Pcg, "Pcg");
 REGISTER_GPU_KRYLOV(BenchKrylovKind::Sptfqmr, "Sptfqmr");
 #endif
 
-#if defined(BENCH_GPU_HIP) && defined(SUNDIALS_ENABLE_THRUST_REDUCTIONS)
+#if defined(SUNDIALS_ENABLE_THRUST_REDUCTIONS)
 #if defined(BENCH_HAS_SUNLINSOL_SPGMR)
 BENCHMARK_TEMPLATE(run_gpu_krylov, BenchKrylovKind::SpgmrCgs,
                    BenchGpuPolicy::Thrust)

@@ -55,9 +55,8 @@ reductions (``DotProdLocal``, ``DotProdMultiLocal``,
 
 .. note::
 
-   On ``develop``, ``SUNDIALS_ENABLE_THRUST_REDUCTIONS`` exposes
-   ``SUNHipThrustExecPolicy`` for HIP only; CUDA targets therefore register
-   ``_Block`` and ``_Atomic`` policy variants.
+   ``SUNDIALS_ENABLE_THRUST_REDUCTIONS`` enables ``_Thrust`` reduction
+   variants for both CUDA and HIP backends.
 
 ``SUNMatrix`` Microbenchmark
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^

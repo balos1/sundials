@@ -117,6 +117,32 @@ NVECTOR_CUDA provides the following additional user-callable routines:
    SUNMemoryHelper for allocating/freeing memory.
 
 
+.. c:function:: N_Vector N_VNewWithPrecision_Cuda(sunindextype length, SUNPrecision precision, SUNContext sunctx)
+
+   Creates and allocates a CUDA ``N_Vector`` with host and device storage in
+   the requested ``SUNPrecision`` format (enabled via ``SUNDIALS_PRECISIONS``
+   or ``SUNDIALS_NVECTOR_CUDA_PRECISIONS``). Unavailable formats return
+   ``NULL`` and report ``SUN_ERR_ARG_INCOMPATIBLE``.
+
+   .. versionadded:: x.y.z
+
+
+.. c:function:: N_Vector N_VNewManagedWithPrecision_Cuda(sunindextype length, SUNPrecision precision, SUNContext sunctx)
+
+   Creates and allocates a CUDA ``N_Vector`` in managed memory with the
+   requested ``SUNPrecision`` storage format.
+
+   .. versionadded:: x.y.z
+
+
+.. c:function:: N_Vector N_VNewWithMemHelpAndPrecision_Cuda(sunindextype length, SUNPrecision precision, sunbooleantype use_managed_mem, SUNMemoryHelper helper, SUNContext sunctx)
+
+   Creates a CUDA ``N_Vector`` using a user-supplied ``SUNMemoryHelper`` and
+   the requested ``SUNPrecision`` storage format.
+
+   .. versionadded:: x.y.z
+
+
 .. c:function:: N_Vector N_VNewEmpty_Cuda(sunindextype vec_length, SUNContext sunctx)
 
    This function creates a new CUDA ``N_Vector`` where the members of the
@@ -361,6 +387,11 @@ where the ``sundials::cuda::ExecPolicy`` class is defined in the header file
 
    .. cpp:function:: virtual bool atomic() const
 
+   .. cpp:function:: virtual bool usesThrust() const
+
+      Only available when SUNDIALS is built with
+      :cmakeop:`SUNDIALS_ENABLE_THRUST_REDUCTIONS` set to ``ON``.
+
    .. cpp:function:: virtual ~ExecPolicy()
 
 To define a custom execution policy, a user simply needs to create a class that
@@ -403,7 +434,7 @@ execution policy may look like:
    };
 
 
-In total, SUNDIALS provides 3 execution policies:
+In total, SUNDIALS provides the following execution policies:
 
    .. cpp:function:: SUNCudaThreadDirectExecPolicy(const size_t blockDim, const cudaStream_t stream = 0)
 
@@ -430,12 +461,31 @@ In total, SUNDIALS provides 3 execution policies:
 
    .. cpp:function:: SUNCudaBlockReduceAtomicExecPolicy(const size_t blockDim, const cudaStream_t stream = 0)
 
-      Is for kernels performing a reduction across individual thread blocks using
-      atomic operations. The number of threads per block (blockDim) can be set
-      to any valid multiple of the CUDA warp size. The grid size (gridDim) can be
-      set to any value greater than 0. If it is set to 0, then the grid size
-      will be chosen so that there is enough threads for one thread per work
-      unit. If a CUDA stream is provided, it will be used to execute the kernel.
+      Retained as the default reduction policy for backwards compatibility.
+      The unified CUDA reduction kernels use shared-memory block reductions
+      (matching :cpp:func:`SUNCudaBlockReduceExecPolicy`) rather than device
+      atomic updates, so the policy's ``atomic()`` flag is ignored. The number
+      of threads per block (blockDim) can be set to any valid multiple of the
+      CUDA warp size, and the grid size (gridDim) can be set to any value
+      greater than 0 (or 0 to scale with the work size up to the backend
+      block cap). If a CUDA stream is provided, it will be used to execute the
+      kernel.
+
+   .. cpp:function:: SUNCudaThrustExecPolicy(const cudaStream_t stream = 0)
+
+      Is for kernels performing a reduction, where the reduction is carried out
+      by Thrust rather than by a SUNDIALS block reduction kernel. If a CUDA
+      stream is provided, the Thrust algorithms will be executed on it. Unlike
+      the other reduction policies, the number of threads per block and the grid
+      size are chosen by Thrust and cannot be controlled through the policy.
+
+      This policy is only available when SUNDIALS is built with
+      :cmakeop:`SUNDIALS_ENABLE_THRUST_REDUCTIONS` set to ``ON`` and applies to
+      all uniform-precision ``NVECTOR_CUDA`` reduction operations in every
+      compiled format; heterogeneous mixed-precision reductions fall back to
+      the block reduction kernels on the same CUDA stream.
+
+      .. versionadded:: X.Y.Z
 
 
 For example, a policy that uses 128 threads per block and a user provided stream can be

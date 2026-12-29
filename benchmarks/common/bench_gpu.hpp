@@ -266,11 +266,16 @@ inline N_Vector bench_gpu_create_vector(sunindextype length,
     (policy == BenchGpuPolicy::Block)
       ? static_cast<SUNCudaExecPolicy*>(&block_policy)
       : static_cast<SUNCudaExecPolicy*>(&atomic_policy);
+#if defined(SUNDIALS_ENABLE_THRUST_REDUCTIONS)
+  SUNCudaThrustExecPolicy thrust_policy(stream);
+  if (policy == BenchGpuPolicy::Thrust) { reduce_policy = &thrust_policy; }
+#else
   if (policy == BenchGpuPolicy::Thrust)
   {
     N_VDestroy(x);
     return nullptr;
   }
+#endif
   if (N_VSetKernelExecPolicy_Cuda(x, &stream_policy, reduce_policy) !=
         SUN_SUCCESS ||
       N_VEnableFusedOps_Cuda(x, use_fused) != SUN_SUCCESS)

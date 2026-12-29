@@ -86,3 +86,8 @@ foreach(example_tuple ${nvector_cuda_examples})
     NO_DIFF)
 
 endforeach(example_tuple ${nvector_cuda_examples})
+
+sundials_add_executable(test_nvector_cuda_formats test_nvector_cuda_formats.cu)
+target_link_libraries(test_nvector_cuda_formats PRIVATE ${SUNDIALS_LIBS}
+                                                        CUDA::cudart)
+sundials_add_test(test_nvector_cuda_formats test_nvector_cuda_formats NO_DIFF)

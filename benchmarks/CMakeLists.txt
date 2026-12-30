@@ -37,7 +37,20 @@ if(SUNDIALS_ENABLE_MPI)
   add_subdirectory(advection_reaction_3D)
 endif()
 
-# Add the nvector benchmarks
+# Keep legacy nvector performance benchmarks intact.
 if(BENCHMARK_NVECTOR)
   add_subdirectory(nvector)
+endif()
+
+# Add unified benchmark targets (ARKStep end-to-end benchmark).
+set(SUNDIALS_BENCH_STANDALONE FALSE)
+include("${CMAKE_CURRENT_SOURCE_DIR}/common/BenchTargets.cmake")
+sundials_bench_add_targets()
+
+if(BUILD_TESTING AND Python3_Interpreter_FOUND)
+  add_test(
+    NAME test_benchmark_performance_tools
+    COMMAND "${Python3_EXECUTABLE}" -m unittest discover -s
+            "${CMAKE_CURRENT_SOURCE_DIR}/performance" -p "test_*.py"
+    WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
 endif()

@@ -1,0 +1,208 @@
+# -----------------------------------------------------------------
+# SUNDIALS Copyright Start
+# Copyright (c) 2025-2026, Lawrence Livermore National Security,
+# University of Maryland Baltimore County, and the SUNDIALS contributors.
+# All rights reserved.
+#
+# See the top-level LICENSE and NOTICE files for details.
+#
+# SPDX-License-Identifier: BSD-3-Clause
+# SUNDIALS Copyright End
+# -----------------------------------------------------------------
+
+import json
+import os
+import stat
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+try:
+    from benchmarks.performance import run_suite
+except ModuleNotFoundError:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    from benchmarks.performance import run_suite
+
+RUNNER = Path(__file__).with_name("run_suite.py")
+
+
+def make_mock_legacy(path, seconds_per_call=1e-4, check="ok"):
+    script = (
+        f"#!{sys.executable}\nprint('seconds={seconds_per_call:.12g} check={check}')\n"
+    )
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(script, encoding="utf-8")
+    path.chmod(path.stat().st_mode | stat.S_IEXEC)
+
+
+def make_mock_gbench(path, real_time=5.0, time_unit="us", check="ok"):
+    payload = json.dumps(
+        {
+            "benchmarks": [
+                {
+                    "name": "BM_Mock/64",
+                    "run_type": "iteration",
+                    "real_time": real_time,
+                    "time_unit": time_unit,
+                    "label": f"check={check}",
+                }
+            ]
+        }
+    )
+    script = f"#!{sys.executable}\nprint({payload!r})\n"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(script, encoding="utf-8")
+    path.chmod(path.stat().st_mode | stat.S_IEXEC)
+
+
+class RunSuiteTests(unittest.TestCase):
+    def test_default_manifest_expands_all_profiles(self):
+        manifest = run_suite.load_manifest()
+        self.assertIn("executables", manifest)
+        for profile in manifest["profiles"]:
+            cases = run_suite.expand_cases(manifest, profile)
+            self.assertGreater(len(cases), 0)
+            for case in cases:
+                self.assertIn("id", case)
+                self.assertIn("exe", case)
+                self.assertIn("intree_path", case)
+                if case["kind"] == "gbench":
+                    self.assertIn("filter", case)
+                else:
+                    self.assertIn("args", case)
+
+    def test_discovery_and_command_building(self):
+        entry = {
+            "id": "demo",
+            "exe": "mock_bench",
+            "intree_path": "benchmarks/mock_bench",
+            "kind": "gbench",
+            "filter": "^BM_Demo/64$",
+        }
+        mpi_entry = {**entry, "mpi": True}
+        with tempfile.TemporaryDirectory() as tmp:
+            intree = Path(tmp) / "intree"
+            standalone = Path(tmp) / "standalone"
+            make_mock_gbench(intree / entry["intree_path"])
+            make_mock_gbench(standalone / entry["exe"])
+            self.assertEqual(
+                run_suite.discover_executable(intree, entry), intree / entry["intree_path"]
+            )
+            self.assertEqual(
+                run_suite.discover_executable(standalone, entry), standalone / entry["exe"]
+            )
+            smoke_argv = run_suite.build_command(standalone / "mock_bench", entry, mode="smoke")
+            self.assertIn("--benchmark_min_time=1x", smoke_argv)
+            self.assertIn("--benchmark_format=json", smoke_argv)
+            mpi_argv = run_suite.build_command(standalone / "mock_bench", mpi_entry, mode="smoke")
+            self.assertNotIn("--benchmark_min_time=1x", mpi_argv)
+            self.assertEqual(mpi_argv[:3], ["mpiexec", "-n", "2"])
+
+    def test_compare_cli_gbench(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            base_dir = root / "base"
+            cand_dir = root / "cand"
+            make_mock_gbench(base_dir / "mock_bench", real_time=10.0, time_unit="us", check="chk")
+            make_mock_gbench(cand_dir / "mock_bench", real_time=10.0, time_unit="us", check="chk")
+
+            manifest = {
+                "executables": {
+                    "mock_bench": {"intree_path": "benchmarks/mock_bench", "kind": "gbench"}
+                },
+                "profiles": {
+                    "tiny": {
+                        "cases": [
+                            {"id": "mock_case", "exe": "mock_bench", "filter": "^BM_Mock/64$"},
+                            {"id": "missing_case", "exe": "absent_bench", "filter": "^BM_None$"},
+                        ]
+                    }
+                },
+            }
+            manifest_path = root / "suites.json"
+            manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+            out_json = root / "cmp.json"
+            out_md = root / "cmp.md"
+            res = subprocess.run(
+                [
+                    sys.executable,
+                    str(RUNNER),
+                    "--mode",
+                    "compare",
+                    "--manifest",
+                    str(manifest_path),
+                    "--profile",
+                    "tiny",
+                    "--baseline-dir",
+                    str(base_dir),
+                    "--candidate-dir",
+                    str(cand_dir),
+                    "--pairs",
+                    "30",
+                    "--reps",
+                    "1000",
+                    "--output-json",
+                    str(out_json),
+                    "--output-md",
+                    str(out_md),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertTrue(out_json.is_file())
+            self.assertTrue(out_md.is_file())
+            self.assertIn("mock_case", out_md.read_text(encoding="utf-8"))
+            self.assertIn("skipped", out_md.read_text(encoding="utf-8"))
+
+    def test_smoke_mode_handles_legacy_and_skip(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            build_dir = root / "build"
+            make_mock_legacy(build_dir / "mock_legacy")
+            manifest_path = root / "suites.json"
+            manifest_path.write_text(
+                json.dumps(
+                    {
+                        "executables": {"mock_legacy": {"kind": "legacy"}},
+                        "profiles": {
+                            "s": {
+                                "cases": [
+                                    {"id": "ok", "exe": "mock_legacy", "args": []},
+                                    {"id": "skip", "exe": "nope", "args": []},
+                                ]
+                            }
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+            res = subprocess.run(
+                [
+                    sys.executable,
+                    str(RUNNER),
+                    "--mode",
+                    "smoke",
+                    "--manifest",
+                    str(manifest_path),
+                    "--profile",
+                    "s",
+                    "--build-dir",
+                    str(build_dir),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+                env={**os.environ},
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertIn("PASS ok", res.stdout)
+            self.assertIn("SKIP skip", res.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

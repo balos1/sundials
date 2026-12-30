@@ -1,0 +1,29 @@
+{
+  "version": 2,
+  "description": "SUNDIALS benchmark suite manifest (harness + ARKStep).",
+  "executables": {
+    "arkstep_benchmark": {"intree_path": "benchmarks/arkstep_benchmark", "kind": "legacy"}
+  },
+  "profiles": {
+    "smoke": {
+      "cases": [
+        {"id": "arkstep_smoke", "exe": "arkstep_benchmark", "args": [32, 8, 2]}
+      ]
+    },
+    "e2e-cpu": {
+      "cases": [
+        {"id": "arkstep_32", "exe": "arkstep_benchmark", "args": [32, 4096, 5]},
+        {"id": "arkstep_4096", "exe": "arkstep_benchmark", "args": [4096, 1024, 5]},
+        {"id": "arkstep_262144", "exe": "arkstep_benchmark", "args": [262144, 64, 5]}
+      ]
+    },
+    "pr-signals": {
+      "cases": [
+        {"id": "arkstep_4096", "exe": "arkstep_benchmark", "args": [4096, 256, 2]}
+      ]
+    },
+    "full": {
+      "include": ["e2e-cpu"]
+    }
+  }
+}

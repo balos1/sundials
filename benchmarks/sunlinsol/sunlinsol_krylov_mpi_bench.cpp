@@ -39,28 +39,25 @@ struct MpiAtimesData
 
 int bench_mpi_atimes(void* a_data, N_Vector v, N_Vector z)
 {
-  const auto* data     = static_cast<const MpiAtimesData*>(a_data);
-  const auto* vd       = static_cast<const sunrealtype*>(N_VGetArrayPointer(v));
-  auto* zd             = static_cast<sunrealtype*>(N_VGetArrayPointer(z));
+  const auto* data = static_cast<const MpiAtimesData*>(a_data);
+  const auto* vd   = static_cast<const sunscalartype*>(N_VGetArrayPointer(v));
+  auto* zd         = static_cast<sunscalartype*>(N_VGetArrayPointer(z));
   const sunindextype n = data->n_local;
   if (vd == nullptr || zd == nullptr || n <= 0) { return -1; }
 
-  sunrealtype left_halo  = SUN_RCONST(0.0);
-  sunrealtype right_halo = SUN_RCONST(0.0);
-  const int left_peer    = (data->rank > 0) ? (data->rank - 1) : MPI_PROC_NULL;
-  const int right_peer   = (data->rank + 1 < data->ranks) ? (data->rank + 1)
-                                                          : MPI_PROC_NULL;
-  const MPI_Datatype mpi_real =
-    (sizeof(sunrealtype) == sizeof(float))
-      ? MPI_FLOAT
-      : ((sizeof(sunrealtype) == sizeof(double)) ? MPI_DOUBLE : MPI_LONG_DOUBLE);
+  sunscalartype left_halo  = SUN_RCONST(0.0);
+  sunscalartype right_halo = SUN_RCONST(0.0);
+  const int left_peer  = (data->rank > 0) ? (data->rank - 1) : MPI_PROC_NULL;
+  const int right_peer = (data->rank + 1 < data->ranks) ? (data->rank + 1)
+                                                        : MPI_PROC_NULL;
+  const MPI_Datatype mpi_t = MPI_SUNSCALARTYPE;
 
-  if (MPI_Sendrecv(&vd[0], 1, mpi_real, left_peer, 0, &right_halo, 1, mpi_real,
+  if (MPI_Sendrecv(&vd[0], 1, mpi_t, left_peer, 0, &right_halo, 1, mpi_t,
                    right_peer, 0, data->comm, MPI_STATUS_IGNORE) != MPI_SUCCESS)
   {
     return -1;
   }
-  if (MPI_Sendrecv(&vd[n - 1], 1, mpi_real, right_peer, 1, &left_halo, 1, mpi_real,
+  if (MPI_Sendrecv(&vd[n - 1], 1, mpi_t, right_peer, 1, &left_halo, 1, mpi_t,
                    left_peer, 1, data->comm, MPI_STATUS_IGNORE) != MPI_SUCCESS)
   {
     return -1;
@@ -68,9 +65,9 @@ int bench_mpi_atimes(void* a_data, N_Vector v, N_Vector z)
 
   for (sunindextype i = 0; i < n; ++i)
   {
-    const sunrealtype lv = (i > 0) ? vd[i - 1] : left_halo;
-    const sunrealtype rv = (i + 1 < n) ? vd[i + 1] : right_halo;
-    zd[i]                = SUN_RCONST(2.5) * vd[i] - lv - rv;
+    const sunscalartype lv = (i > 0) ? vd[i - 1] : left_halo;
+    const sunscalartype rv = (i + 1 < n) ? vd[i + 1] : right_halo;
+    zd[i]                  = SUN_RCONST(2.5) * vd[i] - lv - rv;
   }
   return 0;
 }
@@ -107,7 +104,7 @@ void run_mpi_krylov(benchmark::State& state)
     state.SkipWithError("MPI vector allocation failed");
     return;
   }
-  auto* bd                  = static_cast<sunrealtype*>(N_VGetArrayPointer(b));
+  auto* bd = static_cast<sunscalartype*>(N_VGetArrayPointer(b));
   const sunindextype offset = static_cast<sunindextype>(rank) * n_local;
   for (sunindextype i = 0; i < n_local; ++i)
   {

@@ -59,7 +59,7 @@ void run_domeigest_bench(benchmark::State& state)
     state.SkipWithError("vector allocation failed");
     return;
   }
-  auto* qd = static_cast<sunrealtype*>(N_VGetArrayPointer(q));
+  auto* qd = static_cast<sunscalartype*>(N_VGetArrayPointer(q));
   for (sunindextype i = 0; i < n; ++i)
   {
     qd[i] = SUN_RCONST(1.0) + SUN_RCONST(0.05) * static_cast<sunrealtype>(i % 11);

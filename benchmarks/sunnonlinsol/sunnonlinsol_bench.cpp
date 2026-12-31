@@ -56,10 +56,10 @@ struct NlsData
 int bench_sys_newton(N_Vector y, N_Vector f, void* mem)
 {
   auto* data     = static_cast<NlsData*>(mem);
-  const auto* yd = static_cast<const sunrealtype*>(N_VGetArrayPointer(y));
-  const auto* bd = static_cast<const sunrealtype*>(N_VGetArrayPointer(data->b));
-  auto* fd       = static_cast<sunrealtype*>(N_VGetArrayPointer(f));
-  auto* jd = static_cast<sunrealtype*>(N_VGetArrayPointer(data->jac_diag));
+  const auto* yd = static_cast<const sunscalartype*>(N_VGetArrayPointer(y));
+  const auto* bd = static_cast<const sunscalartype*>(N_VGetArrayPointer(data->b));
+  auto* fd = static_cast<sunscalartype*>(N_VGetArrayPointer(f));
+  auto* jd = static_cast<sunscalartype*>(N_VGetArrayPointer(data->jac_diag));
   if (yd == nullptr || bd == nullptr || fd == nullptr || jd == nullptr)
   {
     return -1;
@@ -82,8 +82,8 @@ int bench_lsolve(N_Vector b, void* mem)
 {
   auto* data = static_cast<NlsData*>(mem);
   const auto* jd =
-    static_cast<const sunrealtype*>(N_VGetArrayPointer(data->jac_diag));
-  auto* bd = static_cast<sunrealtype*>(N_VGetArrayPointer(b));
+    static_cast<const sunscalartype*>(N_VGetArrayPointer(data->jac_diag));
+  auto* bd = static_cast<sunscalartype*>(N_VGetArrayPointer(b));
   if (jd == nullptr || bd == nullptr) { return -1; }
   for (sunindextype i = 0; i < data->n; ++i) { bd[i] /= jd[i]; }
   return 0;
@@ -95,9 +95,9 @@ int bench_lsolve(N_Vector b, void* mem)
 int bench_sys_fixedpoint(N_Vector y, N_Vector g, void* mem)
 {
   auto* data     = static_cast<NlsData*>(mem);
-  const auto* yd = static_cast<const sunrealtype*>(N_VGetArrayPointer(y));
-  const auto* bd = static_cast<const sunrealtype*>(N_VGetArrayPointer(data->b));
-  auto* gd       = static_cast<sunrealtype*>(N_VGetArrayPointer(g));
+  const auto* yd = static_cast<const sunscalartype*>(N_VGetArrayPointer(y));
+  const auto* bd = static_cast<const sunscalartype*>(N_VGetArrayPointer(data->b));
+  auto* gd = static_cast<sunscalartype*>(N_VGetArrayPointer(g));
   if (yd == nullptr || bd == nullptr || gd == nullptr) { return -1; }
   for (sunindextype i = 0; i < data->n; ++i)
   {
@@ -120,14 +120,14 @@ int bench_sys_newton_sens(N_Vector y, N_Vector f, void* mem)
 {
   auto* data      = static_cast<NlsData*>(mem);
   const int nvecs = NV_NVECS_SW(y);
-  const auto* bd = static_cast<const sunrealtype*>(N_VGetArrayPointer(data->b));
-  auto* jd_base = static_cast<sunrealtype*>(N_VGetArrayPointer(data->jac_diag));
+  const auto* bd = static_cast<const sunscalartype*>(N_VGetArrayPointer(data->b));
+  auto* jd_base = static_cast<sunscalartype*>(N_VGetArrayPointer(data->jac_diag));
   if (bd == nullptr || jd_base == nullptr) { return -1; }
   for (int s = 0; s < nvecs; ++s)
   {
     const auto* yd =
-      static_cast<const sunrealtype*>(N_VGetArrayPointer(NV_VEC_SW(y, s)));
-    auto* fd = static_cast<sunrealtype*>(N_VGetArrayPointer(NV_VEC_SW(f, s)));
+      static_cast<const sunscalartype*>(N_VGetArrayPointer(NV_VEC_SW(y, s)));
+    auto* fd = static_cast<sunscalartype*>(N_VGetArrayPointer(NV_VEC_SW(f, s)));
     if (yd == nullptr || fd == nullptr) { return -1; }
     for (sunindextype i = 0; i < data->n; ++i)
     {
@@ -145,11 +145,11 @@ int bench_lsolve_sens(N_Vector b, void* mem)
   auto* data      = static_cast<NlsData*>(mem);
   const int nvecs = NV_NVECS_SW(b);
   const auto* jd =
-    static_cast<const sunrealtype*>(N_VGetArrayPointer(data->jac_diag));
+    static_cast<const sunscalartype*>(N_VGetArrayPointer(data->jac_diag));
   if (jd == nullptr) { return -1; }
   for (int s = 0; s < nvecs; ++s)
   {
-    auto* bd = static_cast<sunrealtype*>(N_VGetArrayPointer(NV_VEC_SW(b, s)));
+    auto* bd = static_cast<sunscalartype*>(N_VGetArrayPointer(NV_VEC_SW(b, s)));
     if (bd == nullptr) { return -1; }
     for (sunindextype i = 0; i < data->n; ++i) { bd[i] /= jd[i]; }
   }
@@ -221,7 +221,7 @@ void run_nls_bench(benchmark::State& state)
   N_VConst(SUN_RCONST(0.0), y0);
   N_VConst(SUN_RCONST(1.0), w);
   N_VConst(SUN_RCONST(1.0), data.jac_diag);
-  auto* bd = static_cast<sunrealtype*>(N_VGetArrayPointer(data.b));
+  auto* bd = static_cast<sunscalartype*>(N_VGetArrayPointer(data.b));
   for (sunindextype i = 0; i < n; ++i)
   {
     bd[i] = SUN_RCONST(0.5) +

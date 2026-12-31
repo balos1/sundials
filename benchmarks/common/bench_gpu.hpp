@@ -135,9 +135,10 @@ inline N_Vector bench_gpu_create_vector(sunindextype length,
 }
 
 inline bool bench_gpu_read_first_scalar(N_Vector v, bench_stream_t stream,
-                                        sunrealtype* out)
+                                        sunscalartype* out)
 {
-  const auto* dptr = static_cast<const sunrealtype*>(N_VGetDeviceArrayPointer(v));
+  const auto* dptr =
+    static_cast<const sunscalartype*>(N_VGetDeviceArrayPointer(v));
   if (stream == nullptr || dptr == nullptr) { return false; }
   try
   {
@@ -309,9 +310,10 @@ inline N_Vector bench_gpu_create_vector(sunindextype length,
 }
 
 inline bool bench_gpu_read_first_scalar(N_Vector v, bench_stream_t stream,
-                                        sunrealtype* out)
+                                        sunscalartype* out)
 {
-  const auto* dptr = static_cast<const sunrealtype*>(N_VGetDeviceArrayPointer(v));
+  const auto* dptr =
+    static_cast<const sunscalartype*>(N_VGetDeviceArrayPointer(v));
   return dptr != nullptr &&
          BENCH_GPU_OK(BENCH_MEMCPY_ASYNC(out, dptr, sizeof(*out),
                                          BENCH_MEMCPY_D2H, stream)) &&

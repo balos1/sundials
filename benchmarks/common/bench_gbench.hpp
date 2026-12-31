@@ -55,16 +55,21 @@ struct BenchContext
   operator SUNContext() const { return ctx; }
 };
 
-inline bool bench_set_scalar_check(benchmark::State& state, sunrealtype val)
+inline bool bench_set_scalar_check(benchmark::State& state, sunscalartype val)
 {
-  const long double re = static_cast<long double>(val);
-  if (!bench_is_finite_ld(re))
+  const long double re = static_cast<long double>(SUN_REAL(val));
+  const long double im = static_cast<long double>(SUN_IMAG(val));
+  if (!bench_is_finite_ld(re) || !bench_is_finite_ld(im))
   {
     state.SkipWithError("non-finite checksum");
     return false;
   }
   char buf[128];
+#if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
+  std::snprintf(buf, sizeof(buf), "check=%.21Lg%+.21Lgi", re, im);
+#else
   std::snprintf(buf, sizeof(buf), "check=%.21Lg", re);
+#endif
   state.SetLabel(buf);
   return true;
 }

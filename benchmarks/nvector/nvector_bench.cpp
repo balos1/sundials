@@ -193,7 +193,7 @@ bool op_uses_vec_check(VecOp op)
 
 double bytes_per_call(VecOp op, sunindextype n, int k, int nsum)
 {
-  const double s   = static_cast<double>(sizeof(sunrealtype));
+  const double s   = static_cast<double>(sizeof(sunscalartype));
   const double len = static_cast<double>(n);
   const double kv  = static_cast<double>(k);
   const double sv  = static_cast<double>(nsum);
@@ -256,8 +256,8 @@ struct VecFixture
   std::vector<N_Vector> mat_z_storage;
   std::vector<N_Vector*> mat_y_ptrs;
   std::vector<N_Vector*> mat_z_ptrs;
-  std::vector<sunrealtype> coeffs;
-  std::vector<sunrealtype> dots;
+  std::vector<sunscalartype> coeffs;
+  std::vector<sunscalartype> dots;
   std::vector<sunrealtype> nrms;
   std::vector<unsigned char> buf;
   bool missing_op = false;
@@ -402,15 +402,20 @@ struct VecFixture
     }
 #endif
 
+#if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
+    N_VConst(SUN_COMPLEX(SUN_RCONST(2.0), SUN_RCONST(1.0)), x);
+#else
     N_VConst(SUN_RCONST(2.0), x);
+#endif
 
     for (std::size_t i = 0; i < y.size(); ++i)
     {
       y[i] = N_VClone(x);
       if (y[i] == nullptr) { return; }
-      const sunrealtype val = (op == VecOp::ConstrMask)
-                                ? SUN_RCONST(1.0)
-                                : (SUN_RCONST(3.0) + static_cast<sunrealtype>(i));
+      const sunscalartype val =
+        (op == VecOp::ConstrMask)
+          ? SUN_RCONST(1.0)
+          : (SUN_RCONST(3.0) + static_cast<sunrealtype>(i));
       N_VConst(val, y[i]);
     }
     for (std::size_t i = 0; i < xarr.size(); ++i)
@@ -540,12 +545,12 @@ struct VecFixture
     return ctx.last_ok();
   }
 
-  SUNErrCode exec(VecOp op, int k, int nsum, sunrealtype* check_out)
+  SUNErrCode exec(VecOp op, int k, int nsum, sunscalartype* check_out)
   {
-    sunrealtype dsum  = SUN_RCONST(0.0);
-    sunrealtype rval  = SUN_RCONST(0.0);
-    sunbooleantype ok = SUNTRUE;
-    SUNErrCode err    = SUN_SUCCESS;
+    sunscalartype dsum = SUN_RCONST(0.0);
+    sunrealtype rval   = SUN_RCONST(0.0);
+    sunbooleantype ok  = SUNTRUE;
+    SUNErrCode err     = SUN_SUCCESS;
 
     switch (op)
     {
@@ -569,7 +574,11 @@ struct VecFixture
       *check_out = ok ? SUN_RCONST(1.0) : SUN_RCONST(0.0);
       break;
     case VecOp::DotProd:
-      dsum       = N_VDotProd(x, y[0]);
+#if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
+      err = N_VDotProdComplex(x, y[0], &dsum);
+#else
+      dsum = N_VDotProd(x, y[0]);
+#endif
       *check_out = dsum;
       break;
     case VecOp::MaxNorm:
@@ -642,7 +651,11 @@ struct VecFixture
       break;
 #if defined(BENCH_MPI)
     case VecOp::DotProdLocal:
-      dsum       = N_VDotProdLocal(x, y[0]);
+#if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
+      err = N_VDotProdLocalComplex(x, y[0], &dsum);
+#else
+      dsum = N_VDotProdLocal(x, y[0]);
+#endif
       *check_out = dsum;
       break;
     case VecOp::DotProdMultiLocal:
@@ -665,29 +678,29 @@ struct VecFixture
     return err;
   }
 
-  bool read_first_elem(N_Vector v, sunrealtype* out) const
+  bool read_first_elem(N_Vector v, sunscalartype* out) const
   {
 #if defined(BENCH_GPU)
     return sundials_bench::bench_gpu_read_first_scalar(v, gpu.stream, out);
 #elif defined(NVECTOR_BENCH_MANYVECTOR)
     auto* d =
-      static_cast<sunrealtype*>(N_VGetSubvectorArrayPointer_ManyVector(v, 0));
+      static_cast<sunscalartype*>(N_VGetSubvectorArrayPointer_ManyVector(v, 0));
     if (d == nullptr) { return false; }
     *out = d[0];
     return true;
 #elif defined(NVECTOR_BENCH_MPIMANYVECTOR)
-    auto* d =
-      static_cast<sunrealtype*>(N_VGetSubvectorArrayPointer_MPIManyVector(v, 0));
+    auto* d = static_cast<sunscalartype*>(
+      N_VGetSubvectorArrayPointer_MPIManyVector(v, 0));
     if (d == nullptr) { return false; }
     *out = d[0];
     return true;
 #elif defined(NVECTOR_BENCH_SENSWRAPPER)
-    auto* d = static_cast<sunrealtype*>(N_VGetArrayPointer(NV_VEC_SW(v, 0)));
+    auto* d = static_cast<sunscalartype*>(N_VGetArrayPointer(NV_VEC_SW(v, 0)));
     if (d == nullptr) { return false; }
     *out = d[0];
     return true;
 #else
-    auto* d = static_cast<sunrealtype*>(N_VGetArrayPointer(v));
+    auto* d = static_cast<sunscalartype*>(N_VGetArrayPointer(v));
     if (d == nullptr) { return false; }
     *out = d[0];
     return true;
@@ -714,7 +727,7 @@ void run_nvector_bench(benchmark::State& state)
     return;
   }
 
-  sunrealtype check = SUN_RCONST(0.0);
+  sunscalartype check = SUN_RCONST(0.0);
   for (int w = 0; w < 3; ++w)
   {
     if (fx.exec(Op, k, nsum, &check) != SUN_SUCCESS || !fx.ctx.last_ok())
@@ -825,7 +838,7 @@ void run_nvector_bench(benchmark::State& state)
   }
   else if (Op == VecOp::InvTest || Op == VecOp::ConstrMask)
   {
-    sunrealtype elem = SUN_RCONST(0.0);
+    sunscalartype elem = SUN_RCONST(0.0);
     if (!fx.read_first_elem(fx.z, &elem))
     {
       state.SkipWithError("failed reading mask checksum element");

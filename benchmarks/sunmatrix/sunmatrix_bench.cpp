@@ -51,7 +51,7 @@ enum class MatOp
   Zero
 };
 
-sunrealtype entry_value(sunindextype i, sunindextype j)
+sunscalartype entry_value(sunindextype i, sunindextype j)
 {
   if (i == j) { return SUN_RCONST(4.0); }
   const sunindextype diff = (i > j) ? (i - j) : (j - i);
@@ -73,7 +73,7 @@ SUNMatrix create_matrix(MatFmt fmt, sunindextype n, sunindextype bw,
     if (A == nullptr) { return nullptr; }
     for (sunindextype j = 0; j < n; ++j)
     {
-      auto* col = static_cast<sunrealtype*>(SUNDenseMatrix_Column(A, j));
+      auto* col = static_cast<sunscalartype*>(SUNDenseMatrix_Column(A, j));
       for (sunindextype i = 0; i < n; ++i) { col[i] = entry_value(i, j); }
     }
     return A;
@@ -88,7 +88,7 @@ SUNMatrix create_matrix(MatFmt fmt, sunindextype n, sunindextype bw,
     if (A == nullptr) { return nullptr; }
     for (sunindextype j = 0; j < n; ++j)
     {
-      auto* col = static_cast<sunrealtype*>(SUNBandMatrix_Column(A, j));
+      auto* col = static_cast<sunscalartype*>(SUNBandMatrix_Column(A, j));
       const sunindextype imin = (j > bw) ? (j - bw) : 0;
       const sunindextype imax = (j + bw < n) ? (j + bw) : (n - 1);
       for (sunindextype i = imin; i <= imax; ++i)
@@ -117,7 +117,7 @@ SUNMatrix create_matrix(MatFmt fmt, sunindextype n, sunindextype bw,
     if (A == nullptr) { return nullptr; }
     sunindextype* ptrs = SUNSparseMatrix_IndexPointers(A);
     sunindextype* vals = SUNSparseMatrix_IndexValues(A);
-    auto* data         = static_cast<sunrealtype*>(SUNSparseMatrix_Data(A));
+    auto* data         = static_cast<sunscalartype*>(SUNSparseMatrix_Data(A));
     sunindextype pos   = 0;
     for (sunindextype i = 0; i < n; ++i)
     {
@@ -141,7 +141,7 @@ SUNMatrix create_matrix(MatFmt fmt, sunindextype n, sunindextype bw,
   return nullptr;
 }
 
-bool read_first_entry(MatFmt fmt, SUNMatrix A, sunrealtype* out)
+bool read_first_entry(MatFmt fmt, SUNMatrix A, sunscalartype* out)
 {
   (void)A;
   (void)out;
@@ -149,14 +149,14 @@ bool read_first_entry(MatFmt fmt, SUNMatrix A, sunrealtype* out)
   {
   case MatFmt::Dense:
 #if defined(BENCH_HAS_SUNMATRIX_DENSE)
-    *out = static_cast<sunrealtype*>(SUNDenseMatrix_Data(A))[0];
+    *out = static_cast<sunscalartype*>(SUNDenseMatrix_Data(A))[0];
     return true;
 #else
     return false;
 #endif
   case MatFmt::Band:
 #if defined(BENCH_HAS_SUNMATRIX_BAND)
-    *out = static_cast<sunrealtype*>(SUNBandMatrix_Column(A, 0))[0];
+    *out = static_cast<sunscalartype*>(SUNBandMatrix_Column(A, 0))[0];
     return true;
 #else
     return false;
@@ -164,7 +164,7 @@ bool read_first_entry(MatFmt fmt, SUNMatrix A, sunrealtype* out)
   case MatFmt::CSR:
   case MatFmt::CSC:
 #if defined(BENCH_HAS_SUNMATRIX_SPARSE)
-    *out = static_cast<sunrealtype*>(SUNSparseMatrix_Data(A))[0];
+    *out = static_cast<sunscalartype*>(SUNSparseMatrix_Data(A))[0];
     return true;
 #else
     return false;
@@ -220,16 +220,16 @@ void run_matrix_bench(benchmark::State& state)
     }
   }
 
-  auto* xd = static_cast<sunrealtype*>(N_VGetArrayPointer(x));
-  auto* yd = static_cast<sunrealtype*>(N_VGetArrayPointer(y));
+  auto* xd = static_cast<sunscalartype*>(N_VGetArrayPointer(x));
+  auto* yd = static_cast<sunscalartype*>(N_VGetArrayPointer(y));
   for (sunindextype i = 0; i < n; ++i)
   {
     xd[i] = SUN_RCONST(1.0) + SUN_RCONST(0.01) * static_cast<sunrealtype>(i % 17);
     yd[i] = SUN_RCONST(0.0);
   }
 
-  constexpr sunrealtype kHalf = SUN_RCONST(0.5);
-  auto exec                   = [&]() -> SUNErrCode
+  const sunscalartype kHalf = SUN_RCONST(0.5);
+  auto exec                 = [&]() -> SUNErrCode
   {
     switch (Op)
     {
@@ -269,7 +269,7 @@ void run_matrix_bench(benchmark::State& state)
     benchmark::ClobberMemory();
   }
 
-  sunrealtype check = SUN_RCONST(0.0);
+  sunscalartype check = SUN_RCONST(0.0);
   if (Op == MatOp::Matvec || Op == MatOp::HermitianTransposeVec)
   {
     check = N_VL1Norm(y);

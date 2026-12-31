@@ -49,10 +49,10 @@ static int parse_range(const char* text, long min_val, long max_val, long* out)
 static int rhs(sunrealtype t, N_Vector y, N_Vector ydot, void* user_data)
 {
   (void)user_data;
-  const sunindextype n = N_VGetLength(y);
-  const sunrealtype* u = N_VGetArrayPointer(y);
-  sunrealtype* du      = N_VGetArrayPointer(ydot);
-  const sunrealtype f  = SUN_RCONST(0.125) / (SUN_RCONST(1.0) + t);
+  const sunindextype n   = N_VGetLength(y);
+  const sunscalartype* u = N_VGetArrayPointer(y);
+  sunscalartype* du      = N_VGetArrayPointer(ydot);
+  const sunrealtype f    = SUN_RCONST(0.125) / (SUN_RCONST(1.0) + t);
 
   /* Periodic diffusion with linear damping and a time-dependent source. */
   for (sunindextype i = 0; i < n; ++i)
@@ -69,10 +69,17 @@ static int run_once(SUNContext ctx, N_Vector y, long steps, double* elapsed,
                     long* rhs_calls, long double* real_sum, long double* imag_sum)
 {
   const sunindextype n = N_VGetLength(y);
-  sunrealtype* u       = N_VGetArrayPointer(y);
+  sunscalartype* u     = N_VGetArrayPointer(y);
   for (sunindextype i = 0; i < n; ++i)
   {
-    u[i] = SUN_RCONST(0.5) + SUN_RCONST(0.03125) * (sunrealtype)(i % 17);
+    const sunrealtype real_part = SUN_RCONST(0.5) +
+                                  SUN_RCONST(0.03125) * (sunrealtype)(i % 17);
+#if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
+    const sunrealtype imag_part = SUN_RCONST(0.015625) * (sunrealtype)(i % 13);
+    u[i]                        = SUN_COMPLEX(real_part, imag_part);
+#else
+    u[i] = real_part;
+#endif
   }
 
   void* solver = ARKStepCreate(rhs, NULL, SUN_RCONST(0.0), y, ctx);
@@ -124,10 +131,12 @@ static int run_once(SUNContext ctx, N_Vector y, long steps, double* elapsed,
   *imag_sum  = 0.0L;
   for (sunindextype i = 0; i < n; ++i)
   {
-    const long double re = (long double)u[i];
+    const long double re = (long double)SUN_REAL(u[i]);
+    const long double im = (long double)SUN_IMAG(u[i]);
     const int weight     = 1 + (int)(i % 7);
-    if (!bench_is_finite_ld(re)) { goto cleanup; }
+    if (!bench_is_finite_ld(re) || !bench_is_finite_ld(im)) { goto cleanup; }
     *real_sum += weight * re;
+    *imag_sum += weight * im;
   }
   *real_sum /= (long double)n;
   *imag_sum /= (long double)n;
@@ -150,7 +159,7 @@ int main(int argc, char* argv[])
   long expected_rhs         = 0;
   long double expected_real = 0.0L;
   long double expected_imag = 0.0L;
-  sunrealtype sample;
+  sunscalartype sample;
   char token[192];
 
   if (argc == 2 && (!strcmp(argv[1], "--help") || !strcmp(argv[1], "-h")))

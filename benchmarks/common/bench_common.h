@@ -123,14 +123,20 @@ static inline double bench_wall_time(void)
 }
 
 /* Print a single machine-readable timing line with a scalar checksum. */
-static inline int bench_print_scalar_result(double seconds, sunrealtype check)
+static inline int bench_print_scalar_result(double seconds, sunscalartype check)
 {
-  const long double re = (long double)check;
-  if (!bench_is_finite_ld(re) || !bench_is_finite_d(seconds) || seconds <= 0.0)
+  const long double re = (long double)SUN_REAL(check);
+  const long double im = (long double)SUN_IMAG(check);
+  if (!bench_is_finite_ld(re) || !bench_is_finite_ld(im) ||
+      !bench_is_finite_d(seconds) || seconds <= 0.0)
   {
     return 1;
   }
+#if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
+  printf("seconds=%.17g check=%.21Lg%+.21Lgi\n", seconds, re, im);
+#else
   printf("seconds=%.17g check=%.21Lg\n", seconds, re);
+#endif
   return 0;
 }
 

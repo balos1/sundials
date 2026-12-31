@@ -39,7 +39,7 @@ struct GpuAtimesData
 };
 
 #if !defined(BENCH_GPU_SYCL)
-__global__ void bench_atimes_kernel(const sunrealtype* x, sunrealtype* y,
+__global__ void bench_atimes_kernel(const sunscalartype* x, sunscalartype* y,
                                     sunindextype n)
 {
   const sunindextype i = static_cast<sunindextype>(blockIdx.x) *
@@ -47,7 +47,7 @@ __global__ void bench_atimes_kernel(const sunrealtype* x, sunrealtype* y,
                          static_cast<sunindextype>(threadIdx.x);
   if (i < n)
   {
-    sunrealtype val = SUN_RCONST(2.5) * x[i];
+    sunscalartype val = SUN_RCONST(2.5) * x[i];
     if (i > 0) { val -= x[i - 1]; }
     if (i + 1 < n) { val -= x[i + 1]; }
     y[i] = val;
@@ -58,8 +58,8 @@ __global__ void bench_atimes_kernel(const sunrealtype* x, sunrealtype* y,
 int bench_gpu_atimes(void* a_data, N_Vector v, N_Vector z)
 {
   const auto* data = static_cast<const GpuAtimesData*>(a_data);
-  const auto* x = static_cast<const sunrealtype*>(N_VGetDeviceArrayPointer(v));
-  auto* y       = static_cast<sunrealtype*>(N_VGetDeviceArrayPointer(z));
+  const auto* x = static_cast<const sunscalartype*>(N_VGetDeviceArrayPointer(v));
+  auto* y = static_cast<sunscalartype*>(N_VGetDeviceArrayPointer(z));
   if (x == nullptr || y == nullptr) { return -1; }
 #if defined(BENCH_GPU_SYCL)
   if (data->stream == nullptr) { return -1; }
@@ -73,7 +73,7 @@ int bench_gpu_atimes(void* a_data, N_Vector v, N_Vector z)
                        [=](::sycl::id<1> idx)
                        {
                          const sunindextype i = static_cast<sunindextype>(idx[0]);
-                         sunrealtype val = SUN_RCONST(2.5) * x[i];
+                         sunscalartype val = SUN_RCONST(2.5) * x[i];
                          if (i > 0) { val -= x[i - 1]; }
                          if (i + 1 < n) { val -= x[i + 1]; }
                          y[i] = val;

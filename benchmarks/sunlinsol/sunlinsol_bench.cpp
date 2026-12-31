@@ -53,8 +53,8 @@ int bench_jacobi_psolve(void* p_data, N_Vector r, N_Vector z,
                         sunrealtype /*tol*/, int /*lr*/)
 {
   const auto* data = static_cast<const BenchCpuAtimesData*>(p_data);
-  const auto* rd   = static_cast<const sunrealtype*>(N_VGetArrayPointer(r));
-  auto* zd         = static_cast<sunrealtype*>(N_VGetArrayPointer(z));
+  const auto* rd   = static_cast<const sunscalartype*>(N_VGetArrayPointer(r));
+  auto* zd         = static_cast<sunscalartype*>(N_VGetArrayPointer(z));
   if (rd == nullptr || zd == nullptr) { return -1; }
   const sunrealtype inv_diag = SUN_RCONST(1.0) / data->diag;
   for (sunindextype i = 0; i < data->n; ++i) { zd[i] = rd[i] * inv_diag; }
@@ -65,7 +65,7 @@ int bench_ls_pset(void* /*p_data*/) { return 0; }
 
 #if (defined(BENCH_HAS_SUNLINSOL_DENSE) && defined(BENCH_HAS_SUNMATRIX_DENSE)) || \
   (defined(BENCH_HAS_SUNLINSOL_BAND) && defined(BENCH_HAS_SUNMATRIX_BAND))
-sunrealtype entry_value(sunindextype i, sunindextype j)
+sunscalartype entry_value(sunindextype i, sunindextype j)
 {
   if (i == j) { return SUN_RCONST(4.0); }
   const sunindextype diff = (i > j) ? (i - j) : (j - i);
@@ -105,7 +105,7 @@ void run_direct_bench(benchmark::State& state)
     state.SkipWithError("vector allocation failed");
     return;
   }
-  auto* bd = static_cast<sunrealtype*>(N_VGetArrayPointer(b));
+  auto* bd = static_cast<sunscalartype*>(N_VGetArrayPointer(b));
   for (sunindextype i = 0; i < n; ++i)
   {
     bd[i] = SUN_RCONST(1.0) + SUN_RCONST(0.01) * static_cast<sunrealtype>(i % 13);
@@ -120,7 +120,7 @@ void run_direct_bench(benchmark::State& state)
     {
       for (sunindextype j = 0; j < n; ++j)
       {
-        auto* col = static_cast<sunrealtype*>(SUNDenseMatrix_Column(A_orig, j));
+        auto* col = static_cast<sunscalartype*>(SUNDenseMatrix_Column(A_orig, j));
         for (sunindextype i = 0; i < n; ++i) { col[i] = entry_value(i, j); }
       }
       A  = SUNMatClone(A_orig);
@@ -136,7 +136,7 @@ void run_direct_bench(benchmark::State& state)
     {
       for (sunindextype j = 0; j < n; ++j)
       {
-        auto* col = static_cast<sunrealtype*>(SUNBandMatrix_Column(A_orig, j));
+        auto* col = static_cast<sunscalartype*>(SUNBandMatrix_Column(A_orig, j));
         const sunindextype imin = (j > bw) ? (j - bw) : 0;
         const sunindextype imax = (j + bw < n) ? (j + bw) : (n - 1);
         for (sunindextype i = imin; i <= imax; ++i)
@@ -273,7 +273,7 @@ void run_krylov_bench(benchmark::State& state)
     state.SkipWithError("vector allocation failed");
     return;
   }
-  auto* bd = static_cast<sunrealtype*>(N_VGetArrayPointer(b));
+  auto* bd = static_cast<sunscalartype*>(N_VGetArrayPointer(b));
   for (sunindextype i = 0; i < n; ++i)
   {
     bd[i] = SUN_RCONST(1.0) + SUN_RCONST(0.01) * static_cast<sunrealtype>(i % 13);

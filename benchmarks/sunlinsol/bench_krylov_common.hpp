@@ -68,12 +68,12 @@ struct BenchCpuAtimesData
 inline int bench_cpu_atimes(void* a_data, N_Vector v, N_Vector z)
 {
   const auto* data = static_cast<const BenchCpuAtimesData*>(a_data);
-  const auto* vd   = static_cast<const sunrealtype*>(N_VGetArrayPointer(v));
-  auto* zd         = static_cast<sunrealtype*>(N_VGetArrayPointer(z));
+  const auto* vd   = static_cast<const sunscalartype*>(N_VGetArrayPointer(v));
+  auto* zd         = static_cast<sunscalartype*>(N_VGetArrayPointer(z));
   if (vd == nullptr || zd == nullptr) { return -1; }
   for (sunindextype i = 0; i < data->n; ++i)
   {
-    sunrealtype val = data->diag * vd[i];
+    sunscalartype val = data->diag * vd[i];
     if (i > 0) { val -= vd[i - 1]; }
     if (i + 1 < data->n) { val -= vd[i + 1]; }
     zd[i] = val;

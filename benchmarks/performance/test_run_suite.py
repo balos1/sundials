@@ -203,6 +203,88 @@ class RunSuiteTests(unittest.TestCase):
             self.assertIn("PASS ok", res.stdout)
             self.assertIn("SKIP skip", res.stdout)
 
+    def test_smoke_optional_unmatched_filter_skips_but_required_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            build_dir = root / "build"
+            empty = build_dir / "empty_bench"
+            empty.parent.mkdir(parents=True, exist_ok=True)
+            empty.write_text(
+                f"#!{sys.executable}\n"
+                "print('Failed to match any benchmarks against regex: ^BM_None$')\n",
+                encoding="utf-8",
+            )
+            empty.chmod(empty.stat().st_mode | stat.S_IEXEC)
+            manifest_path = root / "suites.json"
+            manifest_path.write_text(
+                json.dumps(
+                    {
+                        "executables": {"empty_bench": {"kind": "gbench"}},
+                        "profiles": {
+                            "opt": {
+                                "cases": [
+                                    {
+                                        "id": "opt_miss",
+                                        "exe": "empty_bench",
+                                        "filter": "^BM_None$",
+                                        "optional": True,
+                                    }
+                                ]
+                            },
+                            "req": {
+                                "cases": [
+                                    {
+                                        "id": "req_miss",
+                                        "exe": "empty_bench",
+                                        "filter": "^BM_None$",
+                                    }
+                                ]
+                            },
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+            res_opt = subprocess.run(
+                [
+                    sys.executable,
+                    str(RUNNER),
+                    "--mode",
+                    "smoke",
+                    "--manifest",
+                    str(manifest_path),
+                    "--profile",
+                    "opt",
+                    "--build-dir",
+                    str(build_dir),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res_opt.returncode, 0, res_opt.stderr)
+            self.assertIn("SKIP opt_miss (benchmark not compiled)", res_opt.stdout)
+
+            res_req = subprocess.run(
+                [
+                    sys.executable,
+                    str(RUNNER),
+                    "--mode",
+                    "smoke",
+                    "--manifest",
+                    str(manifest_path),
+                    "--profile",
+                    "req",
+                    "--build-dir",
+                    str(build_dir),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res_req.returncode, 1)
+            self.assertIn("FAIL req_miss", res_req.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

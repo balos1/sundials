@@ -27,6 +27,10 @@ TIMING = re.compile(r"seconds=(\S+)(?:[ \t]+check=(\S+))?")
 TIME_UNITS = {"ns": 1e-9, "us": 1e-6, "ms": 1e-3, "s": 1.0}
 
 
+class BenchmarkNotFoundError(ValueError):
+    """Raised when a Google Benchmark filter matches zero compiled benchmarks."""
+
+
 def command_argv(value):
     try:
         argv = json.loads(value) if value.lstrip().startswith("[") else shlex.split(value)
@@ -63,6 +67,8 @@ def parse_gbench_json(text):
     if not isinstance(data, dict) or not isinstance(data.get("benchmarks"), list):
         raise TypeError("expected Google Benchmark JSON with a 'benchmarks' array")
     benches = data["benchmarks"]
+    if len(benches) == 0:
+        raise BenchmarkNotFoundError("expected exactly 1 benchmark entry, got 0")
     if len(benches) != 1 or not isinstance(benches[0], dict):
         raise ValueError(f"expected exactly 1 benchmark entry, got {len(benches)}")
     entry = benches[0]
@@ -95,6 +101,10 @@ def measure(argv):
     stripped = result.stdout.lstrip()
     if stripped.startswith("{"):
         return parse_gbench_json(stripped)
+    if "Failed to match any benchmarks against regex:" in result.stdout or (
+        "Failed to match any benchmarks against regex:" in result.stderr
+    ):
+        raise BenchmarkNotFoundError(result.stdout.strip() or result.stderr.strip())
     lines = result.stdout.splitlines()
     match = TIMING.fullmatch(lines[0]) if len(lines) == 1 else None
     if match is None:

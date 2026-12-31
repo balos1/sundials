@@ -243,6 +243,18 @@ class CompareTests(unittest.TestCase):
         self.assertAlmostEqual(res["seconds"], 2e-3)
         self.assertEqual(res["check"], "ok")
 
+    def test_measure_raises_not_found_for_unmatched_gbench_filter(self):
+        with self.assertRaises(compare.BenchmarkNotFoundError):
+            compare.measure(
+                [
+                    sys.executable,
+                    "-c",
+                    "print('Failed to match any benchmarks against regex: ^BM_Missing$')",
+                ]
+            )
+        with self.assertRaises(compare.BenchmarkNotFoundError):
+            compare.parse_gbench_json(json.dumps({"benchmarks": []}))
+
 
 if __name__ == "__main__":
     unittest.main()

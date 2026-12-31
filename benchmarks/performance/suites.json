@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "description": "SUNDIALS Google Benchmark NVector + ARKStep suite manifest.",
+  "description": "SUNDIALS Google Benchmark Tier 1 + ARKStep suite manifest.",
   "executables": {
     "nvector_serial_bench": {"intree_path": "benchmarks/nvector_serial_bench", "kind": "gbench"},
     "nvector_openmp_bench": {"intree_path": "benchmarks/nvector_openmp_bench", "kind": "gbench"},
@@ -12,6 +12,13 @@
     "nvector_cuda_bench": {"intree_path": "benchmarks/nvector_cuda_bench", "kind": "gbench"},
     "nvector_hip_bench": {"intree_path": "benchmarks/nvector_hip_bench", "kind": "gbench"},
     "nvector_sycl_bench": {"intree_path": "benchmarks/nvector_sycl_bench", "kind": "gbench"},
+    "sunmatrix_bench": {"intree_path": "benchmarks/sunmatrix_bench", "kind": "gbench"},
+    "sunlinsol_bench": {"intree_path": "benchmarks/sunlinsol_bench", "kind": "gbench"},
+    "sunlinsol_krylov_cuda_bench": {"intree_path": "benchmarks/sunlinsol_krylov_cuda_bench", "kind": "gbench"},
+    "sunlinsol_krylov_hip_bench": {"intree_path": "benchmarks/sunlinsol_krylov_hip_bench", "kind": "gbench"},
+    "sunlinsol_krylov_sycl_bench": {"intree_path": "benchmarks/sunlinsol_krylov_sycl_bench", "kind": "gbench"},
+    "sunlinsol_krylov_mpi_bench": {"intree_path": "benchmarks/sunlinsol_krylov_mpi_bench", "kind": "gbench", "mpi": true},
+    "sunnonlinsol_bench": {"intree_path": "benchmarks/sunnonlinsol_bench", "kind": "gbench"},
     "arkstep_benchmark": {"intree_path": "benchmarks/arkstep_benchmark", "kind": "legacy"}
   },
   "profiles": {
@@ -40,6 +47,23 @@
         {"id": "nvec_hip_dot_prod_multi", "exe": "nvector_hip_bench", "filter": "^BM_DotProdMulti_Block/1024/5(/|$)"},
         {"id": "nvec_sycl_linear_sum", "exe": "nvector_sycl_bench", "filter": "^BM_LinearSum/1024(/|$)"},
         {"id": "nvec_sycl_dot_prod_block", "exe": "nvector_sycl_bench", "filter": "^BM_DotProd_Block/1024(/|$)"},
+        {"id": "sunmatrix_dense_matvec", "exe": "sunmatrix_bench", "filter": "^BM_DenseMatvec/16$"},
+        {"id": "sunmatrix_band_matvec", "exe": "sunmatrix_bench", "filter": "^BM_BandMatvec/64/5$"},
+        {"id": "sunmatrix_csr_matvec", "exe": "sunmatrix_bench", "filter": "^BM_CSRMatvec/64/2$"},
+        {"id": "sunmatrix_csc_matvec", "exe": "sunmatrix_bench", "filter": "^BM_CSCMatvec/64/2$"},
+        {"id": "sunlinsol_dense_setup_solve", "exe": "sunlinsol_bench", "filter": "^BM_DenseSetupSolve/16(/|$)"},
+        {"id": "sunlinsol_band_setup_solve", "exe": "sunlinsol_bench", "filter": "^BM_BandSetupSolve/64/5(/|$)"},
+        {"id": "sunlinsol_spgmr_cgs", "exe": "sunlinsol_bench", "filter": "^BM_Krylov_SpgmrCgs/64(/|$)"},
+        {"id": "sunlinsol_spgmr_cgs_prec", "exe": "sunlinsol_bench", "filter": "^BM_Krylov_SpgmrCgs_Prec/64(/|$)"},
+        {"id": "sunlinsol_spgmr_restart", "exe": "sunlinsol_bench", "filter": "^BM_Krylov_Spgmr_Restart/64(/|$)"},
+        {"id": "sunlinsol_krylov_mpi_spgmr_cgs", "exe": "sunlinsol_krylov_mpi_bench", "filter": "^BM_MpiKrylov_SpgmrCgs/64(/|$)"},
+        {"id": "sunlinsol_krylov_cuda_spgmr_cgs", "exe": "sunlinsol_krylov_cuda_bench", "filter": "^BM_GpuKrylov_SpgmrCgs_Block/1024(/|$)"},
+        {"id": "sunlinsol_krylov_hip_spgmr_cgs", "exe": "sunlinsol_krylov_hip_bench", "filter": "^BM_GpuKrylov_SpgmrCgs_Block/1024(/|$)"},
+        {"id": "sunlinsol_krylov_sycl_spgmr_cgs", "exe": "sunlinsol_krylov_sycl_bench", "filter": "^BM_GpuKrylov_SpgmrCgs_Block/1024(/|$)"},
+        {"id": "sunnonlinsol_newton", "exe": "sunnonlinsol_bench", "filter": "^BM_Newton/64(/|$)"},
+        {"id": "sunnonlinsol_fixedpoint", "exe": "sunnonlinsol_bench", "filter": "^BM_FixedPoint/64/3(/|$)"},
+        {"id": "sunnonlinsol_auto", "exe": "sunnonlinsol_bench", "filter": "^BM_Auto/64(/|$)"},
+        {"id": "sunnonlinsol_newton_senswrapper", "exe": "sunnonlinsol_bench", "filter": "^BM_NewtonSensWrapper/64(/|$)", "optional": true},
         {"id": "arkstep_smoke", "exe": "arkstep_benchmark", "args": [32, 8, 2]}
       ]
     },
@@ -56,7 +80,22 @@
         {"id": "nvec_serial_scale_add_multi_5_10k", "exe": "nvector_serial_bench", "filter": "^BM_ScaleAddMulti/10000/5$"},
         {"id": "nvec_serial_wrms_norm_vec_array_5_10k", "exe": "nvector_serial_bench", "filter": "^BM_WrmsNormVectorArray/10000/5$"},
         {"id": "nvec_serial_wrms_norm_mask_100k", "exe": "nvector_serial_bench", "filter": "^BM_WrmsNormMask/100000$"},
-        {"id": "nvec_serial_scale_add_multi_2d_10k", "exe": "nvector_serial_bench", "filter": "^BM_ScaleAddMultiVectorArray/10000/4/3$"}
+        {"id": "nvec_serial_scale_add_multi_2d_10k", "exe": "nvector_serial_bench", "filter": "^BM_ScaleAddMultiVectorArray/10000/4/3$"},
+        {"id": "sunmatrix_dense_matvec_50", "exe": "sunmatrix_bench", "filter": "^BM_DenseMatvec/50$"},
+        {"id": "sunmatrix_dense_htv_50", "exe": "sunmatrix_bench", "filter": "^BM_DenseHermitianTransposeVec/50$"},
+        {"id": "sunmatrix_dense_matvec_200", "exe": "sunmatrix_bench", "filter": "^BM_DenseMatvec/200$"},
+        {"id": "sunmatrix_band_matvec_1k", "exe": "sunmatrix_bench", "filter": "^BM_BandMatvec/1000/5$"},
+        {"id": "sunmatrix_csr_matvec_10k", "exe": "sunmatrix_bench", "filter": "^BM_CSRMatvec/10000/2$"},
+        {"id": "sunmatrix_csr_matvec_100k_9pt", "exe": "sunmatrix_bench", "filter": "^BM_CSRMatvec/100000/4$"},
+        {"id": "sunlinsol_dense_setup_50", "exe": "sunlinsol_bench", "filter": "^BM_DenseSetup/50(/|$)"},
+        {"id": "sunlinsol_dense_setup_200", "exe": "sunlinsol_bench", "filter": "^BM_DenseSetup/200(/|$)"},
+        {"id": "sunlinsol_dense_solve_200", "exe": "sunlinsol_bench", "filter": "^BM_DenseSolve/200$"},
+        {"id": "sunlinsol_band_setup_1k", "exe": "sunlinsol_bench", "filter": "^BM_BandSetup/1000/5(/|$)"},
+        {"id": "sunlinsol_spgmr_cgs_4k", "exe": "sunlinsol_bench", "filter": "^BM_Krylov_SpgmrCgs/4096(/|$)"},
+        {"id": "sunlinsol_spgmr_cgs_prec_4k", "exe": "sunlinsol_bench", "filter": "^BM_Krylov_SpgmrCgs_Prec/4096(/|$)"},
+        {"id": "sunlinsol_spgmr_restart_4k", "exe": "sunlinsol_bench", "filter": "^BM_Krylov_Spgmr_Restart/4096(/|$)"},
+        {"id": "sunnonlinsol_fixedpoint_m3_4k", "exe": "sunnonlinsol_bench", "filter": "^BM_FixedPoint/4096/3(/|$)"},
+        {"id": "sunnonlinsol_auto_4k", "exe": "sunnonlinsol_bench", "filter": "^BM_Auto/4096(/|$)"}
       ]
     },
     "micro-gpu": {
@@ -65,10 +104,13 @@
         {"id": "nvec_cuda_dot_prod_multi_5_10m", "exe": "nvector_cuda_bench", "filter": "^BM_DotProdMulti_Block/10000000/5(/|$)"},
         {"id": "nvec_cuda_linear_comb_5_10m", "exe": "nvector_cuda_bench", "filter": "^BM_LinearCombination/10000000/5(/|$)"},
         {"id": "nvec_cuda_scale_add_multi_5_10m", "exe": "nvector_cuda_bench", "filter": "^BM_ScaleAddMulti/10000000/5(/|$)"},
+        {"id": "sunlinsol_krylov_cuda_spgmr_cgs_100k", "exe": "sunlinsol_krylov_cuda_bench", "filter": "^BM_GpuKrylov_SpgmrCgs_Block/100000(/|$)"},
         {"id": "nvec_hip_dot_prod_block_1m", "exe": "nvector_hip_bench", "filter": "^BM_DotProd_Block/1000000(/|$)"},
         {"id": "nvec_hip_dot_prod_multi_5_10m", "exe": "nvector_hip_bench", "filter": "^BM_DotProdMulti_Block/10000000/5(/|$)"},
+        {"id": "sunlinsol_krylov_hip_spgmr_cgs_100k", "exe": "sunlinsol_krylov_hip_bench", "filter": "^BM_GpuKrylov_SpgmrCgs_Block/100000(/|$)"},
         {"id": "nvec_sycl_dot_prod_block_1m", "exe": "nvector_sycl_bench", "filter": "^BM_DotProd_Block/1000000(/|$)"},
-        {"id": "nvec_sycl_linear_comb_5_10m", "exe": "nvector_sycl_bench", "filter": "^BM_LinearCombination/10000000/5(/|$)"}
+        {"id": "nvec_sycl_linear_comb_5_10m", "exe": "nvector_sycl_bench", "filter": "^BM_LinearCombination/10000000/5(/|$)"},
+        {"id": "sunlinsol_krylov_sycl_spgmr_cgs_100k", "exe": "sunlinsol_krylov_sycl_bench", "filter": "^BM_GpuKrylov_SpgmrCgs_Block/100000(/|$)"}
       ]
     },
     "micro-mpi": {
@@ -76,7 +118,9 @@
         {"id": "nvec_parallel_dot_prod_multi_5_10k", "exe": "nvector_parallel_bench", "filter": "^BM_DotProdMulti/10000/5(/|$)"},
         {"id": "nvec_parallel_dot_prod_multi_allreduce_5_10k", "exe": "nvector_parallel_bench", "filter": "^BM_DotProdMultiAllReduce/10000/5(/|$)"},
         {"id": "nvec_mpimanyvector_dot_prod_multi_5_10k", "exe": "nvector_mpimanyvector_bench", "filter": "^BM_DotProdMulti/10000/5(/|$)"},
-        {"id": "nvec_mpiplusx_dot_prod_multi_5_10k", "exe": "nvector_mpiplusx_bench", "filter": "^BM_DotProdMulti/10000/5(/|$)"}
+        {"id": "nvec_mpiplusx_dot_prod_multi_5_10k", "exe": "nvector_mpiplusx_bench", "filter": "^BM_DotProdMulti/10000/5(/|$)"},
+        {"id": "sunlinsol_krylov_mpi_spgmr_cgs_4k", "exe": "sunlinsol_krylov_mpi_bench", "filter": "^BM_MpiKrylov_SpgmrCgs/4096(/|$)"},
+        {"id": "sunlinsol_krylov_mpi_pcg_4k", "exe": "sunlinsol_krylov_mpi_bench", "filter": "^BM_MpiKrylov_Pcg/4096(/|$)"}
       ]
     },
     "e2e-cpu": {

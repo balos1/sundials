@@ -45,7 +45,8 @@ find_package(
     sunlinsolpcg
     sunlinsolsptfqmr
     sunnonlinsolnewton
-    sunnonlinsolfixedpoint)
+    sunnonlinsolfixedpoint
+    sunnonlinsolauto)
 
 set(SUNDIALS_BENCH_STANDALONE TRUE)
 include("${CMAKE_CURRENT_SOURCE_DIR}/../common/BenchTargets.cmake")

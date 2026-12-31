@@ -180,6 +180,21 @@ def run_smoke(args, manifest):
                     "argv": argv,
                 }
             )
+        except compare.BenchmarkNotFoundError:
+            if case.get("optional"):
+                results.append(
+                    {"id": case["id"], "status": "skipped", "reason": "benchmark not compiled"}
+                )
+                continue
+            failed += 1
+            results.append(
+                {
+                    "id": case["id"],
+                    "status": "fail",
+                    "error": "benchmark filter matched no benchmarks",
+                    "argv": argv,
+                }
+            )
         except (OSError, ValueError) as exc:
             failed += 1
             results.append({"id": case["id"], "status": "fail", "error": str(exc), "argv": argv})
@@ -234,7 +249,15 @@ def run_compare(args, manifest):
             mpi_ranks=args.mpi_ranks,
             mpi_args=mpi_args,
         )
-        pairs = list(compare.collect_pairs(b_argv, c_argv, args.pairs))
+        try:
+            pairs = list(compare.collect_pairs(b_argv, c_argv, args.pairs))
+        except ValueError as exc:
+            if case.get("optional") and isinstance(exc.__cause__, compare.BenchmarkNotFoundError):
+                results.append(
+                    {"id": case["id"], "status": "skipped", "reason": "benchmark not compiled"}
+                )
+                continue
+            raise
         analysis = compare.analyze(pairs, seed=args.seed, reps=args.reps)
         analysis["id"] = case["id"]
         analysis["source"] = {"baseline_argv": b_argv, "candidate_argv": c_argv}
@@ -294,8 +317,16 @@ def run_signals(args, manifest):
             mpi_ranks=args.mpi_ranks,
             mpi_args=mpi_args,
         )
-        b_ins = signals.measure_instructions(b_argv)
-        c_ins = signals.measure_instructions(c_argv)
+        try:
+            b_ins = signals.measure_instructions(b_argv)
+            c_ins = signals.measure_instructions(c_argv)
+        except compare.BenchmarkNotFoundError:
+            if case.get("optional"):
+                results.append(
+                    {"id": case["id"], "status": "skipped", "reason": "benchmark not compiled"}
+                )
+                continue
+            raise
         trig = 100 * c_ins > 101 * b_ins
         if trig:
             triggered += 1

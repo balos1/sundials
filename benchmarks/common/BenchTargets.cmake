@@ -60,8 +60,30 @@ function(sundials_bench_add_targets)
   sundials_bench_find_gbench()
 
   set(_want_nvec ON)
+  set(_want_mat ON)
+  set(_want_ls ON)
+  set(_want_nls ON)
   if(NOT SUNDIALS_BENCH_STANDALONE)
     set(_want_nvec "${BENCHMARK_NVECTOR}")
+    set(_want_mat "${SUNDIALS_ENABLE_BENCHMARKS_SUNMATRIX}")
+    set(_want_ls "${SUNDIALS_ENABLE_BENCHMARKS_SUNLINSOL}")
+    set(_want_nls "${SUNDIALS_ENABLE_BENCHMARKS_SUNNONLINSOL}")
+  endif()
+
+  # sundials_nvector_senswrapper.h is in include/sundials/ in-tree but not
+  # installed into prefixes.
+  set(_has_senswrapper FALSE)
+  if(NOT SUNDIALS_BENCH_STANDALONE
+     AND EXISTS
+         "${SUNDIALS_SOURCE_DIR}/include/sundials/sundials_nvector_senswrapper.h"
+  )
+    set(_has_senswrapper TRUE)
+  elseif(SUNDIALS_BENCH_STANDALONE)
+    set(CMAKE_REQUIRED_LIBRARIES SUNDIALS::core)
+    check_c_source_compiles("#include <sundials/sundials_nvector_senswrapper.h>
+       int main(void) { return 0; }" _SUNDIALS_BENCH_HAS_SENSWRAPPER_HDR)
+    unset(CMAKE_REQUIRED_LIBRARIES)
+    set(_has_senswrapper "${_SUNDIALS_BENCH_HAS_SENSWRAPPER_HDR}")
   endif()
 
   # Resolve optional toolchain packages in standalone builds only when the
@@ -94,23 +116,6 @@ function(sundials_bench_add_targets)
     _sundials_bench_configure_gbench(nvector_serial_bench FALSE)
     target_link_libraries(nvector_serial_bench PRIVATE SUNDIALS::nvecserial)
     _sundials_bench_install(nvector_serial_bench nvector)
-
-    # sundials_nvector_senswrapper.h is in include/sundials/ in-tree but not
-    # installed into prefixes.
-    set(_has_senswrapper FALSE)
-    if(NOT SUNDIALS_BENCH_STANDALONE
-       AND EXISTS
-           "${SUNDIALS_SOURCE_DIR}/include/sundials/sundials_nvector_senswrapper.h"
-    )
-      set(_has_senswrapper TRUE)
-    elseif(SUNDIALS_BENCH_STANDALONE)
-      set(CMAKE_REQUIRED_LIBRARIES SUNDIALS::core)
-      check_c_source_compiles(
-        "#include <sundials/sundials_nvector_senswrapper.h>
-         int main(void) { return 0; }" _SUNDIALS_BENCH_HAS_SENSWRAPPER_HDR)
-      unset(CMAKE_REQUIRED_LIBRARIES)
-      set(_has_senswrapper "${_SUNDIALS_BENCH_HAS_SENSWRAPPER_HDR}")
-    endif()
 
     if(_has_senswrapper)
       add_executable(nvector_senswrapper_bench "${_nvec_src}")
@@ -230,6 +235,313 @@ function(sundials_bench_add_targets)
         NAME nvector_serial_bench_smoke
         COMMAND nvector_serial_bench --benchmark_filter=^BM_LinearSum/64$
                 --benchmark_min_time=1x)
+    endif()
+  endif()
+
+  # -------------------------------------------------------------
+  # SUNMatrix microbenchmark (Google Benchmark)
+  # -------------------------------------------------------------
+  if(_want_mat
+     AND TARGET SUNDIALS::nvecserial
+     AND (TARGET SUNDIALS::sunmatrixdense
+          OR TARGET SUNDIALS::sunmatrixband
+          OR TARGET SUNDIALS::sunmatrixsparse))
+    add_executable(sunmatrix_bench
+                   "${_SUNDIALS_BENCH_ROOT_DIR}/sunmatrix/sunmatrix_bench.cpp")
+    _sundials_bench_configure_gbench(sunmatrix_bench FALSE)
+    target_link_libraries(sunmatrix_bench PRIVATE SUNDIALS::nvecserial)
+    foreach(_mat dense band sparse)
+      string(TOUPPER "${_mat}" _MAT)
+      if(TARGET SUNDIALS::sunmatrix${_mat})
+        target_link_libraries(sunmatrix_bench
+                              PRIVATE SUNDIALS::sunmatrix${_mat})
+        target_compile_definitions(sunmatrix_bench
+                                   PRIVATE BENCH_HAS_SUNMATRIX_${_MAT}=1)
+      endif()
+    endforeach()
+    _sundials_bench_install(sunmatrix_bench sunmatrix)
+
+    if(NOT SUNDIALS_BENCH_STANDALONE AND BUILD_TESTING)
+      if(TARGET SUNDIALS::sunmatrixdense)
+        add_test(NAME sunmatrix_bench_dense_smoke
+                 COMMAND sunmatrix_bench --benchmark_filter=^BM_DenseMatvec/16$
+                         --benchmark_min_time=1x)
+      endif()
+      if(TARGET SUNDIALS::sunmatrixband)
+        add_test(
+          NAME sunmatrix_bench_band_smoke
+          COMMAND sunmatrix_bench --benchmark_filter=^BM_BandMatvec/64/5$
+                  --benchmark_min_time=1x)
+      endif()
+      if(TARGET SUNDIALS::sunmatrixsparse)
+        add_test(NAME sunmatrix_bench_csr_smoke
+                 COMMAND sunmatrix_bench --benchmark_filter=^BM_CSRMatvec/64/2$
+                         --benchmark_min_time=1x)
+      endif()
+      if(TARGET SUNDIALS::sunmatrixdense)
+        add_test(
+          NAME sunmatrix_bench_htv_smoke
+          COMMAND
+            sunmatrix_bench
+            --benchmark_filter=^BM_DenseHermitianTransposeVec/16$
+            --benchmark_min_time=1x)
+      endif()
+    endif()
+  endif()
+
+  # -------------------------------------------------------------
+  # SUNLinearSolver microbenchmarks (CPU + GPU Krylov)
+  # -------------------------------------------------------------
+  set(_has_ls FALSE)
+  set(_has_krylov FALSE)
+  foreach(
+    _ls
+    dense
+    band
+    spgmr
+    spfgmr
+    spbcgs
+    pcg
+    sptfqmr)
+    if(TARGET SUNDIALS::sunlinsol${_ls})
+      set(_has_ls TRUE)
+      if(NOT (_ls STREQUAL "dense" OR _ls STREQUAL "band"))
+        set(_has_krylov TRUE)
+      endif()
+    endif()
+  endforeach()
+
+  if(_want_ls
+     AND TARGET SUNDIALS::nvecserial
+     AND _has_ls)
+    add_executable(sunlinsol_bench
+                   "${_SUNDIALS_BENCH_ROOT_DIR}/sunlinsol/sunlinsol_bench.cpp")
+    _sundials_bench_configure_gbench(sunlinsol_bench FALSE)
+    target_link_libraries(sunlinsol_bench PRIVATE SUNDIALS::nvecserial)
+    foreach(_mat dense band)
+      string(TOUPPER "${_mat}" _MAT)
+      if(TARGET SUNDIALS::sunmatrix${_mat})
+        target_link_libraries(sunlinsol_bench
+                              PRIVATE SUNDIALS::sunmatrix${_mat})
+        target_compile_definitions(sunlinsol_bench
+                                   PRIVATE BENCH_HAS_SUNMATRIX_${_MAT}=1)
+      endif()
+    endforeach()
+    foreach(
+      _ls
+      dense
+      band
+      spgmr
+      spfgmr
+      spbcgs
+      pcg
+      sptfqmr)
+      string(TOUPPER "${_ls}" _LS)
+      if(TARGET SUNDIALS::sunlinsol${_ls})
+        target_link_libraries(sunlinsol_bench PRIVATE SUNDIALS::sunlinsol${_ls})
+        target_compile_definitions(sunlinsol_bench
+                                   PRIVATE BENCH_HAS_SUNLINSOL_${_LS}=1)
+      endif()
+    endforeach()
+    _sundials_bench_install(sunlinsol_bench sunlinsol)
+
+    if(NOT SUNDIALS_BENCH_STANDALONE AND BUILD_TESTING)
+      if(TARGET SUNDIALS::sunlinsoldense AND TARGET SUNDIALS::sunmatrixdense)
+        add_test(
+          NAME sunlinsol_bench_dense_smoke
+          COMMAND
+            sunlinsol_bench
+            --benchmark_filter=^BM_DenseSetupSolve/16/manual_time$
+            --benchmark_min_time=1x)
+      endif()
+      if(TARGET SUNDIALS::sunlinsolband AND TARGET SUNDIALS::sunmatrixband)
+        add_test(
+          NAME sunlinsol_bench_band_smoke
+          COMMAND
+            sunlinsol_bench
+            --benchmark_filter=^BM_BandSetupSolve/64/5/manual_time$
+            --benchmark_min_time=1x)
+      endif()
+      if(TARGET SUNDIALS::sunlinsolspgmr)
+        add_test(
+          NAME sunlinsol_bench_spgmr_cgs_smoke
+          COMMAND
+            sunlinsol_bench
+            --benchmark_filter=^BM_Krylov_SpgmrCgs/64/manual_time$
+            --benchmark_min_time=1x)
+        add_test(
+          NAME sunlinsol_bench_prec_smoke
+          COMMAND
+            sunlinsol_bench
+            --benchmark_filter=^BM_Krylov_SpgmrCgs_Prec/64/manual_time$
+            --benchmark_min_time=1x)
+        add_test(
+          NAME sunlinsol_bench_restart_smoke
+          COMMAND
+            sunlinsol_bench
+            --benchmark_filter=^BM_Krylov_Spgmr_Restart/64/manual_time$
+            --benchmark_min_time=1x)
+      endif()
+    endif()
+
+    if(_has_krylov
+       AND TARGET MPI::MPI_C
+       AND TARGET SUNDIALS::nvecparallel)
+      add_executable(
+        sunlinsol_krylov_mpi_bench
+        "${_SUNDIALS_BENCH_ROOT_DIR}/sunlinsol/sunlinsol_krylov_mpi_bench.cpp")
+      _sundials_bench_configure_gbench(sunlinsol_krylov_mpi_bench FALSE)
+      target_include_directories(
+        sunlinsol_krylov_mpi_bench
+        PRIVATE "${_SUNDIALS_BENCH_ROOT_DIR}/sunlinsol")
+      target_link_libraries(sunlinsol_krylov_mpi_bench
+                            PRIVATE SUNDIALS::nvecparallel MPI::MPI_C)
+      foreach(_ls spgmr spfgmr spbcgs pcg sptfqmr)
+        string(TOUPPER "${_ls}" _LS)
+        if(TARGET SUNDIALS::sunlinsol${_ls})
+          target_link_libraries(sunlinsol_krylov_mpi_bench
+                                PRIVATE SUNDIALS::sunlinsol${_ls})
+          target_compile_definitions(sunlinsol_krylov_mpi_bench
+                                     PRIVATE BENCH_HAS_SUNLINSOL_${_LS}=1)
+        endif()
+      endforeach()
+      _sundials_bench_install(sunlinsol_krylov_mpi_bench sunlinsol)
+    endif()
+
+    if(_has_krylov
+       AND TARGET SUNDIALS::nveccuda
+       AND TARGET CUDA::cudart)
+      add_executable(
+        sunlinsol_krylov_cuda_bench
+        "${_SUNDIALS_BENCH_ROOT_DIR}/sunlinsol/cuda/sunlinsol_krylov_cuda_bench.cu"
+      )
+      _sundials_bench_configure_gbench(sunlinsol_krylov_cuda_bench TRUE)
+      target_include_directories(
+        sunlinsol_krylov_cuda_bench
+        PRIVATE "${_SUNDIALS_BENCH_ROOT_DIR}/sunlinsol")
+      target_link_libraries(sunlinsol_krylov_cuda_bench
+                            PRIVATE SUNDIALS::nveccuda CUDA::cudart)
+      foreach(_ls spgmr spfgmr spbcgs pcg sptfqmr)
+        string(TOUPPER "${_ls}" _LS)
+        if(TARGET SUNDIALS::sunlinsol${_ls})
+          target_link_libraries(sunlinsol_krylov_cuda_bench
+                                PRIVATE SUNDIALS::sunlinsol${_ls})
+          target_compile_definitions(sunlinsol_krylov_cuda_bench
+                                     PRIVATE BENCH_HAS_SUNLINSOL_${_LS}=1)
+        endif()
+      endforeach()
+      _sundials_bench_install(sunlinsol_krylov_cuda_bench sunlinsol)
+    endif()
+
+    if(_has_krylov
+       AND TARGET SUNDIALS::nvechip
+       AND TARGET hip::device)
+      add_executable(
+        sunlinsol_krylov_hip_bench
+        "${_SUNDIALS_BENCH_ROOT_DIR}/sunlinsol/hip/sunlinsol_krylov_hip_bench.cpp"
+      )
+      _sundials_bench_configure_gbench(sunlinsol_krylov_hip_bench FALSE)
+      target_include_directories(
+        sunlinsol_krylov_hip_bench
+        PRIVATE "${_SUNDIALS_BENCH_ROOT_DIR}/sunlinsol")
+      target_link_libraries(sunlinsol_krylov_hip_bench PRIVATE SUNDIALS::nvechip
+                                                               hip::device)
+      foreach(_ls spgmr spfgmr spbcgs pcg sptfqmr)
+        string(TOUPPER "${_ls}" _LS)
+        if(TARGET SUNDIALS::sunlinsol${_ls})
+          target_link_libraries(sunlinsol_krylov_hip_bench
+                                PRIVATE SUNDIALS::sunlinsol${_ls})
+          target_compile_definitions(sunlinsol_krylov_hip_bench
+                                     PRIVATE BENCH_HAS_SUNLINSOL_${_LS}=1)
+        endif()
+      endforeach()
+      _sundials_bench_install(sunlinsol_krylov_hip_bench sunlinsol)
+    endif()
+
+    if(_has_krylov AND TARGET SUNDIALS::nvecsycl)
+      add_executable(
+        sunlinsol_krylov_sycl_bench
+        "${_SUNDIALS_BENCH_ROOT_DIR}/sunlinsol/sycl/sunlinsol_krylov_sycl_bench.cpp"
+      )
+      _sundials_bench_configure_gbench(sunlinsol_krylov_sycl_bench FALSE)
+      target_include_directories(
+        sunlinsol_krylov_sycl_bench
+        PRIVATE "${_SUNDIALS_BENCH_ROOT_DIR}/sunlinsol")
+      target_link_libraries(sunlinsol_krylov_sycl_bench
+                            PRIVATE SUNDIALS::nvecsycl)
+      foreach(_ls spgmr spfgmr spbcgs pcg sptfqmr)
+        string(TOUPPER "${_ls}" _LS)
+        if(TARGET SUNDIALS::sunlinsol${_ls})
+          target_link_libraries(sunlinsol_krylov_sycl_bench
+                                PRIVATE SUNDIALS::sunlinsol${_ls})
+          target_compile_definitions(sunlinsol_krylov_sycl_bench
+                                     PRIVATE BENCH_HAS_SUNLINSOL_${_LS}=1)
+        endif()
+      endforeach()
+      _sundials_bench_install(sunlinsol_krylov_sycl_bench sunlinsol)
+    endif()
+  endif()
+
+  # -------------------------------------------------------------
+  # SUNNonlinearSolver microbenchmark (Google Benchmark)
+  # -------------------------------------------------------------
+  if(_want_nls
+     AND TARGET SUNDIALS::nvecserial
+     AND (TARGET SUNDIALS::sunnonlinsolnewton
+          OR TARGET SUNDIALS::sunnonlinsolfixedpoint
+          OR TARGET SUNDIALS::sunnonlinsolauto))
+    add_executable(
+      sunnonlinsol_bench
+      "${_SUNDIALS_BENCH_ROOT_DIR}/sunnonlinsol/sunnonlinsol_bench.cpp")
+    _sundials_bench_configure_gbench(sunnonlinsol_bench FALSE)
+    target_link_libraries(sunnonlinsol_bench PRIVATE SUNDIALS::nvecserial)
+    if(TARGET SUNDIALS::sunnonlinsolnewton)
+      target_link_libraries(sunnonlinsol_bench
+                            PRIVATE SUNDIALS::sunnonlinsolnewton)
+      target_compile_definitions(sunnonlinsol_bench
+                                 PRIVATE BENCH_HAS_SUNNONLINSOL_NEWTON=1)
+    endif()
+    if(TARGET SUNDIALS::sunnonlinsolfixedpoint)
+      target_link_libraries(sunnonlinsol_bench
+                            PRIVATE SUNDIALS::sunnonlinsolfixedpoint)
+      target_compile_definitions(sunnonlinsol_bench
+                                 PRIVATE BENCH_HAS_SUNNONLINSOL_FIXEDPOINT=1)
+    endif()
+    if(TARGET SUNDIALS::sunnonlinsolauto)
+      target_link_libraries(sunnonlinsol_bench
+                            PRIVATE SUNDIALS::sunnonlinsolauto)
+      target_compile_definitions(sunnonlinsol_bench
+                                 PRIVATE BENCH_HAS_SUNNONLINSOL_AUTO=1)
+    endif()
+    if(_has_senswrapper)
+      target_compile_definitions(sunnonlinsol_bench
+                                 PRIVATE BENCH_HAS_SENSWRAPPER_HDR=1)
+    endif()
+    _sundials_bench_install(sunnonlinsol_bench sunnonlinsol)
+
+    if(NOT SUNDIALS_BENCH_STANDALONE AND BUILD_TESTING)
+      if(TARGET SUNDIALS::sunnonlinsolnewton)
+        add_test(
+          NAME sunnonlinsol_bench_newton_smoke
+          COMMAND
+            sunnonlinsol_bench --benchmark_filter=^BM_Newton/64/manual_time$
+            --benchmark_min_time=1x)
+      endif()
+      if(TARGET SUNDIALS::sunnonlinsolfixedpoint)
+        add_test(
+          NAME sunnonlinsol_bench_fixedpoint_smoke
+          COMMAND
+            sunnonlinsol_bench
+            --benchmark_filter=^BM_FixedPoint/64/3/manual_time$
+            --benchmark_min_time=1x)
+      endif()
+      if(TARGET SUNDIALS::sunnonlinsolauto)
+        add_test(
+          NAME sunnonlinsol_bench_auto_smoke
+          COMMAND
+            sunnonlinsol_bench --benchmark_filter=^BM_Auto/64/manual_time$
+            --benchmark_min_time=1x)
+      endif()
     endif()
   endif()
 

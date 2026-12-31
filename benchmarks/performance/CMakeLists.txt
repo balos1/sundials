@@ -33,6 +33,7 @@ find_package(
     nvecmpiplusx
     nveccuda
     nvechip
+    nvecsycl
     sunmatrixdense
     sunmatrixband
     sunmatrixsparse

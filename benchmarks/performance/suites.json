@@ -1,13 +1,82 @@
 {
   "version": 2,
-  "description": "SUNDIALS benchmark suite manifest (harness + ARKStep).",
+  "description": "SUNDIALS Google Benchmark NVector + ARKStep suite manifest.",
   "executables": {
+    "nvector_serial_bench": {"intree_path": "benchmarks/nvector_serial_bench", "kind": "gbench"},
+    "nvector_openmp_bench": {"intree_path": "benchmarks/nvector_openmp_bench", "kind": "gbench"},
+    "nvector_manyvector_bench": {"intree_path": "benchmarks/nvector_manyvector_bench", "kind": "gbench"},
+    "nvector_senswrapper_bench": {"intree_path": "benchmarks/nvector_senswrapper_bench", "kind": "gbench"},
+    "nvector_parallel_bench": {"intree_path": "benchmarks/nvector_parallel_bench", "kind": "gbench", "mpi": true},
+    "nvector_mpimanyvector_bench": {"intree_path": "benchmarks/nvector_mpimanyvector_bench", "kind": "gbench", "mpi": true},
+    "nvector_mpiplusx_bench": {"intree_path": "benchmarks/nvector_mpiplusx_bench", "kind": "gbench", "mpi": true},
+    "nvector_cuda_bench": {"intree_path": "benchmarks/nvector_cuda_bench", "kind": "gbench"},
+    "nvector_hip_bench": {"intree_path": "benchmarks/nvector_hip_bench", "kind": "gbench"},
+    "nvector_sycl_bench": {"intree_path": "benchmarks/nvector_sycl_bench", "kind": "gbench"},
     "arkstep_benchmark": {"intree_path": "benchmarks/arkstep_benchmark", "kind": "legacy"}
   },
   "profiles": {
     "smoke": {
       "cases": [
+        {"id": "nvec_serial_linear_sum", "exe": "nvector_serial_bench", "filter": "^BM_LinearSum/64$"},
+        {"id": "nvec_serial_dot_prod", "exe": "nvector_serial_bench", "filter": "^BM_DotProd/64$"},
+        {"id": "nvec_serial_wrms_norm", "exe": "nvector_serial_bench", "filter": "^BM_WrmsNorm/64$"},
+        {"id": "nvec_serial_dot_prod_multi", "exe": "nvector_serial_bench", "filter": "^BM_DotProdMulti/64/5$"},
+        {"id": "nvec_serial_linear_combination", "exe": "nvector_serial_bench", "filter": "^BM_LinearCombination/64/5$"},
+        {"id": "nvec_serial_scale_add_multi", "exe": "nvector_serial_bench", "filter": "^BM_ScaleAddMulti/64/5$"},
+        {"id": "nvec_serial_wrms_norm_vec_array", "exe": "nvector_serial_bench", "filter": "^BM_WrmsNormVectorArray/64/5$"},
+        {"id": "nvec_openmp_linear_sum", "exe": "nvector_openmp_bench", "filter": "^BM_LinearSum/128$"},
+        {"id": "nvec_manyvector_linear_sum", "exe": "nvector_manyvector_bench", "filter": "^BM_LinearSum/64$"},
+        {"id": "nvec_senswrapper_linear_sum", "exe": "nvector_senswrapper_bench", "filter": "^BM_LinearSum/64$"},
+        {"id": "nvec_parallel_dot_prod_multi", "exe": "nvector_parallel_bench", "filter": "^BM_DotProdMulti/64/5(/|$)"},
+        {"id": "nvec_mpimanyvector_dot_prod_multi", "exe": "nvector_mpimanyvector_bench", "filter": "^BM_DotProdMulti/64/5(/|$)"},
+        {"id": "nvec_mpiplusx_dot_prod_multi", "exe": "nvector_mpiplusx_bench", "filter": "^BM_DotProdMulti/64/5(/|$)"},
+        {"id": "nvec_cuda_linear_sum", "exe": "nvector_cuda_bench", "filter": "^BM_LinearSum/1024(/|$)"},
+        {"id": "nvec_cuda_dot_prod_block", "exe": "nvector_cuda_bench", "filter": "^BM_DotProd_Block/1024(/|$)"},
+        {"id": "nvec_cuda_dot_prod_atomic", "exe": "nvector_cuda_bench", "filter": "^BM_DotProd_Atomic/1024(/|$)"},
+        {"id": "nvec_cuda_dot_prod_multi", "exe": "nvector_cuda_bench", "filter": "^BM_DotProdMulti_Block/1024/5(/|$)"},
+        {"id": "nvec_cuda_linear_combination", "exe": "nvector_cuda_bench", "filter": "^BM_LinearCombination/1024/5(/|$)"},
+        {"id": "nvec_cuda_scale_add_multi", "exe": "nvector_cuda_bench", "filter": "^BM_ScaleAddMulti/1024/5(/|$)"},
+        {"id": "nvec_hip_linear_sum", "exe": "nvector_hip_bench", "filter": "^BM_LinearSum/1024(/|$)"},
+        {"id": "nvec_hip_dot_prod_multi", "exe": "nvector_hip_bench", "filter": "^BM_DotProdMulti_Block/1024/5(/|$)"},
+        {"id": "nvec_sycl_linear_sum", "exe": "nvector_sycl_bench", "filter": "^BM_LinearSum/1024(/|$)"},
+        {"id": "nvec_sycl_dot_prod_block", "exe": "nvector_sycl_bench", "filter": "^BM_DotProd_Block/1024(/|$)"},
         {"id": "arkstep_smoke", "exe": "arkstep_benchmark", "args": [32, 8, 2]}
+      ]
+    },
+    "micro-cpu": {
+      "cases": [
+        {"id": "nvec_serial_linear_sum_10", "exe": "nvector_serial_bench", "filter": "^BM_LinearSum/10$"},
+        {"id": "nvec_serial_linear_sum_1k", "exe": "nvector_serial_bench", "filter": "^BM_LinearSum/1000$"},
+        {"id": "nvec_serial_linear_sum_100k", "exe": "nvector_serial_bench", "filter": "^BM_LinearSum/100000$"},
+        {"id": "nvec_serial_linear_sum_10m", "exe": "nvector_serial_bench", "filter": "^BM_LinearSum/10000000$"},
+        {"id": "nvec_serial_scale_10", "exe": "nvector_serial_bench", "filter": "^BM_Scale/10$"},
+        {"id": "nvec_serial_scale_100k", "exe": "nvector_serial_bench", "filter": "^BM_Scale/100000$"},
+        {"id": "nvec_serial_dot_prod_multi_5_10k", "exe": "nvector_serial_bench", "filter": "^BM_DotProdMulti/10000/5$"},
+        {"id": "nvec_serial_linear_comb_5_10k", "exe": "nvector_serial_bench", "filter": "^BM_LinearCombination/10000/5$"},
+        {"id": "nvec_serial_scale_add_multi_5_10k", "exe": "nvector_serial_bench", "filter": "^BM_ScaleAddMulti/10000/5$"},
+        {"id": "nvec_serial_wrms_norm_vec_array_5_10k", "exe": "nvector_serial_bench", "filter": "^BM_WrmsNormVectorArray/10000/5$"},
+        {"id": "nvec_serial_wrms_norm_mask_100k", "exe": "nvector_serial_bench", "filter": "^BM_WrmsNormMask/100000$"},
+        {"id": "nvec_serial_scale_add_multi_2d_10k", "exe": "nvector_serial_bench", "filter": "^BM_ScaleAddMultiVectorArray/10000/4/3$"}
+      ]
+    },
+    "micro-gpu": {
+      "cases": [
+        {"id": "nvec_cuda_dot_prod_block_1m", "exe": "nvector_cuda_bench", "filter": "^BM_DotProd_Block/1000000(/|$)"},
+        {"id": "nvec_cuda_dot_prod_multi_5_10m", "exe": "nvector_cuda_bench", "filter": "^BM_DotProdMulti_Block/10000000/5(/|$)"},
+        {"id": "nvec_cuda_linear_comb_5_10m", "exe": "nvector_cuda_bench", "filter": "^BM_LinearCombination/10000000/5(/|$)"},
+        {"id": "nvec_cuda_scale_add_multi_5_10m", "exe": "nvector_cuda_bench", "filter": "^BM_ScaleAddMulti/10000000/5(/|$)"},
+        {"id": "nvec_hip_dot_prod_block_1m", "exe": "nvector_hip_bench", "filter": "^BM_DotProd_Block/1000000(/|$)"},
+        {"id": "nvec_hip_dot_prod_multi_5_10m", "exe": "nvector_hip_bench", "filter": "^BM_DotProdMulti_Block/10000000/5(/|$)"},
+        {"id": "nvec_sycl_dot_prod_block_1m", "exe": "nvector_sycl_bench", "filter": "^BM_DotProd_Block/1000000(/|$)"},
+        {"id": "nvec_sycl_linear_comb_5_10m", "exe": "nvector_sycl_bench", "filter": "^BM_LinearCombination/10000000/5(/|$)"}
+      ]
+    },
+    "micro-mpi": {
+      "cases": [
+        {"id": "nvec_parallel_dot_prod_multi_5_10k", "exe": "nvector_parallel_bench", "filter": "^BM_DotProdMulti/10000/5(/|$)"},
+        {"id": "nvec_parallel_dot_prod_multi_allreduce_5_10k", "exe": "nvector_parallel_bench", "filter": "^BM_DotProdMultiAllReduce/10000/5(/|$)"},
+        {"id": "nvec_mpimanyvector_dot_prod_multi_5_10k", "exe": "nvector_mpimanyvector_bench", "filter": "^BM_DotProdMulti/10000/5(/|$)"},
+        {"id": "nvec_mpiplusx_dot_prod_multi_5_10k", "exe": "nvector_mpiplusx_bench", "filter": "^BM_DotProdMulti/10000/5(/|$)"}
       ]
     },
     "e2e-cpu": {
@@ -19,11 +88,15 @@
     },
     "pr-signals": {
       "cases": [
+        {"id": "nvec_serial_scale_10", "exe": "nvector_serial_bench", "filter": "^BM_Scale/10$"},
+        {"id": "nvec_serial_linear_sum_10", "exe": "nvector_serial_bench", "filter": "^BM_LinearSum/10$"},
+        {"id": "nvec_serial_linear_comb_5_10", "exe": "nvector_serial_bench", "filter": "^BM_LinearCombination/10/5$"},
+        {"id": "nvec_serial_scale_add_multi_5_10", "exe": "nvector_serial_bench", "filter": "^BM_ScaleAddMulti/10/5$"},
         {"id": "arkstep_4096", "exe": "arkstep_benchmark", "args": [4096, 256, 2]}
       ]
     },
     "full": {
-      "include": ["e2e-cpu"]
+      "include": ["micro-cpu", "micro-gpu", "micro-mpi", "e2e-cpu"]
     }
   }
 }

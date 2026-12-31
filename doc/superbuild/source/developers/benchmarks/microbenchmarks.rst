@@ -106,3 +106,16 @@ outside the timed solve and the label records ``check=<niters>:<l1_norm>``.
 LAPACK is enabled, ``SUNDomEigEstimator_Arnoldi`` (``kry_dim = 10``) using the
 shared CPU tridiagonal ``ATimes`` operator and records
 ``check=<niters>:<lambda_r>``.
+
+Repurposed Package Example Benchmarks
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+``benchmarks/common/BenchExampleTargets.cmake`` compiles 32 standalone
+``bench_ex_*`` executables (26 non-MPI and 6 MPI) directly from ``examples/``
+without requiring ``SUNDIALS_ENABLE_*_EXAMPLES=ON``. They cover all 6 native
+packages (``ARKODE``, ``CVODE``, ``CVODES``, ``IDA``, ``IDAS``, ``KINSOL``) and
+all 7 ``ARKODE`` steppers (``ARKStep``, ``ERKStep``, ``MRIStep``, ``LSRKStep``,
+``SPRKStep``, ``SplittingStep``, ``ForcingStep``), along with time-dependent
+mass matrices, ``SUNAdaptController``, and standalone ``ERKStep`` relaxation.
+Twenty fixed-size C examples accept optional CLI sizing flags whose defaults
+preserve the original problem dimensions.

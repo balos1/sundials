@@ -255,6 +255,79 @@ class CompareTests(unittest.TestCase):
         with self.assertRaises(compare.BenchmarkNotFoundError):
             compare.parse_gbench_json(json.dumps({"benchmarks": []}))
 
+    def test_measure_example_wall_time_regex_and_cwd(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            res = compare.measure_example(
+                [
+                    sys.executable,
+                    "-c",
+                    "from pathlib import Path; Path('out.txt').write_text('x'); print('steps = 42  err = 1.25e-5')",
+                ],
+                check_regex=r"steps\s*=\s*(\d+)",
+                cwd=tmp,
+            )
+            self.assertGreater(res["seconds"], 0.0)
+            self.assertEqual(res["check"], "42")
+            self.assertTrue((Path(tmp) / "out.txt").is_file())
+
+        res_time = compare.measure_example(
+            [
+                sys.executable,
+                "-c",
+                "print('elapsed: 0.25 s\\nstatus: ok run')",
+            ],
+            time_regex=r"elapsed:\s*([0-9.eE+-]+)",
+            check_regex=r"status:\s*(.+)",
+        )
+        self.assertAlmostEqual(res_time["seconds"], 0.25)
+        self.assertEqual(res_time["check"], "ok_run")
+
+        res_multi = compare.measure_example(
+            [sys.executable, "-c", "print('nst = 10  nfe = 20')"],
+            check_regex=r"nst\s*=\s*(\d+)\s+nfe\s*=\s*(\d+)",
+        )
+        self.assertEqual(res_multi["check"], "10:20")
+
+        res_no_group = compare.measure_example(
+            [sys.executable, "-c", "print('DONE OK')"],
+            check_regex=r"DONE OK",
+        )
+        self.assertEqual(res_no_group["check"], "DONE_OK")
+
+        with self.assertRaisesRegex(ValueError, "exit status 3"):
+            compare.measure_example([sys.executable, "-c", "raise SystemExit(3)"])
+        with self.assertRaisesRegex(ValueError, "time regex"):
+            compare.measure_example(
+                [sys.executable, "-c", "print('no time')"],
+                time_regex=r"elapsed=([0-9.]+)",
+            )
+        with self.assertRaisesRegex(ValueError, "check regex"):
+            compare.measure_example(
+                [sys.executable, "-c", "print('no check')"],
+                check_regex=r"nst=(\d+)",
+            )
+
+    def test_cli_example_mode_roundtrip(self):
+        cmd = shlex.join([sys.executable, "-c", "print('elapsed=0.5 nst=7')"])
+        result = self.run_cli(
+            "--baseline",
+            cmd,
+            "--candidate",
+            cmd,
+            "--example-mode",
+            "--time-regex",
+            r"elapsed=([0-9.]+)",
+            "--check-regex",
+            r"nst=(\d+)",
+            "--reps",
+            "1000",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertEqual(report["status"], "pass")
+        self.assertEqual(report["pairs"][0]["baseline"]["seconds"], 0.5)
+        self.assertEqual(report["pairs"][0]["baseline"]["check"], "7")
+
 
 if __name__ == "__main__":
     unittest.main()

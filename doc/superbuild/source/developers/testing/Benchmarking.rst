@@ -95,9 +95,12 @@ For fast, local, and cross-branch regression checks complementing CPT, see:
 - :ref:`Benchmarks.Microbenchmarks` for ``google/benchmark``-based ``N_Vector``
   (CPU, OpenMP, MPI, CUDA, HIP, and SYCL), ``SUNMatrix``, ``SUNLinearSolver``
   (CPU direct/Krylov, MPI Krylov, and GPU Krylov), ``SUNNonlinearSolver``
-  (CPU-only), and ``SUNDomEigEstimator`` microbenchmarks.
+  (CPU-only), and ``SUNDomEigEstimator`` microbenchmarks, plus the 32
+  repurposed ``bench_ex_*`` package example benchmarks covering all 6 native
+  packages and all 7 ``ARKODE`` steppers.
 - :ref:`Benchmarks.ARKStep` for the serial end-to-end ``ARKStep`` benchmark.
 - :ref:`Benchmarks.PerformanceGate` for the unified standalone CMake harness,
-  ``compare.py`` paired bootstrap gate, ``signals.py`` (``isa``, ``cpu``, and
-  ``ptxas``), ``build_metrics.py``, and ``run_suite.py``. These complement
-  Caliper + Adiak / Spot + Thicket and future HPC runners (Ramble or ReFrame).
+  ``compare.py`` paired bootstrap gate (including ``--example-mode``),
+  ``signals.py`` (``isa``, ``cpu``, and ``ptxas``), ``build_metrics.py``, and
+  ``run_suite.py``. These complement Caliper + Adiak / Spot + Thicket and
+  future HPC runners (Ramble or ReFrame).

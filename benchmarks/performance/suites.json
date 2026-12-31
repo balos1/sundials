@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "description": "SUNDIALS Google Benchmark Tier 1 + ARKStep suite manifest.",
+  "description": "SUNDIALS Tier 1 microbenchmark + 6/6 native package example + multi-node PDE suite manifest.",
   "executables": {
     "nvector_serial_bench": {"intree_path": "benchmarks/nvector_serial_bench", "kind": "gbench"},
     "nvector_openmp_bench": {"intree_path": "benchmarks/nvector_openmp_bench", "kind": "gbench"},
@@ -20,7 +20,48 @@
     "sunlinsol_krylov_mpi_bench": {"intree_path": "benchmarks/sunlinsol_krylov_mpi_bench", "kind": "gbench", "mpi": true},
     "sunnonlinsol_bench": {"intree_path": "benchmarks/sunnonlinsol_bench", "kind": "gbench"},
     "sundomeigest_bench": {"intree_path": "benchmarks/sundomeigest_bench", "kind": "gbench"},
-    "arkstep_benchmark": {"intree_path": "benchmarks/arkstep_benchmark", "kind": "legacy"}
+    "arkstep_benchmark": {"intree_path": "benchmarks/arkstep_benchmark", "kind": "legacy"},
+    "bench_ex_ark_brusselator_1d": {"intree_path": "benchmarks/bench_ex_ark_brusselator_1d", "kind": "example"},
+    "bench_ex_ark_heat_1d_adapt": {"intree_path": "benchmarks/bench_ex_ark_heat_1d_adapt", "kind": "example"},
+    "bench_ex_ark_robertson_root": {"intree_path": "benchmarks/bench_ex_ark_robertson_root", "kind": "example"},
+    "bench_ex_ark_brusselator_1d_mri": {"intree_path": "benchmarks/bench_ex_ark_brusselator_1d_mri", "kind": "example"},
+    "bench_ex_ark_brusselator_1d_imexmri": {"intree_path": "benchmarks/bench_ex_ark_brusselator_1d_imexmri", "kind": "example"},
+    "bench_ex_ark_analytic_lsrk": {"intree_path": "benchmarks/bench_ex_ark_analytic_lsrk", "kind": "example"},
+    "bench_ex_ark_brusselator_lsrk_domeigest": {"intree_path": "benchmarks/bench_ex_ark_brusselator_lsrk_domeigest", "kind": "example"},
+    "bench_ex_ark_harmonic_symplectic": {"intree_path": "benchmarks/bench_ex_ark_harmonic_symplectic", "kind": "example"},
+    "bench_ex_ark_adv_diff_react_splitting": {"intree_path": "benchmarks/bench_ex_ark_adv_diff_react_splitting", "kind": "example"},
+    "bench_ex_ark_analytic_partitioned": {"intree_path": "benchmarks/bench_ex_ark_analytic_partitioned", "kind": "example"},
+    "bench_ex_ark_kpr_mt": {"intree_path": "benchmarks/bench_ex_ark_kpr_mt", "kind": "example"},
+    "bench_ex_ark_heat_2d": {"intree_path": "benchmarks/bench_ex_ark_heat_2d", "kind": "example"},
+    "bench_ex_ark_conserved_exp_entropy_erk": {"intree_path": "benchmarks/bench_ex_ark_conserved_exp_entropy_erk", "kind": "example"},
+    "bench_ex_cv_adv_diff_bnd": {"intree_path": "benchmarks/bench_ex_cv_adv_diff_bnd", "kind": "example"},
+    "bench_ex_cv_diurnal_kry_bp": {"intree_path": "benchmarks/bench_ex_cv_diurnal_kry_bp", "kind": "example"},
+    "bench_ex_cv_vdp_auto_nls": {"intree_path": "benchmarks/bench_ex_cv_vdp_auto_nls", "kind": "example"},
+    "bench_ex_cv_adv_diff_non_p": {"intree_path": "benchmarks/bench_ex_cv_adv_diff_non_p", "kind": "example", "mpi": true},
+    "bench_ex_cv_diurnal_kry_bbd_p": {"intree_path": "benchmarks/bench_ex_cv_diurnal_kry_bbd_p", "kind": "example", "mpi": true},
+    "bench_ex_cvs_diurnal_fsa_kry": {"intree_path": "benchmarks/bench_ex_cvs_diurnal_fsa_kry", "kind": "example"},
+    "bench_ex_cvs_adv_diff_asai_bnd": {"intree_path": "benchmarks/bench_ex_cvs_adv_diff_asai_bnd", "kind": "example"},
+    "bench_ex_cvs_food_web_asai_kry": {"intree_path": "benchmarks/bench_ex_cvs_food_web_asai_kry", "kind": "example"},
+    "bench_ex_ida_food_web_bnd": {"intree_path": "benchmarks/bench_ex_ida_food_web_bnd", "kind": "example"},
+    "bench_ex_ida_food_web_kry": {"intree_path": "benchmarks/bench_ex_ida_food_web_kry", "kind": "example"},
+    "bench_ex_ida_heat_2d_kry": {"intree_path": "benchmarks/bench_ex_ida_heat_2d_kry", "kind": "example"},
+    "bench_ex_ida_food_web_kry_bbd_p": {"intree_path": "benchmarks/bench_ex_ida_food_web_kry_bbd_p", "kind": "example", "mpi": true},
+    "bench_ex_idas_food_web_bnd": {"intree_path": "benchmarks/bench_ex_idas_food_web_bnd", "kind": "example"},
+    "bench_ex_idas_bruss_fsa_kry_bbd_p": {"intree_path": "benchmarks/bench_ex_idas_bruss_fsa_kry_bbd_p", "kind": "example", "mpi": true},
+    "bench_ex_idas_bruss_asap_kry_bbd_p": {"intree_path": "benchmarks/bench_ex_idas_bruss_asap_kry_bbd_p", "kind": "example", "mpi": true},
+    "bench_ex_kin_laplace_bnd": {"intree_path": "benchmarks/bench_ex_kin_laplace_bnd", "kind": "example"},
+    "bench_ex_kin_laplace_picard_kry": {"intree_path": "benchmarks/bench_ex_kin_laplace_picard_kry", "kind": "example"},
+    "bench_ex_kin_food_web_kry": {"intree_path": "benchmarks/bench_ex_kin_food_web_kry", "kind": "example"},
+    "bench_ex_kin_food_web_kry_bbd_p": {"intree_path": "benchmarks/bench_ex_kin_food_web_kry_bbd_p", "kind": "example", "mpi": true},
+    "arkode_diffusion_2D_mpi": {"intree_path": "benchmarks/diffusion_2D/mpi_serial/arkode_diffusion_2D_mpi", "kind": "example", "mpi": true},
+    "cvode_diffusion_2D_mpi": {"intree_path": "benchmarks/diffusion_2D/mpi_serial/cvode_diffusion_2D_mpi", "kind": "example", "mpi": true},
+    "ida_diffusion_2D_mpi": {"intree_path": "benchmarks/diffusion_2D/mpi_serial/ida_diffusion_2D_mpi", "kind": "example", "mpi": true},
+    "arkode_diffusion_2D_mpicuda": {"intree_path": "benchmarks/diffusion_2D/mpi_gpu/arkode_diffusion_2D_mpicuda", "kind": "example", "mpi": true},
+    "cvode_diffusion_2D_mpicuda": {"intree_path": "benchmarks/diffusion_2D/mpi_gpu/cvode_diffusion_2D_mpicuda", "kind": "example", "mpi": true},
+    "ida_diffusion_2D_mpicuda": {"intree_path": "benchmarks/diffusion_2D/mpi_gpu/ida_diffusion_2D_mpicuda", "kind": "example", "mpi": true},
+    "arkode_diffusion_2D_mpihip": {"intree_path": "benchmarks/diffusion_2D/mpi_gpu/arkode_diffusion_2D_mpihip", "kind": "example", "mpi": true},
+    "cvode_diffusion_2D_mpihip": {"intree_path": "benchmarks/diffusion_2D/mpi_gpu/cvode_diffusion_2D_mpihip", "kind": "example", "mpi": true},
+    "ida_diffusion_2D_mpihip": {"intree_path": "benchmarks/diffusion_2D/mpi_gpu/ida_diffusion_2D_mpihip", "kind": "example", "mpi": true}
   },
   "profiles": {
     "smoke": {
@@ -67,7 +108,49 @@
         {"id": "sunnonlinsol_newton_senswrapper", "exe": "sunnonlinsol_bench", "filter": "^BM_NewtonSensWrapper/64(/|$)", "optional": true},
         {"id": "sundomeigest_power", "exe": "sundomeigest_bench", "filter": "^BM_DomEig_Power/64(/|$)"},
         {"id": "sundomeigest_arnoldi", "exe": "sundomeigest_bench", "filter": "^BM_DomEig_Arnoldi/64(/|$)", "optional": true},
-        {"id": "arkstep_smoke", "exe": "arkstep_benchmark", "args": [32, 8, 2]}
+        {"id": "arkstep_smoke", "exe": "arkstep_benchmark", "args": [32, 8, 2]},
+        {"id": "ex_ark_brusselator_1d", "exe": "bench_ex_ark_brusselator_1d", "check_regex": "Total number of Newton iterations = (\\d+)"},
+        {"id": "ex_ark_heat_1d_adapt", "exe": "bench_ex_ark_heat_1d_adapt", "check_regex": "Total number of time steps = (\\d+)"},
+        {"id": "ex_ark_robertson_root", "exe": "bench_ex_ark_robertson_root", "check_regex": "Total root-function g evals = (\\d+)"},
+        {"id": "ex_ark_brusselator_1d_mri", "exe": "bench_ex_ark_brusselator_1d_mri", "check_regex": "Total number of Newton iterations = (\\d+)"},
+        {"id": "ex_ark_brusselator_1d_imexmri", "exe": "bench_ex_ark_brusselator_1d_imexmri", "args": [0, 0.001], "check_regex": "Slow Steps: nsts = (\\d+)"},
+        {"id": "ex_ark_analytic_lsrk", "exe": "bench_ex_ark_analytic_lsrk", "check_regex": "ACCURACY at the final time\\s+=\\s+(\\S+)"},
+        {"id": "ex_ark_brusselator_lsrk_domeigest", "exe": "bench_ex_ark_brusselator_lsrk_domeigest", "check_regex": "Number of iterations for DEE\\s+=\\s+(\\d+)"},
+        {"id": "ex_ark_harmonic_symplectic", "exe": "bench_ex_ark_harmonic_symplectic", "check_regex": "f1 RHS fn evals\\s+=\\s+(\\d+)"},
+        {"id": "ex_ark_adv_diff_react_splitting", "exe": "bench_ex_ark_adv_diff_react_splitting", "check_regex": "RHS fn evals\\s+=\\s+(\\d+)"},
+        {"id": "ex_ark_analytic_partitioned_forcing", "exe": "bench_ex_ark_analytic_partitioned", "args": ["forcing"], "check_regex": "Explicit RHS fn evals\\s+=\\s+(\\d+)"},
+        {"id": "ex_ark_analytic_partitioned_splitting", "exe": "bench_ex_ark_analytic_partitioned", "args": ["splitting"], "check_regex": "Explicit RHS fn evals\\s+=\\s+(\\d+)"},
+        {"id": "ex_ark_kpr_mt", "exe": "bench_ex_ark_kpr_mt", "args": [0, 5], "check_regex": "Total mass times evals = (\\d+)"},
+        {"id": "ex_ark_heat_2d", "exe": "bench_ex_ark_heat_2d", "args": ["--mesh", 16, 16, "--output", 1], "check_regex": "Max error = (\\S+)"},
+        {"id": "ex_ark_conserved_exp_entropy_erk", "exe": "bench_ex_ark_conserved_exp_entropy_erk", "check_regex": "Total Relaxation NLS iters\\s+=\\s+(\\d+)"},
+        {"id": "ex_cv_adv_diff_bnd", "exe": "bench_ex_cv_adv_diff_bnd", "check_regex": "nst =\\s*(\\d+)"},
+        {"id": "ex_cv_diurnal_kry_bp", "exe": "bench_ex_cv_diurnal_kry_bp", "check_regex": "nni\\s+=\\s+(\\d+)"},
+        {"id": "ex_cv_vdp_auto_nls", "exe": "bench_ex_cv_vdp_auto_nls", "check_regex": "newton = (\\d+), fixed-point = (\\d+)"},
+        {"id": "ex_cv_adv_diff_non_p", "exe": "bench_ex_cv_adv_diff_non_p", "mpi_ranks": 2},
+        {"id": "ex_cv_diurnal_kry_bbd_p", "exe": "bench_ex_cv_diurnal_kry_bbd_p", "mpi_ranks": 4},
+        {"id": "ex_cvs_diurnal_fsa_kry", "exe": "bench_ex_cvs_diurnal_fsa_kry", "args": ["-sensi", "sim", "t"], "check_regex": "nfSe\\s+=\\s+(\\d+)"},
+        {"id": "ex_cvs_adv_diff_asai_bnd", "exe": "bench_ex_cvs_adv_diff_asai_bnd", "check_regex": "lambda max = (\\S+)"},
+        {"id": "ex_cvs_food_web_asai_kry", "exe": "bench_ex_cvs_food_web_asai_kry", "check_regex": "lambda max = (\\S+)"},
+        {"id": "ex_ida_food_web_bnd", "exe": "bench_ex_ida_food_web_bnd", "check_regex": "Number of nonlinear iterations\\s+=\\s+(\\d+)"},
+        {"id": "ex_ida_food_web_kry", "exe": "bench_ex_ida_food_web_kry", "check_regex": "Number of linear iterations\\s+=\\s+(\\d+)"},
+        {"id": "ex_ida_heat_2d_kry", "exe": "bench_ex_ida_heat_2d_kry", "check_regex": "Error test failures\\s+=\\s+(\\d+)"},
+        {"id": "ex_ida_food_web_kry_bbd_p", "exe": "bench_ex_ida_food_web_kry_bbd_p", "mpi_ranks": 4},
+        {"id": "ex_idas_food_web_bnd", "exe": "bench_ex_idas_food_web_bnd", "check_regex": "Number of nonlinear iterations\\s+=\\s+(\\d+)"},
+        {"id": "ex_idas_bruss_fsa_kry_bbd_p", "exe": "bench_ex_idas_bruss_fsa_kry_bbd_p", "mpi_ranks": 4},
+        {"id": "ex_idas_bruss_asap_kry_bbd_p", "exe": "bench_ex_idas_bruss_asap_kry_bbd_p", "mpi_ranks": 4},
+        {"id": "ex_kin_laplace_bnd", "exe": "bench_ex_kin_laplace_bnd", "check_regex": "nni\\s+=\\s+(\\d+)"},
+        {"id": "ex_kin_laplace_picard_kry", "exe": "bench_ex_kin_laplace_picard_kry", "check_regex": "nni\\s+=\\s+(\\d+)"},
+        {"id": "ex_kin_food_web_kry", "exe": "bench_ex_kin_food_web_kry", "check_regex": "nni\\s+=\\s+(\\d+)"},
+        {"id": "ex_kin_food_web_kry_bbd_p", "exe": "bench_ex_kin_food_web_kry_bbd_p", "mpi_ranks": 4},
+        {"id": "arkode_diffusion_2d_mpi_smoke", "exe": "arkode_diffusion_2D_mpi", "args": ["--nx", 16, "--ny", 16, "--tf", 0.1, "--output", 0], "mpi_ranks": 2},
+        {"id": "cvode_diffusion_2d_mpi_smoke", "exe": "cvode_diffusion_2D_mpi", "args": ["--nx", 16, "--ny", 16, "--tf", 0.1, "--output", 0], "mpi_ranks": 2},
+        {"id": "ida_diffusion_2d_mpi_smoke", "exe": "ida_diffusion_2D_mpi", "args": ["--nx", 16, "--ny", 16, "--tf", 0.1, "--output", 0], "mpi_ranks": 2},
+        {"id": "arkode_diffusion_2d_mpicuda_smoke", "exe": "arkode_diffusion_2D_mpicuda", "args": ["--nx", 16, "--ny", 16, "--tf", 0.1, "--output", 0], "mpi_ranks": 1},
+        {"id": "cvode_diffusion_2d_mpicuda_smoke", "exe": "cvode_diffusion_2D_mpicuda", "args": ["--nx", 16, "--ny", 16, "--tf", 0.1, "--output", 0], "mpi_ranks": 1},
+        {"id": "ida_diffusion_2d_mpicuda_smoke", "exe": "ida_diffusion_2D_mpicuda", "args": ["--nx", 16, "--ny", 16, "--tf", 0.1, "--output", 0], "mpi_ranks": 1},
+        {"id": "arkode_diffusion_2d_mpihip_smoke", "exe": "arkode_diffusion_2D_mpihip", "args": ["--nx", 16, "--ny", 16, "--tf", 0.1, "--output", 0], "mpi_ranks": 1},
+        {"id": "cvode_diffusion_2d_mpihip_smoke", "exe": "cvode_diffusion_2D_mpihip", "args": ["--nx", 16, "--ny", 16, "--tf", 0.1, "--output", 0], "mpi_ranks": 1},
+        {"id": "ida_diffusion_2d_mpihip_smoke", "exe": "ida_diffusion_2D_mpihip", "args": ["--nx", 16, "--ny", 16, "--tf", 0.1, "--output", 0], "mpi_ranks": 1}
       ]
     },
     "micro-cpu": {
@@ -132,7 +215,54 @@
       "cases": [
         {"id": "arkstep_32", "exe": "arkstep_benchmark", "args": [32, 4096, 5]},
         {"id": "arkstep_4096", "exe": "arkstep_benchmark", "args": [4096, 1024, 5]},
-        {"id": "arkstep_262144", "exe": "arkstep_benchmark", "args": [262144, 64, 5]}
+        {"id": "arkstep_262144", "exe": "arkstep_benchmark", "args": [262144, 64, 5]},
+        {"id": "ark_brusselator_1d", "exe": "bench_ex_ark_brusselator_1d", "check_regex": "Total number of Newton iterations = (\\d+)"},
+        {"id": "ark_brusselator_1d_imexmri", "exe": "bench_ex_ark_brusselator_1d_imexmri", "args": [0, 0.001], "check_regex": "Slow Steps: nsts = (\\d+)"},
+        {"id": "ark_brusselator_lsrk_domeigest", "exe": "bench_ex_ark_brusselator_lsrk_domeigest", "check_regex": "Number of iterations for DEE\\s+=\\s+(\\d+)"},
+        {"id": "ark_harmonic_symplectic", "exe": "bench_ex_ark_harmonic_symplectic", "check_regex": "f1 RHS fn evals\\s+=\\s+(\\d+)"},
+        {"id": "ark_adv_diff_react_splitting_256", "exe": "bench_ex_ark_adv_diff_react_splitting", "args": ["--nx", 256], "check_regex": "RHS fn evals\\s+=\\s+(\\d+)"},
+        {"id": "ark_analytic_partitioned_forcing_0025", "exe": "bench_ex_ark_analytic_partitioned", "args": ["forcing", "--dt", 0.0025], "check_regex": "Explicit RHS fn evals\\s+=\\s+(\\d+)"},
+        {"id": "ark_analytic_partitioned_splitting_0025", "exe": "bench_ex_ark_analytic_partitioned", "args": ["splitting", "--dt", 0.0025], "check_regex": "Explicit RHS fn evals\\s+=\\s+(\\d+)"},
+        {"id": "ark_kpr_mt", "exe": "bench_ex_ark_kpr_mt", "args": [0, 5], "check_regex": "Total mass times evals = (\\d+)"},
+        {"id": "ark_heat_2d_64", "exe": "bench_ex_ark_heat_2d", "args": ["--mesh", 64, 64, "--output", 1], "check_regex": "Max error = (\\S+)"},
+        {"id": "ark_conserved_exp_entropy_erk", "exe": "bench_ex_ark_conserved_exp_entropy_erk", "check_regex": "Total Relaxation NLS iters\\s+=\\s+(\\d+)"},
+        {"id": "ark_robertson_root", "exe": "bench_ex_ark_robertson_root", "check_regex": "Total root-function g evals = (\\d+)"},
+        {"id": "cv_adv_diff_bnd_80x40", "exe": "bench_ex_cv_adv_diff_bnd", "args": ["--mx", 80, "--my", 40], "check_regex": "nst =\\s*(\\d+)"},
+        {"id": "cv_diurnal_kry_bp_40x40", "exe": "bench_ex_cv_diurnal_kry_bp", "args": ["--mx", 40, "--my", 40], "check_regex": "nni\\s+=\\s+(\\d+)"},
+        {"id": "cv_vdp_auto_nls", "exe": "bench_ex_cv_vdp_auto_nls", "check_regex": "newton = (\\d+), fixed-point = (\\d+)"},
+        {"id": "cvs_diurnal_fsa_kry_30x30", "exe": "bench_ex_cvs_diurnal_fsa_kry", "args": ["-sensi", "sim", "t", "--mx", 30, "--mz", 30], "check_regex": "nfSe\\s+=\\s+(\\d+)"},
+        {"id": "cvs_adv_diff_asai_bnd_80x40", "exe": "bench_ex_cvs_adv_diff_asai_bnd", "args": ["--mx", 80, "--my", 40], "check_regex": "lambda max = (\\S+)"},
+        {"id": "cvs_food_web_asai_kry_30x30", "exe": "bench_ex_cvs_food_web_asai_kry", "args": ["--mx", 30, "--my", 30], "check_regex": "lambda max = (\\S+)"},
+        {"id": "ida_food_web_bnd_40x40", "exe": "bench_ex_ida_food_web_bnd", "args": ["--mx", 40, "--my", 40], "check_regex": "Number of nonlinear iterations\\s+=\\s+(\\d+)"},
+        {"id": "ida_food_web_kry_40x40", "exe": "bench_ex_ida_food_web_kry", "args": ["--mx", 40, "--my", 40], "check_regex": "Number of linear iterations\\s+=\\s+(\\d+)"},
+        {"id": "ida_heat_2d_kry_80", "exe": "bench_ex_ida_heat_2d_kry", "args": ["--mgrid", 80], "check_regex": "Error test failures\\s+=\\s+(\\d+)"},
+        {"id": "idas_food_web_bnd_40x40", "exe": "bench_ex_idas_food_web_bnd", "args": ["--mx", 40, "--my", 40], "check_regex": "Number of nonlinear iterations\\s+=\\s+(\\d+)"},
+        {"id": "kin_laplace_bnd_47x47", "exe": "bench_ex_kin_laplace_bnd", "args": ["--nx", 47, "--ny", 47], "check_regex": "nni\\s+=\\s+(\\d+)"},
+        {"id": "kin_laplace_picard_kry_63x63", "exe": "bench_ex_kin_laplace_picard_kry", "args": ["--nx", 63, "--ny", 63], "check_regex": "nni\\s+=\\s+(\\d+)"},
+        {"id": "kin_food_web_kry_20x20", "exe": "bench_ex_kin_food_web_kry", "args": ["--mx", 20, "--my", 20], "check_regex": "nni\\s+=\\s+(\\d+)"}
+      ]
+    },
+    "e2e-mpi": {
+      "cases": [
+        {"id": "cv_adv_diff_non_p", "exe": "bench_ex_cv_adv_diff_non_p", "mpi_ranks": 2},
+        {"id": "cv_diurnal_kry_bbd_p_10x10", "exe": "bench_ex_cv_diurnal_kry_bbd_p", "args": ["--mxsub", 10, "--mysub", 10], "mpi_ranks": 4},
+        {"id": "ida_food_web_kry_bbd_p_15x15", "exe": "bench_ex_ida_food_web_kry_bbd_p", "args": ["--mxsub", 15, "--mysub", 15], "mpi_ranks": 4},
+        {"id": "idas_bruss_fsa_kry_bbd_p", "exe": "bench_ex_idas_bruss_fsa_kry_bbd_p", "mpi_ranks": 4},
+        {"id": "idas_bruss_asap_kry_bbd_p", "exe": "bench_ex_idas_bruss_asap_kry_bbd_p", "mpi_ranks": 4},
+        {"id": "kin_food_web_kry_bbd_p_15x15", "exe": "bench_ex_kin_food_web_kry_bbd_p", "args": ["--mxsub", 15, "--mysub", 15], "mpi_ranks": 4},
+        {"id": "arkode_diffusion_2d_mpi_64", "exe": "arkode_diffusion_2D_mpi", "args": ["--nx", 64, "--ny", 64, "--tf", 0.2, "--output", 1], "mpi_ranks": 2},
+        {"id": "cvode_diffusion_2d_mpi_64", "exe": "cvode_diffusion_2D_mpi", "args": ["--nx", 64, "--ny", 64, "--tf", 0.2, "--output", 1], "mpi_ranks": 2},
+        {"id": "ida_diffusion_2d_mpi_64", "exe": "ida_diffusion_2D_mpi", "args": ["--nx", 64, "--ny", 64, "--tf", 0.2, "--output", 1], "mpi_ranks": 2}
+      ]
+    },
+    "e2e-gpu": {
+      "cases": [
+        {"id": "arkode_diffusion_2d_mpicuda_64", "exe": "arkode_diffusion_2D_mpicuda", "args": ["--nx", 64, "--ny", 64, "--tf", 0.2, "--output", 1], "mpi_ranks": 1},
+        {"id": "cvode_diffusion_2d_mpicuda_64", "exe": "cvode_diffusion_2D_mpicuda", "args": ["--nx", 64, "--ny", 64, "--tf", 0.2, "--output", 1], "mpi_ranks": 1},
+        {"id": "ida_diffusion_2d_mpicuda_64", "exe": "ida_diffusion_2D_mpicuda", "args": ["--nx", 64, "--ny", 64, "--tf", 0.2, "--output", 1], "mpi_ranks": 1},
+        {"id": "arkode_diffusion_2d_mpihip_64", "exe": "arkode_diffusion_2D_mpihip", "args": ["--nx", 64, "--ny", 64, "--tf", 0.2, "--output", 1], "mpi_ranks": 1},
+        {"id": "cvode_diffusion_2d_mpihip_64", "exe": "cvode_diffusion_2D_mpihip", "args": ["--nx", 64, "--ny", 64, "--tf", 0.2, "--output", 1], "mpi_ranks": 1},
+        {"id": "ida_diffusion_2d_mpihip_64", "exe": "ida_diffusion_2D_mpihip", "args": ["--nx", 64, "--ny", 64, "--tf", 0.2, "--output", 1], "mpi_ranks": 1}
       ]
     },
     "pr-signals": {
@@ -145,7 +275,7 @@
       ]
     },
     "full": {
-      "include": ["micro-cpu", "micro-gpu", "micro-mpi", "e2e-cpu"]
+      "include": ["micro-cpu", "micro-gpu", "micro-mpi", "e2e-cpu", "e2e-mpi", "e2e-gpu"]
     }
   }
 }

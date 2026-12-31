@@ -8,6 +8,8 @@ architecture:
   `SUNLinearSolver`, `SUNNonlinearSolver`, and `SUNDomEigEstimator` (zero
   Caliper inner-loop overhead).
 - **Tier 2/3 end-to-end & multi-node PDE benchmarks**: `arkstep_benchmark`,
+  32 repurposed `bench_ex_*` package examples (covering all 6 native
+  integrator/nonlinear solver packages and all 7 ARKODE steppers),
   `diffusion_2D/`, and `advection_reaction_3D/` (ready to pair with
   Caliper + Adiak -> Spot + Thicket and Ramble or ReFrame for CPT scaling).
 - **Fast local / PR gating (`performance/`)**: interleaved `AB`/`BA` paired
@@ -31,6 +33,12 @@ architecture:
     `SUNDIALS_BENCHMARKS_GBENCH_URL`).
   - `BenchTargets.cmake`: single target-definition file shared by both in-tree
     and standalone builds.
+  - `BenchExampleTargets.cmake`: defines the 32 `bench_ex_*` executables across
+    all 6 native packages (`ARKODE`, `CVODE`, `CVODES`, `IDA`, `IDAS`,
+    `KINSOL`) and all 7 ARKODE steppers (`ARKStep`, `ERKStep`, `MRIStep`,
+    `LSRKStep`, `SPRKStep`, `SplittingStep`, `ForcingStep`), plus
+    time-dependent mass matrix, `SUNAdaptController`, and standalone `ERKStep`
+    relaxation coverage.
 - `nvector/`: unified `nvector_bench.cpp` (+ CUDA/HIP/SYCL wrappers) building
   `nvector_<backend>_bench` across `serial`, `senswrapper`, `manyvector`,
   `openmp`, `parallel`, `mpimanyvector`, `mpiplusx`, `cuda`, `hip`, and `sycl`.
@@ -69,6 +77,7 @@ All Tier 1 and `arkstep_benchmark` executables are built directly into
 - `-DSUNDIALS_ENABLE_BENCHMARKS_SUNLINSOL=ON|OFF` (default `ON`)
 - `-DSUNDIALS_ENABLE_BENCHMARKS_SUNNONLINSOL=ON|OFF` (default `ON`)
 - `-DSUNDIALS_ENABLE_BENCHMARKS_SUNDOMEIGEST=ON|OFF` (default `ON`)
+- `-DSUNDIALS_ENABLE_BENCHMARKS_PACKAGES=ON|OFF` (default `ON`)
 - `-DSUNDIALS_BENCHMARKS_GBENCH_URL=<url-or-archive>` (optional offline mirror)
 
 ## Quick Start (Standalone Cross-Branch Comparison)

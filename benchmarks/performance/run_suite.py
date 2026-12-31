@@ -18,6 +18,7 @@ import platform
 import re
 import shlex
 import sys
+import tempfile
 from pathlib import Path
 
 if __package__:
@@ -96,7 +97,8 @@ def build_command(
         argv = [str(exe_path), *(str(a) for a in entry.get("args", ()))]
     if entry.get("mpi"):
         extra = list(mpi_args) if mpi_args else []
-        argv = [mpiexec, *extra, "-n", str(mpi_ranks), *argv]
+        ranks = entry.get("mpi_ranks", mpi_ranks)
+        argv = [mpiexec, *extra, "-n", str(ranks), *argv]
     return argv
 
 
@@ -170,7 +172,16 @@ def run_smoke(args, manifest):
             mpi_args=mpi_args,
         )
         try:
-            meas = compare.measure(argv)
+            if case.get("kind") == "example":
+                with tempfile.TemporaryDirectory() as tmp:
+                    meas = compare.measure_example(
+                        argv,
+                        time_regex=case.get("time_regex"),
+                        check_regex=case.get("check_regex"),
+                        cwd=tmp,
+                    )
+            else:
+                meas = compare.measure(argv)
             results.append(
                 {
                     "id": case["id"],
@@ -250,7 +261,23 @@ def run_compare(args, manifest):
             mpi_args=mpi_args,
         )
         try:
-            pairs = list(compare.collect_pairs(b_argv, c_argv, args.pairs))
+            if case.get("kind") == "example":
+                with tempfile.TemporaryDirectory() as tmp:
+                    pairs = list(
+                        compare.collect_pairs(
+                            b_argv,
+                            c_argv,
+                            args.pairs,
+                            measure_fn=lambda cmd, _cwd=tmp, _case=case: compare.measure_example(
+                                cmd,
+                                time_regex=_case.get("time_regex"),
+                                check_regex=_case.get("check_regex"),
+                                cwd=_cwd,
+                            ),
+                        )
+                    )
+            else:
+                pairs = list(compare.collect_pairs(b_argv, c_argv, args.pairs))
         except ValueError as exc:
             if case.get("optional") and isinstance(exc.__cause__, compare.BenchmarkNotFoundError):
                 results.append(
@@ -318,8 +345,13 @@ def run_signals(args, manifest):
             mpi_args=mpi_args,
         )
         try:
-            b_ins = signals.measure_instructions(b_argv)
-            c_ins = signals.measure_instructions(c_argv)
+            if case.get("kind") == "example":
+                with tempfile.TemporaryDirectory() as tmp:
+                    b_ins = signals.measure_instructions(b_argv, cwd=tmp)
+                    c_ins = signals.measure_instructions(c_argv, cwd=tmp)
+            else:
+                b_ins = signals.measure_instructions(b_argv)
+                c_ins = signals.measure_instructions(c_argv)
         except compare.BenchmarkNotFoundError:
             if case.get("optional"):
                 results.append(

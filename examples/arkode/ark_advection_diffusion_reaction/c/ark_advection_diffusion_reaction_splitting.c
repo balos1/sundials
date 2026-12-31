@@ -43,6 +43,8 @@
 #include <math.h>
 #include <nvector/nvector_serial.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include <sunlinsol/sunlinsol_band.h>
 #include <sunmatrix/sunmatrix_band.h>
 
@@ -76,13 +78,33 @@ static int f_reaction(sunrealtype t, N_Vector y, N_Vector ydot, void* user_data)
 /* Private function to check function return values */
 static int check_flag(void* flagvalue, const char* funcname, int opt);
 
-int main(void)
+int main(int argc, char* argv[])
 {
   /* Problem parameters */
   sunrealtype T0 = SUN_RCONST(0.0);
   sunrealtype Tf = SUN_RCONST(1.0);
   sunrealtype DT = SUN_RCONST(0.06);
   sunindextype N = 128;
+
+  for (int i = 1; i < argc; i++)
+  {
+    if (strcmp(argv[i], "--nx") == 0 && i + 1 < argc)
+    {
+      char* end     = NULL;
+      long long val = strtoll(argv[++i], &end, 10);
+      if (!end || *end != '\0' || val < 2)
+      {
+        fprintf(stderr, "ERROR: --nx must be an integer >= 2\n");
+        return 1;
+      }
+      N = (sunindextype)val;
+    }
+    else
+    {
+      fprintf(stderr, "Usage: %s [--nx <int>]\n", argv[0]);
+      return 1;
+    }
+  }
   UserData udata = {.N  = N,
                     .dx = SUN_RCONST(1.0) / (N + 1),
                     .a  = SUN_RCONST(1.0),

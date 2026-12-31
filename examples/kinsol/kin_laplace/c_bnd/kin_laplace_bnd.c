@@ -32,6 +32,7 @@
 #include <nvector/nvector_serial.h> /* access to serial N_Vector       */
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sundials/sundials_math.h>   /* access to SUNRexp               */
 #include <sundials/sundials_types.h>  /* defs. of sunrealtype, sunindextype */
 #include <sunlinsol/sunlinsol_band.h> /* access to band SUNLinearSolver  */
@@ -39,9 +40,8 @@
 
 /* Problem Constants */
 
-#define NX  31     /* no. of points in x direction */
-#define NY  31     /* no. of points in y direction */
-#define NEQ NX* NY /* problem dimension */
+#define DEFAULT_NX 31 /* default no. of points in x direction */
+#define DEFAULT_NY 31 /* default no. of points in y direction */
 
 #define SKIP 3 /* no. of points skipped for printing */
 
@@ -54,18 +54,23 @@
 /* IJth is defined in order to isolate the translation from the
    mathematical 2-dimensional structure of the dependent variable vector
    to the underlying 1-dimensional storage.
-   IJth(vdata,i,j) references the element in the vdata array for
-   u at mesh point (i,j), where 1 <= i <= NX, 1 <= j <= NY.
+   IJth(vdata,i,j,ny) references the element in the vdata array for
+   u at mesh point (i,j), where 1 <= i <= nx, 1 <= j <= ny.
    The vdata array is obtained via the call vdata = N_VGetArrayPointer(v),
    where v is an N_Vector.
    The variables are ordered by the y index j, then by the x index i. */
 
-#define IJth(vdata, i, j) (vdata[(j - 1) + (i - 1) * NY])
+#define IJth(vdata, i, j, ny) (vdata[(j - 1) + (i - 1) * (ny)])
+
+typedef struct
+{
+  int nx, ny;
+} UserData;
 
 /* Private functions */
 
 static int func(N_Vector u, N_Vector f, void* user_data);
-static void PrintOutput(N_Vector u);
+static void PrintOutput(N_Vector u, UserData* udata);
 static void PrintFinalStats(void* kmem);
 static int check_retval(void* retvalvalue, const char* funcname, int opt);
 
@@ -75,12 +80,14 @@ static int check_retval(void* retvalvalue, const char* funcname, int opt);
  *--------------------------------------------------------------------
  */
 
-int main(void)
+int main(int argc, char* argv[])
 {
   SUNContext sunctx;
   sunrealtype fnormtol, fnorm;
   N_Vector y, scale;
-  int mset, msubset, retval;
+  int i, mset, msubset, retval;
+  sunindextype neq;
+  UserData udata;
   void* kmem;
   SUNMatrix J;
   SUNLinearSolver LS;
@@ -89,6 +96,40 @@ int main(void)
   kmem      = NULL;
   J         = NULL;
   LS        = NULL;
+  udata.nx  = DEFAULT_NX;
+  udata.ny  = DEFAULT_NY;
+
+  for (i = 1; i < argc; i++)
+  {
+    if (strcmp(argv[i], "--nx") == 0 && i + 1 < argc)
+    {
+      char* end     = NULL;
+      long long val = strtoll(argv[++i], &end, 10);
+      if (!end || *end != '\0' || val < 2)
+      {
+        fprintf(stderr, "ERROR: --nx must be an integer >= 2\n");
+        return 1;
+      }
+      udata.nx = (int)val;
+    }
+    else if (strcmp(argv[i], "--ny") == 0 && i + 1 < argc)
+    {
+      char* end     = NULL;
+      long long val = strtoll(argv[++i], &end, 10);
+      if (!end || *end != '\0' || val < 2)
+      {
+        fprintf(stderr, "ERROR: --ny must be an integer >= 2\n");
+        return 1;
+      }
+      udata.ny = (int)val;
+    }
+    else
+    {
+      fprintf(stderr, "Usage: %s [--nx <int>] [--ny <int>]\n", argv[0]);
+      return 1;
+    }
+  }
+  neq = (sunindextype)udata.nx * udata.ny;
 
   /* -------------------------
    * Print problem description
@@ -98,8 +139,8 @@ int main(void)
   printf("   d^2 u / dx^2 + d^2 u / dy^2 = u^3 - u + 2.0\n");
   printf(" + homogeneous Dirichlet boundary conditions\n\n");
   printf("Solution method: Modified Newton with band linear solver\n");
-  printf("Problem size: %2ld x %2ld = %4ld\n", (long int)NX, (long int)NY,
-         (long int)NEQ);
+  printf("Problem size: %2ld x %2ld = %4ld\n", (long int)udata.nx,
+         (long int)udata.ny, (long int)neq);
 
   /* Create the SUNDIALS context that all SUNDIALS objects require */
   retval = SUNContext_Create(SUN_COMM_NULL, &sunctx);
@@ -109,10 +150,10 @@ int main(void)
    * Create vectors for solution and scales
    * -------------------------------------- */
 
-  y = N_VNew_Serial(NEQ, sunctx);
+  y = N_VNew_Serial(neq, sunctx);
   if (check_retval((void*)y, "N_VNew_Serial", 0)) { return (1); }
 
-  scale = N_VNew_Serial(NEQ, sunctx);
+  scale = N_VNew_Serial(neq, sunctx);
   if (check_retval((void*)scale, "N_VNew_Serial", 0)) { return (1); }
 
   /* -----------------------------------------
@@ -126,6 +167,9 @@ int main(void)
 
   retval = KINInit(kmem, func, y);
   if (check_retval(&retval, "KINInit", 1)) { return (1); }
+
+  retval = KINSetUserData(kmem, &udata);
+  if (check_retval(&retval, "KINSetUserData", 1)) { return (1); }
 
   /* -------------------
    * Set optional inputs
@@ -141,7 +185,7 @@ int main(void)
    * Create band SUNMatrix
    * ------------------------- */
 
-  J = SUNBandMatrix(NEQ, NX, NX, sunctx);
+  J = SUNBandMatrix(neq, udata.ny, udata.ny, sunctx);
   if (check_retval((void*)J, "SUNBandMatrix", 0)) { return (1); }
 
   /* ---------------------------
@@ -208,7 +252,7 @@ int main(void)
 #else
   printf("\nComputed solution (||F|| = %g):\n\n", fnorm);
 #endif
-  PrintOutput(y);
+  PrintOutput(y, &udata);
 
   PrintFinalStats(kmem);
 
@@ -242,28 +286,29 @@ static int func(N_Vector u, N_Vector f, void* user_data)
   sunrealtype hdc, vdc;
   sunrealtype uij, udn, uup, ult, urt;
   sunrealtype *udata, *fdata;
-
+  UserData* data = (UserData*)user_data;
+  int nx = data->nx, ny = data->ny;
   int i, j;
 
-  dx  = ONE / (NX + 1);
-  dy  = ONE / (NY + 1);
+  dx  = ONE / (nx + 1);
+  dy  = ONE / (ny + 1);
   hdc = ONE / (dx * dx);
   vdc = ONE / (dy * dy);
 
   udata = N_VGetArrayPointer(u);
   fdata = N_VGetArrayPointer(f);
 
-  for (j = 1; j <= NY; j++)
+  for (j = 1; j <= ny; j++)
   {
-    for (i = 1; i <= NX; i++)
+    for (i = 1; i <= nx; i++)
     {
       /* Extract u at x_i, y_j and four neighboring points */
 
-      uij = IJth(udata, i, j);
-      udn = (j == 1) ? ZERO : IJth(udata, i, j - 1);
-      uup = (j == NY) ? ZERO : IJth(udata, i, j + 1);
-      ult = (i == 1) ? ZERO : IJth(udata, i - 1, j);
-      urt = (i == NX) ? ZERO : IJth(udata, i + 1, j);
+      uij = IJth(udata, i, j, ny);
+      udn = (j == 1) ? ZERO : IJth(udata, i, j - 1, ny);
+      uup = (j == ny) ? ZERO : IJth(udata, i, j + 1, ny);
+      ult = (i == 1) ? ZERO : IJth(udata, i - 1, j, ny);
+      urt = (i == nx) ? ZERO : IJth(udata, i + 1, j, ny);
 
       /* Evaluate diffusion components */
 
@@ -272,7 +317,7 @@ static int func(N_Vector u, N_Vector f, void* user_data)
 
       /* Set residual at x_i, y_j */
 
-      IJth(fdata, i, j) = hdiff + vdiff + uij - uij * uij * uij + 2.0;
+      IJth(fdata, i, j, ny) = hdiff + vdiff + uij - uij * uij * uij + 2.0;
     }
   }
 
@@ -283,19 +328,19 @@ static int func(N_Vector u, N_Vector f, void* user_data)
  * Print solution at selected points
  */
 
-static void PrintOutput(N_Vector u)
+static void PrintOutput(N_Vector u, UserData* data)
 {
-  int i, j;
+  int i, j, nx = data->nx, ny = data->ny;
   sunrealtype dx, dy, x, y;
   sunrealtype* udata;
 
-  dx = ONE / (NX + 1);
-  dy = ONE / (NY + 1);
+  dx = ONE / (nx + 1);
+  dy = ONE / (ny + 1);
 
   udata = N_VGetArrayPointer(u);
 
   printf("            ");
-  for (i = 1; i <= NX; i += SKIP)
+  for (i = 1; i <= nx; i += SKIP)
   {
     x = i * dx;
 #if defined(SUNDIALS_EXTENDED_PRECISION)
@@ -308,7 +353,7 @@ static void PrintOutput(N_Vector u)
   }
   printf("\n\n");
 
-  for (j = 1; j <= NY; j += SKIP)
+  for (j = 1; j <= ny; j += SKIP)
   {
     y = j * dy;
 #if defined(SUNDIALS_EXTENDED_PRECISION)
@@ -318,14 +363,14 @@ static void PrintOutput(N_Vector u)
 #else
     printf("%-8.5f    ", y);
 #endif
-    for (i = 1; i <= NX; i += SKIP)
+    for (i = 1; i <= nx; i += SKIP)
     {
 #if defined(SUNDIALS_EXTENDED_PRECISION)
-      printf("%-8.5Lf ", IJth(udata, i, j));
+      printf("%-8.5Lf ", IJth(udata, i, j, ny));
 #elif defined(SUNDIALS_DOUBLE_PRECISION)
-      printf("%-8.5f ", IJth(udata, i, j));
+      printf("%-8.5f ", IJth(udata, i, j, ny));
 #else
-      printf("%-8.5f ", IJth(udata, i, j));
+      printf("%-8.5f ", IJth(udata, i, j, ny));
 #endif
     }
     printf("\n");

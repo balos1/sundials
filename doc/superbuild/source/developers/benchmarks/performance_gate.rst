@@ -28,12 +28,14 @@ is available.
 Paired Bootstrap Gate (``compare.py``)
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-``compare.py`` consumes either Google Benchmark JSON
+``compare.py`` consumes Google Benchmark JSON
 (``--benchmark_format=json`` with one benchmark entry and ``time_unit`` in
-``ns``/``us``/``ms``/``s``) or legacy ``seconds=<value> [check=<token>]``
-output. It runs interleaved ``AB``/``BA`` pairs, enforces matching ``check=``
-labels/tokens across both builds, and tests the 95% paired bootstrap confidence
-interval of the median slowdown against ``1.01``.
+``ns``/``us``/``ms``/``s``), legacy ``seconds=<value> [check=<token>]``
+output, or arbitrary example stdout with ``--example-mode`` (wall-clock timing
+plus optional ``--time-regex`` and ``--check-regex``). It runs interleaved
+``AB``/``BA`` pairs, enforces matching ``check=`` labels/tokens across both
+builds, and tests the 95% paired bootstrap confidence interval of the median
+slowdown against ``1.01``.
 
 .. code-block:: bash
 
@@ -70,10 +72,14 @@ Suite Runner (``run_suite.py`` and ``suites.json``)
 
 ``suites.json`` lists executable metadata once in ``executables`` and defines
 compact profiles (``smoke``, ``micro-cpu``, ``micro-gpu``, ``micro-mpi``,
-``e2e-cpu``, ``pr-signals``, and ``full``). Google Benchmark handles iteration
-calibration natively; ``smoke`` passes ``--benchmark_min_time=1x`` to non-MPI
-targets, and ``--min-time`` overrides ``--benchmark_min_time`` in ``compare``
-mode.
+``e2e-cpu``, ``e2e-mpi``, ``e2e-gpu``, ``pr-signals``, and ``full``), covering
+Tier 1 microbenchmarks, ``arkstep_benchmark``, the 32 ``bench_ex_*`` package
+examples, and ``diffusion_2D`` MPI/GPU PDE benchmarks. ``"kind": "example"``
+cases run in an isolated temporary working directory and support per-case
+``mpi_ranks``, ``time_regex``, and ``check_regex``. Google Benchmark handles
+iteration calibration natively; ``smoke`` passes ``--benchmark_min_time=1x`` to
+non-MPI targets, and ``--min-time`` overrides ``--benchmark_min_time`` in
+``compare`` mode.
 
 .. code-block:: bash
 

@@ -68,10 +68,13 @@ class RunSuiteTests(unittest.TestCase):
                 self.assertIn("id", case)
                 self.assertIn("exe", case)
                 self.assertIn("intree_path", case)
+                self.assertIn(case["kind"], ("gbench", "legacy", "example"))
                 if case["kind"] == "gbench":
                     self.assertIn("filter", case)
-                else:
+                elif case["kind"] == "legacy":
                     self.assertIn("args", case)
+                elif "args" in case:
+                    self.assertIsInstance(case["args"], list)
 
     def test_discovery_and_command_building(self):
         entry = {
@@ -99,6 +102,11 @@ class RunSuiteTests(unittest.TestCase):
             mpi_argv = run_suite.build_command(standalone / "mock_bench", mpi_entry, mode="smoke")
             self.assertNotIn("--benchmark_min_time=1x", mpi_argv)
             self.assertEqual(mpi_argv[:3], ["mpiexec", "-n", "2"])
+            mpi4_entry = {**mpi_entry, "mpi_ranks": 4}
+            mpi4_argv = run_suite.build_command(
+                standalone / "mock_bench", mpi4_entry, mode="smoke", mpi_ranks=2
+            )
+            self.assertEqual(mpi4_argv[:3], ["mpiexec", "-n", "4"])
 
     def test_compare_cli_gbench(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -284,6 +292,113 @@ class RunSuiteTests(unittest.TestCase):
             )
             self.assertEqual(res_req.returncode, 1)
             self.assertIn("FAIL req_miss", res_req.stderr)
+
+    def test_example_mode_isolates_cwd_and_supports_regexes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            build_dir = root / "build"
+            work_dir = root / "cwd"
+            work_dir.mkdir(parents=True)
+            ex = build_dir / "mock_example"
+            ex.parent.mkdir(parents=True, exist_ok=True)
+            ex.write_text(
+                f"#!{sys.executable}\n"
+                "from pathlib import Path\n"
+                "Path('ysol0.txt').write_text('artifact')\n"
+                "print('time = 0.125\\nnst = 99')\n",
+                encoding="utf-8",
+            )
+            ex.chmod(ex.stat().st_mode | stat.S_IEXEC)
+            manifest_path = root / "suites.json"
+            manifest_path.write_text(
+                json.dumps(
+                    {
+                        "executables": {"mock_example": {"kind": "example"}},
+                        "profiles": {
+                            "ex": {
+                                "cases": [
+                                    {
+                                        "id": "ex_case",
+                                        "exe": "mock_example",
+                                        "args": [],
+                                        "time_regex": r"time\s*=\s*([0-9.]+)",
+                                        "check_regex": r"nst\s*=\s*(\d+)",
+                                    },
+                                    {
+                                        "id": "ex_skip",
+                                        "exe": "missing_example",
+                                        "args": [],
+                                    },
+                                ]
+                            }
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            out_smoke = root / "smoke.json"
+            res_smoke = subprocess.run(
+                [
+                    sys.executable,
+                    str(RUNNER),
+                    "--mode",
+                    "smoke",
+                    "--manifest",
+                    str(manifest_path),
+                    "--profile",
+                    "ex",
+                    "--build-dir",
+                    str(build_dir),
+                    "--output-json",
+                    str(out_smoke),
+                ],
+                cwd=work_dir,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res_smoke.returncode, 0, res_smoke.stderr)
+            self.assertFalse((work_dir / "ysol0.txt").exists())
+            self.assertFalse((build_dir / "ysol0.txt").exists())
+            smoke_data = json.loads(out_smoke.read_text(encoding="utf-8"))
+            self.assertEqual(smoke_data["results"][0]["status"], "pass")
+            self.assertAlmostEqual(smoke_data["results"][0]["seconds"], 0.125)
+            self.assertEqual(smoke_data["results"][0]["check"], "99")
+            self.assertEqual(smoke_data["results"][1]["status"], "skipped")
+
+            out_cmp = root / "cmp.json"
+            res_cmp = subprocess.run(
+                [
+                    sys.executable,
+                    str(RUNNER),
+                    "--mode",
+                    "compare",
+                    "--manifest",
+                    str(manifest_path),
+                    "--profile",
+                    "ex",
+                    "--baseline-dir",
+                    str(build_dir),
+                    "--candidate-dir",
+                    str(build_dir),
+                    "--pairs",
+                    "30",
+                    "--reps",
+                    "1000",
+                    "--output-json",
+                    str(out_cmp),
+                ],
+                cwd=work_dir,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res_cmp.returncode, 0, res_cmp.stderr)
+            self.assertFalse((work_dir / "ysol0.txt").exists())
+            cmp_data = json.loads(out_cmp.read_text(encoding="utf-8"))
+            self.assertEqual(cmp_data["results"][0]["status"], "pass")
+            self.assertEqual(cmp_data["results"][0]["pairs"][0]["baseline"]["check"], "99")
 
 
 if __name__ == "__main__":

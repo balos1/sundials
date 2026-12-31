@@ -20,6 +20,7 @@ set(_SUNDIALS_BENCH_COMMON_DIR "${CMAKE_CURRENT_LIST_DIR}")
 set(_SUNDIALS_BENCH_ROOT_DIR "${CMAKE_CURRENT_LIST_DIR}/..")
 
 include("${_SUNDIALS_BENCH_COMMON_DIR}/BenchFindGBench.cmake")
+include("${_SUNDIALS_BENCH_COMMON_DIR}/BenchExampleTargets.cmake")
 
 function(_sundials_bench_apply_common_flags target)
   target_include_directories(${target} PRIVATE "${_SUNDIALS_BENCH_COMMON_DIR}")
@@ -64,12 +65,14 @@ function(sundials_bench_add_targets)
   set(_want_ls ON)
   set(_want_nls ON)
   set(_want_dee ON)
+  set(_want_pkgs ON)
   if(NOT SUNDIALS_BENCH_STANDALONE)
     set(_want_nvec "${BENCHMARK_NVECTOR}")
     set(_want_mat "${SUNDIALS_ENABLE_BENCHMARKS_SUNMATRIX}")
     set(_want_ls "${SUNDIALS_ENABLE_BENCHMARKS_SUNLINSOL}")
     set(_want_nls "${SUNDIALS_ENABLE_BENCHMARKS_SUNNONLINSOL}")
     set(_want_dee "${SUNDIALS_ENABLE_BENCHMARKS_SUNDOMEIGEST}")
+    set(_want_pkgs "${SUNDIALS_ENABLE_BENCHMARKS_PACKAGES}")
   endif()
 
   # sundials_nvector_senswrapper.h is in include/sundials/ in-tree but not
@@ -609,5 +612,12 @@ function(sundials_bench_add_targets)
     if(NOT SUNDIALS_BENCH_STANDALONE AND BUILD_TESTING)
       add_test(NAME arkstep_benchmark_smoke COMMAND arkstep_benchmark 32 8 2)
     endif()
+  endif()
+
+  # -------------------------------------------------------------
+  # Repurposed package examples (ARKODE, CVODE, CVODES, IDA, IDAS, KINSOL)
+  # -------------------------------------------------------------
+  if(_want_pkgs)
+    sundials_bench_add_example_targets()
   endif()
 endfunction()

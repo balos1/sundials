@@ -124,7 +124,7 @@ def parse_perf(text):
     return total
 
 
-def measure_instructions(argv):
+def measure_instructions(argv, cwd=None):
     if sys.platform != "linux":
         raise ValueError("retired-instruction measurement requires Linux perf stat")
     # Benchmark stdout/stderr must not be mistaken for the counter record.
@@ -152,6 +152,7 @@ def measure_instructions(argv):
             encoding="utf-8",
             errors="replace",
             env={**os.environ, "LC_ALL": "C"},
+            cwd=cwd,
             check=False,
         )
         if result.returncode:

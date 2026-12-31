@@ -42,6 +42,7 @@
 #include <nvector/nvector_serial.h> /* access to serial N_Vector            */
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sunlinsol/sunlinsol_band.h> /* access to band SUNLinearSolver       */
 #include <sunmatrix/sunmatrix_band.h> /* access to band SUNMatrix             */
 
@@ -51,7 +52,6 @@
 #define YMAX  SUN_RCONST(1.0)
 #define MX    10 /* mesh dimensions           */
 #define MY    5
-#define NEQ   MX* MY             /* number of equations       */
 #define ATOL  SUN_RCONST(1.0e-5) /* scalar absolute tolerance */
 #define T0    SUN_RCONST(0.0)    /* initial time              */
 #define T1    SUN_RCONST(0.1)    /* first output time         */
@@ -75,12 +75,13 @@
    where v is an N_Vector.
    The variables are ordered by the y index j, then by the x index i. */
 
-#define IJth(vdata, i, j) (vdata[(j - 1) + (i - 1) * MY])
+#define IJth(vdata, i, j, my) (vdata[(j - 1) + (i - 1) * (my)])
 
 /* Type : UserData (contains grid constants) */
 
 typedef struct
 {
+  sunindextype mx, my, neq;
   sunrealtype dx, dy, hdcoef, hacoef, vdcoef;
   SUNProfiler profobj;
 }* UserData;
@@ -88,7 +89,8 @@ typedef struct
 /* Private Helper Functions */
 
 static void SetIC(N_Vector u, UserData data);
-static void PrintHeader(sunrealtype reltol, sunrealtype abstol, sunrealtype umax);
+static void PrintHeader(UserData data, sunrealtype reltol, sunrealtype abstol,
+                        sunrealtype umax);
 static void PrintOutput(sunrealtype t, sunrealtype umax, long int nst);
 static void PrintFinalStats(void* cvode_mem);
 
@@ -108,7 +110,7 @@ static int Jac(sunrealtype t, N_Vector u, N_Vector fu, SUNMatrix J,
  *-------------------------------
  */
 
-int main(void)
+int main(int argc, char* argv[])
 {
   sunrealtype dx, dy, reltol, abstol, t, tout, umax;
   N_Vector u;
@@ -118,8 +120,41 @@ int main(void)
   void* cvode_mem;
   int iout, retval;
   long int nst;
+  sunindextype mx = MX, my = MY, neq;
   SUNContext sunctx;
   SUNProfiler profobj;
+
+  for (int i = 1; i < argc; i++)
+  {
+    if (strcmp(argv[i], "--mx") == 0 && i + 1 < argc)
+    {
+      char* end     = NULL;
+      long long val = strtoll(argv[++i], &end, 10);
+      if (!end || *end != '\0' || val < 2)
+      {
+        fprintf(stderr, "ERROR: --mx must be an integer >= 2\n");
+        return 1;
+      }
+      mx = (sunindextype)val;
+    }
+    else if (strcmp(argv[i], "--my") == 0 && i + 1 < argc)
+    {
+      char* end     = NULL;
+      long long val = strtoll(argv[++i], &end, 10);
+      if (!end || *end != '\0' || val < 2)
+      {
+        fprintf(stderr, "ERROR: --my must be an integer >= 2\n");
+        return 1;
+      }
+      my = (sunindextype)val;
+    }
+    else
+    {
+      fprintf(stderr, "Usage: %s [--mx <int>] [--my <int>]\n", argv[0]);
+      return 1;
+    }
+  }
+  neq = mx * my;
 
   /* Initialize variables */
   u         = NULL;
@@ -146,7 +181,7 @@ int main(void)
 
   /* Create a serial vector */
 
-  u = N_VNew_Serial(NEQ, sunctx); /* Allocate u vector */
+  u = N_VNew_Serial(neq, sunctx); /* Allocate u vector */
   if (check_retval(SUNContext_GetLastError(sunctx), "N_VNew_Serial"))
   {
     return (1);
@@ -162,8 +197,11 @@ int main(void)
     return 1;
   }
 
-  dx = data->dx = XMAX / (MX + 1); /* Set grid coefficients in data */
-  dy = data->dy = YMAX / (MY + 1);
+  data->mx  = mx;
+  data->my  = my;
+  data->neq = neq;
+  dx = data->dx = XMAX / (mx + 1); /* Set grid coefficients in data */
+  dy = data->dy = YMAX / (my + 1);
   data->hdcoef  = ONE / (dx * dx);
   data->hacoef  = HALF / (TWO * dx);
   data->vdcoef  = ONE / (dy * dy);
@@ -199,7 +237,7 @@ int main(void)
 
   /* Create banded SUNMatrix for use in linear solves -- since this will be factored,
      set the storage bandwidth to be the sum of upper and lower bandwidths */
-  A = SUNBandMatrix(NEQ, MY, MY, sunctx);
+  A = SUNBandMatrix(neq, my, my, sunctx);
   if (check_retval(SUNContext_GetLastError(sunctx), "SUNBandMatrix"))
   {
     return (1);
@@ -226,7 +264,7 @@ int main(void)
 
   SUNDIALS_MARK_BEGIN(profobj, "Integration loop");
   umax = N_VMaxNorm(u);
-  PrintHeader(reltol, abstol, umax);
+  PrintHeader(data, reltol, abstol, umax);
   for (iout = 1, tout = T1; iout <= NOUT; iout++, tout += DTOUT)
   {
     retval = CVode(cvode_mem, tout, u, &t, CV_NORMAL);
@@ -279,24 +317,24 @@ static int f(sunrealtype t, N_Vector u, N_Vector udot, void* user_data)
 
   /* Loop over all grid points. */
 
-  for (j = 1; j <= MY; j++)
+  for (j = 1; j <= data->my; j++)
   {
-    for (i = 1; i <= MX; i++)
+    for (i = 1; i <= data->mx; i++)
     {
       /* Extract u at x_i, y_j and four neighboring points */
 
-      uij = IJth(udata, i, j);
-      udn = (j == 1) ? ZERO : IJth(udata, i, j - 1);
-      uup = (j == MY) ? ZERO : IJth(udata, i, j + 1);
-      ult = (i == 1) ? ZERO : IJth(udata, i - 1, j);
-      urt = (i == MX) ? ZERO : IJth(udata, i + 1, j);
+      uij = IJth(udata, i, j, data->my);
+      udn = (j == 1) ? ZERO : IJth(udata, i, j - 1, data->my);
+      uup = (j == data->my) ? ZERO : IJth(udata, i, j + 1, data->my);
+      ult = (i == 1) ? ZERO : IJth(udata, i - 1, j, data->my);
+      urt = (i == data->mx) ? ZERO : IJth(udata, i + 1, j, data->my);
 
       /* Set diffusion and advection terms and load into udot */
 
-      hdiff              = hordc * (ult - TWO * uij + urt);
-      hadv               = horac * (urt - ult);
-      vdiff              = verdc * (uup - TWO * uij + udn);
-      IJth(dudata, i, j) = hdiff + hadv + vdiff;
+      hdiff                        = hordc * (ult - TWO * uij + urt);
+      hadv                         = horac * (urt - ult);
+      vdiff                        = verdc * (uup - TWO * uij + udn);
+      IJth(dudata, i, j, data->my) = hdiff + hadv + vdiff;
     }
   }
 
@@ -332,20 +370,26 @@ static int Jac(sunrealtype t, N_Vector u, N_Vector fu, SUNMatrix J,
   SUNDIALS_MARK_BEGIN(data->profobj, "Jac");
 
   /* set non-zero Jacobian entries */
-  for (j = 1; j <= MY; j++)
+  for (j = 1; j <= data->my; j++)
   {
-    for (i = 1; i <= MX; i++)
+    for (i = 1; i <= data->mx; i++)
     {
-      k      = j - 1 + (i - 1) * MY;
+      k      = j - 1 + (i - 1) * data->my;
       kthCol = SUNBandMatrix_Column(J, k);
 
       /* set the kth column of J */
 
       SM_COLUMN_ELEMENT_B(kthCol, k, k) = -TWO * (verdc + hordc);
-      if (i != 1) { SM_COLUMN_ELEMENT_B(kthCol, k - MY, k) = hordc + horac; }
-      if (i != MX) { SM_COLUMN_ELEMENT_B(kthCol, k + MY, k) = hordc - horac; }
+      if (i != 1)
+      {
+        SM_COLUMN_ELEMENT_B(kthCol, k - data->my, k) = hordc + horac;
+      }
+      if (i != data->mx)
+      {
+        SM_COLUMN_ELEMENT_B(kthCol, k + data->my, k) = hordc - horac;
+      }
       if (j != 1) { SM_COLUMN_ELEMENT_B(kthCol, k - 1, k) = verdc; }
-      if (j != MY) { SM_COLUMN_ELEMENT_B(kthCol, k + 1, k) = verdc; }
+      if (j != data->my) { SM_COLUMN_ELEMENT_B(kthCol, k + 1, k) = verdc; }
     }
   }
 
@@ -379,24 +423,26 @@ static void SetIC(N_Vector u, UserData data)
 
   /* Load initial profile into u vector */
 
-  for (j = 1; j <= MY; j++)
+  for (j = 1; j <= data->my; j++)
   {
     y = j * dy;
-    for (i = 1; i <= MX; i++)
+    for (i = 1; i <= data->mx; i++)
     {
-      x = i * dx;
-      IJth(udata, i, j) = x * (XMAX - x) * y * (YMAX - y) * SUNRexp(FIVE * x * y);
+      x                           = i * dx;
+      IJth(udata, i, j, data->my) = x * (XMAX - x) * y * (YMAX - y) *
+                                    SUNRexp(FIVE * x * y);
     }
   }
 }
 
 /* Print first lines of output (problem description) */
 
-static void PrintHeader(sunrealtype reltol, sunrealtype abstol, sunrealtype umax)
+static void PrintHeader(UserData data, sunrealtype reltol, sunrealtype abstol,
+                        sunrealtype umax)
 {
   printf("\n2-D Advection-Diffusion Equation\n");
-  printf("Mesh dimensions = %d X %d\n", MX, MY);
-  printf("Total system size = %d\n", NEQ);
+  printf("Mesh dimensions = %ld X %ld\n", (long int)data->mx, (long int)data->my);
+  printf("Total system size = %ld\n", (long int)data->neq);
 #if defined(SUNDIALS_EXTENDED_PRECISION)
   printf("Tolerance parameters: reltol = %Lg   abstol = %Lg\n\n", reltol, abstol);
   printf("At t = %Lg      max.norm(u) =%14.6Le \n", T0, umax);
@@ -469,5 +515,8 @@ static int check_retval(int retval, const char* funcname)
             funcname, retval);
     return (1);
   }
-  else { return (0); }
+  else
+  {
+    return (0);
+  }
 }

@@ -48,6 +48,8 @@
 #include <stdlib.h>
 #include <sundials/sundials_types.h> /* definition of type sunrealtype                  */
 
+#include <stdlib.h>
+#include <string.h>
 #include "sunnonlinsol/sunnonlinsol_fixedpoint.h" /* access to the fixed point SUNNonlinearSolver */
 
 /* Problem Constants */
@@ -56,7 +58,6 @@
 
 #define XMAX  SUN_RCONST(2.0)    /* domain boundary           */
 #define MX    10                 /* mesh dimension            */
-#define NEQ   MX                 /* number of equations       */
 #define ATOL  SUN_RCONST(1.0e-5) /* scalar absolute tolerance */
 #define T0    ZERO               /* initial time              */
 #define T1    SUN_RCONST(0.5)    /* first output time         */
@@ -68,6 +69,7 @@
 
 typedef struct
 {
+  sunindextype mx;
   sunrealtype dx, hdcoef, hacoef;
   int npes, my_pe;
   MPI_Comm comm;
@@ -79,7 +81,7 @@ typedef struct
 static void SetIC(N_Vector u, sunrealtype dx, sunindextype my_length,
                   sunindextype my_base);
 
-static void PrintIntro(int npes);
+static void PrintIntro(sunindextype mx, int npes);
 
 static void PrintData(sunrealtype t, sunrealtype umax, long int nst);
 
@@ -102,7 +104,7 @@ int main(int argc, char* argv[])
   UserData data;
   void* cvode_mem;
   int iout, retval, my_pe, npes;
-  sunindextype local_N, nperpe, nrem, my_base;
+  sunindextype mx = MX, neq, local_N, nperpe, nrem, my_base;
   long int nst;
   SUNNonlinearSolver NLS;
   SUNContext sunctx;
@@ -119,6 +121,32 @@ int main(int argc, char* argv[])
   MPI_Comm_size(comm, &npes);
   MPI_Comm_rank(comm, &my_pe);
 
+  for (int i = 1; i < argc; i++)
+  {
+    if (strcmp(argv[i], "--mx") == 0 && i + 1 < argc)
+    {
+      char* end     = NULL;
+      long long val = strtoll(argv[++i], &end, 10);
+      if (!end || *end != '\0' || val < 2)
+      {
+        if (my_pe == 0)
+        {
+          fprintf(stderr, "ERROR: --mx must be an integer >= 2\n");
+        }
+        MPI_Finalize();
+        return 1;
+      }
+      mx = (sunindextype)val;
+    }
+    else
+    {
+      if (my_pe == 0) { fprintf(stderr, "Usage: %s [--mx <int>]\n", argv[0]); }
+      MPI_Finalize();
+      return 1;
+    }
+  }
+  neq = mx;
+
   /* Create the SUNDIALS context */
   retval = SUNContext_Create(comm, &sunctx);
   if (check_retval(&retval, "SUNContext_Create", 1, my_pe))
@@ -127,14 +155,15 @@ int main(int argc, char* argv[])
   }
 
   /* Set local vector length. */
-  nperpe  = NEQ / npes;
-  nrem    = NEQ - npes * nperpe;
+  nperpe  = neq / npes;
+  nrem    = neq - npes * nperpe;
   local_N = (my_pe < nrem) ? nperpe + 1 : nperpe;
   my_base = (my_pe < nrem) ? my_pe * local_N : my_pe * nperpe + nrem;
 
   data = (UserData)malloc(sizeof *data); /* Allocate data memory */
   if (check_retval((void*)data, "malloc", 2, my_pe)) { MPI_Abort(comm, 1); }
 
+  data->mx    = mx;
   data->comm  = comm;
   data->npes  = npes;
   data->my_pe = my_pe;
@@ -143,16 +172,16 @@ int main(int argc, char* argv[])
   data->z = (sunrealtype*)malloc((local_N + 2) * sizeof(sunrealtype));
   if (check_retval((void*)data->z, "malloc", 2, my_pe)) { MPI_Abort(comm, 1); }
 
-  u = N_VNew_Parallel(comm, local_N, NEQ, sunctx); /* Allocate u vector */
+  u = N_VNew_Parallel(comm, local_N, neq, sunctx); /* Allocate u vector */
   if (check_retval((void*)u, "N_VNew", 0, my_pe)) { MPI_Abort(comm, 1); }
 
   reltol = ZERO; /* Set the tolerances */
   abstol = ATOL;
 
   dx = data->dx = XMAX /
-                  ((sunrealtype)(MX + 1)); /* Set grid coefficients in data */
-  data->hdcoef = SUN_RCONST(1.0) / (dx * dx);
-  data->hacoef = SUN_RCONST(0.5) / (SUN_RCONST(2.0) * dx);
+                  ((sunrealtype)(mx + 1)); /* Set grid coefficients in data */
+  data->hdcoef  = SUN_RCONST(1.0) / (dx * dx);
+  data->hacoef  = SUN_RCONST(0.5) / (SUN_RCONST(2.0) * dx);
 
   SetIC(u, dx, local_N, my_base); /* Initialize u vector */
 
@@ -195,7 +224,7 @@ int main(int argc, char* argv[])
     return (1);
   }
 
-  if (my_pe == 0) { PrintIntro(npes); }
+  if (my_pe == 0) { PrintIntro(mx, npes); }
 
   umax = N_VMaxNorm(u);
 
@@ -261,9 +290,9 @@ static void SetIC(N_Vector u, sunrealtype dx, sunindextype my_length,
 
 /* Print problem introduction */
 
-static void PrintIntro(int npes)
+static void PrintIntro(sunindextype mx, int npes)
 {
-  printf("\n 1-D advection-diffusion equation, mesh size =%3d \n", MX);
+  printf("\n 1-D advection-diffusion equation, mesh size =%3ld \n", (long int)mx);
   printf("\n Number of PEs = %3d \n\n", npes);
 
   return;
@@ -350,14 +379,20 @@ static int f(sunrealtype t, N_Vector u, N_Vector udot, void* user_data)
   {
     MPI_Irecv(&z[0], 1, MPI_SUNREALTYPE, my_pe_m1, 0, comm, &request[nreq++]);
   }
-  else { z[0] = ZERO; }
+  else
+  {
+    z[0] = ZERO;
+  }
 
   if (my_pe != last_pe)
   {
     MPI_Irecv(&z[my_length + 1], 1, MPI_SUNREALTYPE, my_pe_p1, 0, comm,
               &request[nreq++]);
   }
-  else { z[my_length + 1] = ZERO; }
+  else
+  {
+    z[my_length + 1] = ZERO;
+  }
 
   if (my_pe != 0)
   {

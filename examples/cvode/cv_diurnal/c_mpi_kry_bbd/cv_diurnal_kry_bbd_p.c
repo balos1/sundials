@@ -68,6 +68,7 @@
 #include <nvector/nvector_parallel.h> /* access to MPI-parallel N_Vector      */
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sundials/sundials_types.h> /* definitions of sunrealtype, sunbooleantype */
 #include <sunlinsol/sunlinsol_spgmr.h> /* access to SPGMR SUNLinearSolver      */
 
@@ -104,15 +105,11 @@
 #define YMIN SUN_RCONST(30.0) /* grid boundaries in y  */
 #define YMAX SUN_RCONST(50.0)
 
-#define NPEX 2  /* no. PEs in x direction of PE array */
-#define NPEY 2  /* no. PEs in y direction of PE array */
-                /* Total no. PEs = NPEX*NPEY */
-#define MXSUB 5 /* no. x points per subgrid */
-#define MYSUB 5 /* no. y points per subgrid */
-
-#define MX (NPEX * MXSUB) /* MX = number of x mesh points */
-#define MY (NPEY * MYSUB) /* MY = number of y mesh points */
-                          /* Spatial mesh is MX by MY */
+#define NPEX 2          /* no. PEs in x direction of PE array */
+#define NPEY 2          /* no. PEs in y direction of PE array */
+                        /* Total no. PEs = NPEX*NPEY */
+#define DEFAULT_MXSUB 5 /* default no. x points per subgrid */
+#define DEFAULT_MYSUB 5 /* default no. y points per subgrid */
 /* CVodeInit Constants */
 
 #define RTOL  SUN_RCONST(1.0e-5) /* scalar relative tolerance */
@@ -127,28 +124,32 @@
 typedef struct
 {
   sunrealtype q4, om, dx, dy, hdco, haco, vdco;
-  sunrealtype uext[NVARS * (MXSUB + 2) * (MYSUB + 2)];
-  int my_pe, isubx, isuby;
+  sunrealtype *uext, *bufleft, *bufright, *buffer;
+  int my_pe, isubx, isuby, mxsub, mysub, mx, my;
   sunindextype nvmxsub, nvmxsub2, Nlocal;
   MPI_Comm comm;
 }* UserData;
 
 /* Prototypes of private helper functions */
 
-static void InitUserData(int my_pe, sunindextype local_N, MPI_Comm comm,
-                         UserData data);
+static void InitUserData(int my_pe, int mxsub, int mysub, sunindextype local_N,
+                         MPI_Comm comm, UserData data);
 static void SetInitialProfiles(N_Vector u, UserData data);
-static void PrintIntro(int npes, sunindextype mudq, sunindextype mldq,
-                       sunindextype mukeep, sunindextype mlkeep);
+static void PrintIntro(int mx, int my, int npes, sunindextype mudq,
+                       sunindextype mldq, sunindextype mukeep,
+                       sunindextype mlkeep);
 static void PrintOutput(void* cvode_mem, int my_pe, MPI_Comm comm, N_Vector u,
-                        sunrealtype t);
+                        sunrealtype t, UserData data);
 static void PrintFinalStats(void* cvode_mem);
-static void BSend(MPI_Comm comm, int my_pe, int isubx, int isuby,
-                  sunindextype dsizex, sunindextype dsizey, sunrealtype uarray[]);
-static void BRecvPost(MPI_Comm comm, MPI_Request request[], int my_pe, int isubx,
-                      int isuby, sunindextype dsizex, sunindextype dsizey,
+static void BSend(MPI_Comm comm, int my_pe, int isubx, int isuby, int mxsub,
+                  int mysub, sunindextype dsizex, sunindextype dsizey,
+                  sunrealtype uarray[], sunrealtype bufleft[],
+                  sunrealtype bufright[]);
+static void BRecvPost(MPI_Comm comm, MPI_Request request[], int my_pe,
+                      int isubx, int isuby, int mxsub, int mysub,
+                      sunindextype dsizex, sunindextype dsizey,
                       sunrealtype uext[], sunrealtype buffer[]);
-static void BRecvWait(MPI_Request request[], int isubx, int isuby,
+static void BRecvWait(MPI_Request request[], int isubx, int isuby, int mysub,
                       sunindextype dsizex, sunrealtype uext[],
                       sunrealtype buffer[]);
 
@@ -177,7 +178,7 @@ int main(int argc, char* argv[])
   void* cvode_mem;
   sunrealtype abstol, reltol, t, tout;
   N_Vector u;
-  int iout, my_pe, npes, retval, jpre;
+  int iout, my_pe, npes, retval, jpre, mxsub, mysub, mx, my;
   sunindextype neq, local_N, mudq, mldq, mukeep, mlkeep;
   MPI_Comm comm;
 
@@ -185,15 +186,61 @@ int main(int argc, char* argv[])
   LS        = NULL;
   cvode_mem = NULL;
   u         = NULL;
-
-  /* Set problem size neq */
-  neq = NVARS * MX * MY;
+  mxsub     = DEFAULT_MXSUB;
+  mysub     = DEFAULT_MYSUB;
 
   /* Get processor number and total number of pe's */
   MPI_Init(&argc, &argv);
   comm = MPI_COMM_WORLD;
   MPI_Comm_size(comm, &npes);
   MPI_Comm_rank(comm, &my_pe);
+
+  for (iout = 1; iout < argc; iout++)
+  {
+    if (strcmp(argv[iout], "--mxsub") == 0 && iout + 1 < argc)
+    {
+      char* end     = NULL;
+      long long val = strtoll(argv[++iout], &end, 10);
+      if (!end || *end != '\0' || val < 2)
+      {
+        if (my_pe == 0)
+        {
+          fprintf(stderr, "ERROR: --mxsub must be an integer >= 2\n");
+        }
+        MPI_Finalize();
+        return 1;
+      }
+      mxsub = (int)val;
+    }
+    else if (strcmp(argv[iout], "--mysub") == 0 && iout + 1 < argc)
+    {
+      char* end     = NULL;
+      long long val = strtoll(argv[++iout], &end, 10);
+      if (!end || *end != '\0' || val < 2)
+      {
+        if (my_pe == 0)
+        {
+          fprintf(stderr, "ERROR: --mysub must be an integer >= 2\n");
+        }
+        MPI_Finalize();
+        return 1;
+      }
+      mysub = (int)val;
+    }
+    else
+    {
+      if (my_pe == 0)
+      {
+        fprintf(stderr, "Usage: %s [--mxsub <int>] [--mysub <int>]\n", argv[0]);
+      }
+      MPI_Finalize();
+      return 1;
+    }
+  }
+
+  mx  = NPEX * mxsub;
+  my  = NPEY * mysub;
+  neq = (sunindextype)NVARS * mx * my;
 
   /* Create the SUNDIALS context */
   retval = SUNContext_Create(comm, &sunctx);
@@ -215,12 +262,27 @@ int main(int argc, char* argv[])
   }
 
   /* Set local length */
-  local_N = NVARS * MXSUB * MYSUB;
+  local_N = (sunindextype)NVARS * mxsub * mysub;
 
   /* Allocate and load user data block */
   data = (UserData)malloc(sizeof *data);
   if (check_retval((void*)data, "malloc", 2, my_pe)) { MPI_Abort(comm, 1); }
-  InitUserData(my_pe, local_N, comm, data);
+  data->uext = (sunrealtype*)malloc((size_t)NVARS * (mxsub + 2) * (mysub + 2) *
+                                    sizeof(sunrealtype));
+  data->bufleft =
+    (sunrealtype*)malloc((size_t)NVARS * mysub * sizeof(sunrealtype));
+  data->bufright =
+    (sunrealtype*)malloc((size_t)NVARS * mysub * sizeof(sunrealtype));
+  data->buffer =
+    (sunrealtype*)malloc((size_t)2 * NVARS * mysub * sizeof(sunrealtype));
+  if (check_retval((void*)data->uext, "malloc", 2, my_pe) ||
+      check_retval((void*)data->bufleft, "malloc", 2, my_pe) ||
+      check_retval((void*)data->bufright, "malloc", 2, my_pe) ||
+      check_retval((void*)data->buffer, "malloc", 2, my_pe))
+  {
+    MPI_Abort(comm, 1);
+  }
+  InitUserData(my_pe, mxsub, mysub, local_N, comm, data);
 
   /* Allocate and initialize u, and set tolerances */
   u = N_VNew_Parallel(comm, local_N, neq, sunctx);
@@ -274,14 +336,14 @@ int main(int argc, char* argv[])
   }
 
   /* Initialize BBD preconditioner */
-  mudq = mldq = NVARS * MXSUB;
+  mudq = mldq = NVARS * mxsub;
   mukeep = mlkeep = NVARS;
   retval = CVBBDPrecInit(cvode_mem, local_N, mudq, mldq, mukeep, mlkeep, ZERO,
                          flocal, NULL);
   if (check_retval(&retval, "CVBBDPrecInit", 1, my_pe)) { MPI_Abort(comm, 1); }
 
   /* Print heading */
-  if (my_pe == 0) { PrintIntro(npes, mudq, mldq, mukeep, mlkeep); }
+  if (my_pe == 0) { PrintIntro(mx, my, npes, mudq, mldq, mukeep, mlkeep); }
 
   /* Loop over jpre (= SUN_PREC_LEFT, SUN_PREC_RIGHT), and solve the problem */
   for (jpre = SUN_PREC_LEFT; jpre <= SUN_PREC_RIGHT; jpre++)
@@ -329,7 +391,7 @@ int main(int argc, char* argv[])
     {
       retval = CVode(cvode_mem, tout, u, &t, CV_NORMAL);
       if (check_retval(&retval, "CVode", 1, my_pe)) { break; }
-      PrintOutput(cvode_mem, my_pe, comm, u, t);
+      PrintOutput(cvode_mem, my_pe, comm, u, t, data);
     }
 
     /* Print final statistics */
@@ -340,6 +402,10 @@ int main(int argc, char* argv[])
 
   /* Free memory */
   N_VDestroy(u);
+  free(data->uext);
+  free(data->bufleft);
+  free(data->bufright);
+  free(data->buffer);
   free(data);
   CVodeFree(&cvode_mem);
   SUNLinSolFree(LS);
@@ -354,18 +420,22 @@ int main(int argc, char* argv[])
 
 /* Load constants in data */
 
-static void InitUserData(int my_pe, sunindextype local_N, MPI_Comm comm,
-                         UserData data)
+static void InitUserData(int my_pe, int mxsub, int mysub, sunindextype local_N,
+                         MPI_Comm comm, UserData data)
 {
   int isubx, isuby;
 
   /* Set problem constants */
-  data->om   = PI / HALFDAY;
-  data->dx   = (XMAX - XMIN) / ((sunrealtype)(MX - 1));
-  data->dy   = (YMAX - YMIN) / ((sunrealtype)(MY - 1));
-  data->hdco = KH / SQR(data->dx);
-  data->haco = VEL / (SUN_RCONST(2.0) * data->dx);
-  data->vdco = (SUN_RCONST(1.0) / SQR(data->dy)) * KV0;
+  data->mxsub = mxsub;
+  data->mysub = mysub;
+  data->mx    = NPEX * mxsub;
+  data->my    = NPEY * mysub;
+  data->om    = PI / HALFDAY;
+  data->dx    = (XMAX - XMIN) / ((sunrealtype)(data->mx - 1));
+  data->dy    = (YMAX - YMIN) / ((sunrealtype)(data->my - 1));
+  data->hdco  = KH / SQR(data->dx);
+  data->haco  = VEL / (SUN_RCONST(2.0) * data->dx);
+  data->vdco  = (SUN_RCONST(1.0) / SQR(data->dy)) * KV0;
 
   /* Set machine-related constants */
   data->comm   = comm;
@@ -377,15 +447,15 @@ static void InitUserData(int my_pe, sunindextype local_N, MPI_Comm comm,
   data->isubx = isubx;
   data->isuby = isuby;
   /* Set the sizes of a boundary x-line in u and uext */
-  data->nvmxsub  = NVARS * MXSUB;
-  data->nvmxsub2 = NVARS * (MXSUB + 2);
+  data->nvmxsub  = NVARS * mxsub;
+  data->nvmxsub2 = NVARS * (mxsub + 2);
 }
 
 /* Set initial conditions in u */
 
 static void SetInitialProfiles(N_Vector u, UserData data)
 {
-  int isubx, isuby;
+  int isubx, isuby, mxsub, mysub;
   int lx, ly, jx, jy;
   sunindextype offset;
   sunrealtype dx, dy, x, y, cx, cy, xmid, ymid;
@@ -401,6 +471,8 @@ static void SetInitialProfiles(N_Vector u, UserData data)
   dy    = data->dy;
   isubx = data->isubx;
   isuby = data->isuby;
+  mxsub = data->mxsub;
+  mysub = data->mysub;
 
   /* Load initial profiles of c1 and c2 into local u vector.
   Here lx and ly are local mesh point indices on the local subgrid,
@@ -409,15 +481,15 @@ static void SetInitialProfiles(N_Vector u, UserData data)
   offset = 0;
   xmid   = SUN_RCONST(0.5) * (XMIN + XMAX);
   ymid   = SUN_RCONST(0.5) * (YMIN + YMAX);
-  for (ly = 0; ly < MYSUB; ly++)
+  for (ly = 0; ly < mysub; ly++)
   {
-    jy = ly + isuby * MYSUB;
+    jy = ly + isuby * mysub;
     y  = YMIN + jy * dy;
     cy = SQR(SUN_RCONST(0.1) * (y - ymid));
     cy = SUN_RCONST(1.0) - cy + SUN_RCONST(0.5) * SQR(cy);
-    for (lx = 0; lx < MXSUB; lx++)
+    for (lx = 0; lx < mxsub; lx++)
     {
-      jx                 = lx + isubx * MXSUB;
+      jx                 = lx + isubx * mxsub;
       x                  = XMIN + jx * dx;
       cx                 = SQR(SUN_RCONST(0.1) * (x - xmid));
       cx                 = SUN_RCONST(1.0) - cx + SUN_RCONST(0.5) * SQR(cx);
@@ -430,11 +502,12 @@ static void SetInitialProfiles(N_Vector u, UserData data)
 
 /* Print problem introduction */
 
-static void PrintIntro(int npes, sunindextype mudq, sunindextype mldq,
-                       sunindextype mukeep, sunindextype mlkeep)
+static void PrintIntro(int mx, int my, int npes, sunindextype mudq,
+                       sunindextype mldq, sunindextype mukeep,
+                       sunindextype mlkeep)
 {
   printf("\n2-species diurnal advection-diffusion problem\n");
-  printf("  %d by %d mesh on %d processors\n", MX, MY, npes);
+  printf("  %d by %d mesh on %d processors\n", mx, my, npes);
   printf("  Using CVBBDPRE preconditioner module\n");
   printf("    Difference-quotient half-bandwidths are");
   printf(" mudq = %ld,  mldq = %ld\n", (long int)mudq, (long int)mldq);
@@ -447,7 +520,7 @@ static void PrintIntro(int npes, sunindextype mudq, sunindextype mldq,
 /* Print current t, step count, order, stepsize, and sampled c1,c2 values */
 
 static void PrintOutput(void* cvode_mem, int my_pe, MPI_Comm comm, N_Vector u,
-                        sunrealtype t)
+                        sunrealtype t, UserData data)
 {
   int qu, retval, npelast;
   long int nst;
@@ -461,7 +534,7 @@ static void PrintOutput(void* cvode_mem, int my_pe, MPI_Comm comm, N_Vector u,
   /* Send c1,c2 at top right mesh point to PE 0 */
   if (my_pe == npelast)
   {
-    i0 = NVARS * MXSUB * MYSUB - 2;
+    i0 = (sunindextype)NVARS * data->mxsub * data->mysub - 2;
     i1 = i0 + 1;
     if (npelast != 0) { MPI_Send(&uarray[i0], 2, MPI_SUNREALTYPE, 0, 0, comm); }
     else
@@ -551,12 +624,13 @@ static void PrintFinalStats(void* cvode_mem)
 
 /* Routine to send boundary data to neighboring PEs */
 
-static void BSend(MPI_Comm comm, int my_pe, int isubx, int isuby,
-                  sunindextype dsizex, sunindextype dsizey, sunrealtype uarray[])
+static void BSend(MPI_Comm comm, int my_pe, int isubx, int isuby, int mxsub,
+                  int mysub, sunindextype dsizex, sunindextype dsizey,
+                  sunrealtype uarray[], sunrealtype bufleft[],
+                  sunrealtype bufright[])
 {
   int i, ly;
   sunindextype offsetu, offsetbuf;
-  sunrealtype bufleft[NVARS * MYSUB], bufright[NVARS * MYSUB];
 
   /* If isuby > 0, send data from bottom x-line of u */
 
@@ -569,7 +643,7 @@ static void BSend(MPI_Comm comm, int my_pe, int isubx, int isuby,
 
   if (isuby != NPEY - 1)
   {
-    offsetu = (MYSUB - 1) * dsizex;
+    offsetu = (mysub - 1) * dsizex;
     MPI_Send(&uarray[offsetu], (int)dsizex, MPI_SUNREALTYPE, my_pe + NPEX, 0,
              comm);
   }
@@ -578,7 +652,7 @@ static void BSend(MPI_Comm comm, int my_pe, int isubx, int isuby,
 
   if (isubx != 0)
   {
-    for (ly = 0; ly < MYSUB; ly++)
+    for (ly = 0; ly < mysub; ly++)
     {
       offsetbuf = ly * NVARS;
       offsetu   = ly * dsizex;
@@ -594,10 +668,10 @@ static void BSend(MPI_Comm comm, int my_pe, int isubx, int isuby,
 
   if (isubx != NPEX - 1)
   {
-    for (ly = 0; ly < MYSUB; ly++)
+    for (ly = 0; ly < mysub; ly++)
     {
       offsetbuf = ly * NVARS;
-      offsetu   = offsetbuf * MXSUB + (MXSUB - 1) * NVARS;
+      offsetu   = offsetbuf * mxsub + (mxsub - 1) * NVARS;
       for (i = 0; i < NVARS; i++)
       {
         bufright[offsetbuf + i] = uarray[offsetu + i];
@@ -609,18 +683,19 @@ static void BSend(MPI_Comm comm, int my_pe, int isubx, int isuby,
 
 /* Routine to start receiving boundary data from neighboring PEs.
    Notes:
-   1) buffer should be able to hold 2*NVARS*MYSUB sunrealtype entries, should be
+   1) buffer should be able to hold 2*NVARS*mysub sunrealtype entries, should be
    passed to both the BRecvPost and BRecvWait functions, and should not
    be manipulated between the two calls.
    2) request should have 4 entries, and should be passed in both calls also. */
 
-static void BRecvPost(MPI_Comm comm, MPI_Request request[], int my_pe, int isubx,
-                      int isuby, sunindextype dsizex, sunindextype dsizey,
+static void BRecvPost(MPI_Comm comm, MPI_Request request[], int my_pe,
+                      int isubx, int isuby, int mxsub, int mysub,
+                      sunindextype dsizex, sunindextype dsizey,
                       sunrealtype uext[], sunrealtype buffer[])
 {
   sunindextype offsetue;
   /* Have bufleft and bufright use the same buffer */
-  sunrealtype *bufleft = buffer, *bufright = buffer + NVARS * MYSUB;
+  sunrealtype *bufleft = buffer, *bufright = buffer + NVARS * mysub;
 
   /* If isuby > 0, receive data for bottom x-line of uext */
   if (isuby != 0)
@@ -632,7 +707,7 @@ static void BRecvPost(MPI_Comm comm, MPI_Request request[], int my_pe, int isubx
   /* If isuby < NPEY-1, receive data for top x-line of uext */
   if (isuby != NPEY - 1)
   {
-    offsetue = NVARS * (1 + (MYSUB + 1) * (MXSUB + 2));
+    offsetue = (sunindextype)NVARS * (1 + (mysub + 1) * (mxsub + 2));
     MPI_Irecv(&uext[offsetue], (int)dsizex, MPI_SUNREALTYPE, my_pe + NPEX, 0,
               comm, &request[1]);
   }
@@ -654,18 +729,18 @@ static void BRecvPost(MPI_Comm comm, MPI_Request request[], int my_pe, int isubx
 
 /* Routine to finish receiving boundary data from neighboring PEs.
    Notes:
-   1) buffer should be able to hold 2*NVARS*MYSUB sunrealtype entries, should be
+   1) buffer should be able to hold 2*NVARS*mysub sunrealtype entries, should be
    passed to both the BRecvPost and BRecvWait functions, and should not
    be manipulated between the two calls.
    2) request should have 4 entries, and should be passed in both calls also. */
 
-static void BRecvWait(MPI_Request request[], int isubx, int isuby,
+static void BRecvWait(MPI_Request request[], int isubx, int isuby, int mysub,
                       sunindextype dsizex, sunrealtype uext[],
                       sunrealtype buffer[])
 {
   int i, ly;
   sunindextype dsizex2, offsetue, offsetbuf;
-  sunrealtype *bufleft = buffer, *bufright = buffer + NVARS * MYSUB;
+  sunrealtype *bufleft = buffer, *bufright = buffer + NVARS * mysub;
   MPI_Status status;
 
   dsizex2 = dsizex + 2 * NVARS;
@@ -682,7 +757,7 @@ static void BRecvWait(MPI_Request request[], int isubx, int isuby,
     MPI_Wait(&request[2], &status);
 
     /* Copy the buffer to uext */
-    for (ly = 0; ly < MYSUB; ly++)
+    for (ly = 0; ly < mysub; ly++)
     {
       offsetbuf = ly * NVARS;
       offsetue  = (ly + 1) * dsizex2;
@@ -699,7 +774,7 @@ static void BRecvWait(MPI_Request request[], int isubx, int isuby,
     MPI_Wait(&request[3], &status);
 
     /* Copy the buffer to uext */
-    for (ly = 0; ly < MYSUB; ly++)
+    for (ly = 0; ly < mysub; ly++)
     {
       offsetbuf = ly * NVARS;
       offsetue  = (ly + 2) * dsizex2 - NVARS;
@@ -717,9 +792,9 @@ static void BRecvWait(MPI_Request request[], int isubx, int isuby,
 static void fucomm(sunrealtype t, N_Vector u, void* user_data)
 {
   UserData data;
-  sunrealtype *uarray, *uext, buffer[2 * NVARS * MYSUB];
+  sunrealtype *uarray, *uext, *buffer;
   MPI_Comm comm;
-  int my_pe, isubx, isuby;
+  int my_pe, isubx, isuby, mxsub, mysub;
   sunindextype nvmxsub, nvmysub;
   MPI_Request request[4];
 
@@ -732,21 +807,26 @@ static void fucomm(sunrealtype t, N_Vector u, void* user_data)
   my_pe   = data->my_pe;
   isubx   = data->isubx;
   isuby   = data->isuby;
+  mxsub   = data->mxsub;
+  mysub   = data->mysub;
   nvmxsub = data->nvmxsub;
-  nvmysub = NVARS * MYSUB;
+  nvmysub = NVARS * mysub;
   uext    = data->uext;
+  buffer  = data->buffer;
 
   /* Start receiving boundary data from neighboring PEs */
 
-  BRecvPost(comm, request, my_pe, isubx, isuby, nvmxsub, nvmysub, uext, buffer);
+  BRecvPost(comm, request, my_pe, isubx, isuby, mxsub, mysub, nvmxsub, nvmysub,
+            uext, buffer);
 
   /* Send data from boundary of local grid to neighboring PEs */
 
-  BSend(comm, my_pe, isubx, isuby, nvmxsub, nvmysub, uarray);
+  BSend(comm, my_pe, isubx, isuby, mxsub, mysub, nvmxsub, nvmysub, uarray,
+        data->bufleft, data->bufright);
 
   /* Finish receiving boundary data from neighboring PEs */
 
-  BRecvWait(request, isubx, isuby, nvmxsub, uext, buffer);
+  BRecvWait(request, isubx, isuby, mysub, nvmxsub, uext, buffer);
 }
 
 /***************** Function called by the solver **************************/
@@ -807,7 +887,7 @@ static int flocal(sunindextype Nlocal, sunrealtype t, N_Vector u, N_Vector udot,
 
   offsetu  = 0;
   offsetue = nvmxsub2 + NVARS;
-  for (ly = 0; ly < MYSUB; ly++)
+  for (ly = 0; ly < data->mysub; ly++)
   {
     for (i = 0; i < nvmxsub; i++) { uext[offsetue + i] = uarray[offsetu + i]; }
     offsetu  = offsetu + nvmxsub;
@@ -823,18 +903,18 @@ static int flocal(sunindextype Nlocal, sunrealtype t, N_Vector u, N_Vector udot,
     for (i = 0; i < nvmxsub; i++) { uext[NVARS + i] = uarray[nvmxsub + i]; }
   }
 
-  /* If isuby = NPEY-1, copy x-line MYSUB-1 of u to uext */
+  /* If isuby = NPEY-1, copy x-line mysub-1 of u to uext */
   if (isuby == NPEY - 1)
   {
-    offsetu  = (MYSUB - 2) * nvmxsub;
-    offsetue = (MYSUB + 1) * nvmxsub2 + NVARS;
+    offsetu  = (data->mysub - 2) * nvmxsub;
+    offsetue = (data->mysub + 1) * nvmxsub2 + NVARS;
     for (i = 0; i < nvmxsub; i++) { uext[offsetue + i] = uarray[offsetu + i]; }
   }
 
   /* If isubx = 0, copy y-line 2 of u to uext */
   if (isubx == 0)
   {
-    for (ly = 0; ly < MYSUB; ly++)
+    for (ly = 0; ly < data->mysub; ly++)
     {
       offsetu  = ly * nvmxsub + NVARS;
       offsetue = (ly + 1) * nvmxsub2;
@@ -842,10 +922,10 @@ static int flocal(sunindextype Nlocal, sunrealtype t, N_Vector u, N_Vector udot,
     }
   }
 
-  /* If isubx = NPEX-1, copy y-line MXSUB-1 of u to uext */
+  /* If isubx = NPEX-1, copy y-line mxsub-1 of u to uext */
   if (isubx == NPEX - 1)
   {
-    for (ly = 0; ly < MYSUB; ly++)
+    for (ly = 0; ly < data->mysub; ly++)
     {
       offsetu  = (ly + 1) * nvmxsub - 2 * NVARS;
       offsetue = (ly + 2) * nvmxsub2 - NVARS;
@@ -878,9 +958,9 @@ static int flocal(sunindextype Nlocal, sunrealtype t, N_Vector u, N_Vector udot,
 
   /* Loop over all grid points in local subgrid */
 
-  for (ly = 0; ly < MYSUB; ly++)
+  for (ly = 0; ly < data->mysub; ly++)
   {
-    jy = ly + isuby * MYSUB;
+    jy = ly + isuby * data->mysub;
 
     /* Set vertical diffusion coefficients at jy +- 1/2 */
 
@@ -888,7 +968,7 @@ static int flocal(sunindextype Nlocal, sunrealtype t, N_Vector u, N_Vector udot,
     yup  = ydn + dely;
     cydn = verdco * exp(SUN_RCONST(0.2) * ydn);
     cyup = verdco * exp(SUN_RCONST(0.2) * yup);
-    for (lx = 0; lx < MXSUB; lx++)
+    for (lx = 0; lx < data->mxsub; lx++)
     {
       /* Extract c1 and c2, and set kinetic rate terms */
 

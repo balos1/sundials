@@ -116,6 +116,15 @@ the following CMake options.
 
    .. versionadded:: x.y.z
 
+.. cmakeoption:: SUNDIALS_ENABLE_BENCHMARKS_PACKAGES
+
+   Build the 32 repurposed package example benchmarks (``bench_ex_*``) covering
+   all 6 native integrator/nonlinear solver packages and all 7 ARKODE steppers
+
+   Default: ``ON``
+
+   .. versionadded:: x.y.z
+
 .. cmakeoption:: SUNDIALS_BENCHMARKS_GBENCH_URL
 
    Optional URL or local archive path overriding the ``google/benchmark``

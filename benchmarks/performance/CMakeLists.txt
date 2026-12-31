@@ -26,6 +26,11 @@ find_package(
   COMPONENTS core nvecserial
   OPTIONAL_COMPONENTS
     arkode
+    cvode
+    cvodes
+    ida
+    idas
+    kinsol
     nvecopenmp
     nvecparallel
     nvecmanyvector

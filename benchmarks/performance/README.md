@@ -23,11 +23,13 @@ run automatically under CTest (`test_benchmark_performance_tools`) when
 
 ### `compare.py`
 
-Accepts either Google Benchmark JSON (`--benchmark_format=json`, requiring
-exactly one benchmark entry and converting `real_time` via `time_unit`) or the
-single-line legacy format (`seconds=<val> [check=<token>]`). Runs interleaved
-`AB`/`BA` pairs, validates matching `check=` labels/tokens, and gates the 95%
-paired bootstrap CI of the median slowdown against `1.01`:
+Accepts Google Benchmark JSON (`--benchmark_format=json`, requiring exactly
+one benchmark entry and converting `real_time` via `time_unit`), the single-line
+legacy format (`seconds=<val> [check=<token>]`), or arbitrary example stdout via
+`--example-mode` (wall-clock timing with optional `--time-regex` and
+`--check-regex`). Runs interleaved `AB`/`BA` pairs, validates matching `check=`
+labels/tokens, and gates the 95% paired bootstrap CI of the median slowdown
+against `1.01`:
 
 ```bash
 python3 benchmarks/performance/compare.py \
@@ -86,9 +88,11 @@ python3 benchmarks/performance/build_metrics.py compare \
 ### `run_suite.py` and `suites.json`
 
 `suites.json` defines a top-level `executables` table (`intree_path`,
-`kind`: `"gbench"` | `"legacy"`, optional `mpi: true`) plus named profiles:
-`smoke`, `micro-cpu`, `micro-gpu`, `micro-mpi`, `e2e-cpu`, `pr-signals`, and
-`full`.
+`kind`: `"gbench"` | `"legacy"` | `"example"`, optional `mpi: true`) plus
+named profiles: `smoke`, `micro-cpu`, `micro-gpu`, `micro-mpi`, `e2e-cpu`,
+`e2e-mpi`, `e2e-gpu`, `pr-signals`, and `full`. Cases may specify per-case
+`mpi_ranks`, `time_regex`, and `check_regex`; `"example"` cases run inside an
+isolated temporary working directory so output files never pollute the repo.
 
 Key flags:
 

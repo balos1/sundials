@@ -19,6 +19,7 @@ import re
 import shlex
 import subprocess
 import sys
+import time
 
 MIN_PAIRS = 30
 MIN_REPS = 1000
@@ -114,13 +115,58 @@ def measure(argv):
     return {"seconds": positive_seconds(float(match[1])), "check": match[2]}
 
 
+def _normalize_check_token(match):
+    if match.groups():
+        parts = [re.sub(r"\s+", "_", g.strip()) for g in match.groups() if g is not None]
+        token = ":".join(p for p in parts if p)
+    else:
+        token = re.sub(r"\s+", "_", match.group(0).strip())
+    if not token:
+        raise ValueError("check regex matched an empty token")
+    return token
+
+
+def measure_example(argv, time_regex=None, check_regex=None, cwd=None):
+    """Run an example or legacy app, timing wall-clock runtime or parsing stdout."""
+    start = time.perf_counter()
+    result = subprocess.run(
+        argv,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        cwd=cwd,
+        check=False,
+    )
+    elapsed = time.perf_counter() - start
+    if result.returncode != 0:
+        raise ValueError(f"exit status {result.returncode}: {result.stderr.strip()}")
+    if time_regex is not None:
+        t_match = re.search(time_regex, result.stdout)
+        if t_match is None:
+            raise ValueError(f"time regex {time_regex!r} did not match stdout")
+        raw_time = t_match.group(1) if t_match.groups() else t_match.group(0)
+        seconds = positive_seconds(float(raw_time))
+    else:
+        seconds = positive_seconds(elapsed)
+    check = None
+    if check_regex is not None:
+        c_match = re.search(check_regex, result.stdout)
+        if c_match is None:
+            raise ValueError(f"check regex {check_regex!r} did not match stdout")
+        check = _normalize_check_token(c_match)
+    return {"seconds": seconds, "check": check}
+
+
 def pair_order(index):
     # Alternate which build runs first so a change in machine load over time
     # does not always favor the same build.
     return "AB" if index % 2 == 0 else "BA"
 
 
-def collect_pairs(baseline, candidate, count):
+def collect_pairs(baseline, candidate, count, measure_fn=None):
+    fn = measure if measure_fn is None else measure_fn
     commands = {"A": ("baseline", baseline), "B": ("candidate", candidate)}
     for index in range(count):
         order = pair_order(index)
@@ -128,7 +174,7 @@ def collect_pairs(baseline, candidate, count):
         for side in order:
             name, argv = commands[side]
             try:
-                pair[name] = measure(argv)
+                pair[name] = fn(argv)
             except (OSError, TypeError, ValueError) as exc:
                 raise ValueError(f"pair {index + 1}, {name}: {exc}") from exc
         yield pair
@@ -236,6 +282,21 @@ def main(argv=None):
         default=10000,
         help=f"bootstrap replicates (default: 10000, minimum: {MIN_REPS})",
     )
+    parser.add_argument(
+        "--example-mode",
+        action="store_true",
+        help="measure wall-clock runtime (or --time-regex) of example executables",
+    )
+    parser.add_argument(
+        "--time-regex",
+        default=None,
+        help="optional regex extracting elapsed seconds from example stdout (implies --example-mode)",
+    )
+    parser.add_argument(
+        "--check-regex",
+        default=None,
+        help="optional regex extracting a check token from example stdout (implies --example-mode)",
+    )
     args = parser.parse_args(argv)
     if args.archive is not None:
         if any(arg is not None for arg in (args.baseline, args.candidate, args.pairs)):
@@ -254,7 +315,18 @@ def main(argv=None):
             pairs = archive["pairs"]
             source = {"archive": args.archive}
         else:
-            pairs = collect_pairs(args.baseline, args.candidate, args.pairs or MIN_PAIRS)
+            if args.example_mode or args.time_regex is not None or args.check_regex is not None:
+
+                def _measure_fn(cmd):
+                    return measure_example(
+                        cmd, time_regex=args.time_regex, check_regex=args.check_regex
+                    )
+
+            else:
+                _measure_fn = None
+            pairs = collect_pairs(
+                args.baseline, args.candidate, args.pairs or MIN_PAIRS, measure_fn=_measure_fn
+            )
             source = {"baseline_argv": args.baseline, "candidate_argv": args.candidate}
         report = analyze(pairs, args.seed, args.reps)
     except (OSError, TypeError, ValueError) as exc:

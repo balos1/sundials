@@ -95,6 +95,7 @@
 #include <nvector/nvector_serial.h> /* access to serial N_Vector            */
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sundials/sundials_dense.h> /* use generic dense solver in precond. */
 #include <sundials/sundials_types.h> /* defs. of sunrealtype, sunindextype      */
 #include <sunlinsol/sunlinsol_spgmr.h> /* access to SPGMR SUNLinearSolver      */
@@ -129,24 +130,18 @@
 
 /* Method Constants */
 
-#define MX    20
-#define MY    20
-#define MXNS  (MX * NS)
-#define AX    ONE
-#define AY    ONE
-#define DX    (AX / (sunrealtype)(MX - 1))
-#define DY    (AY / (sunrealtype)(MY - 1))
-#define MP    NS
-#define MQ    (MX * MY)
-#define MXMP  (MX * MP)
-#define NGX   2
-#define NGY   2
-#define NGRP  (NGX * NGY)
-#define ITMAX 5
+#define DEFAULT_MX 20
+#define DEFAULT_MY 20
+#define AX         ONE
+#define AY         ONE
+#define MP         NS
+#define NGX        2
+#define NGY        2
+#define NGRP       (NGX * NGY)
+#define ITMAX      5
 
 /* CVodeInit Constants */
 
-#define NEQ  (NS * MX * MY)
 #define T0   ZERO
 #define RTOL SUN_RCONST(1.0e-5)
 #define ATOL SUN_RCONST(1.0e-5)
@@ -156,8 +151,8 @@
 #define TOUT SUN_RCONST(10.0)
 
 /* Note: The value for species i at mesh point (j,k) is stored in */
-/* component number (i-1) + j*NS + k*NS*MX of an N_Vector,        */
-/* where 1 <= i <= NS, 0 <= j < MX, 0 <= k < MY.                  */
+/* component number (i-1) + j*NS + k*NS*mx of an N_Vector,        */
+/* where 1 <= i <= NS, 0 <= j < mx, 0 <= k < my.                  */
 
 /* Structure for user data */
 
@@ -165,13 +160,13 @@ typedef struct
 {
   sunrealtype** P[NGRP];
   sunindextype* pivot[NGRP];
-  int ns, mxns, mp, mq, mx, my, ngrp, ngx, ngy, mxmp;
-  int jgx[NGX + 1], jgy[NGY + 1], jigx[MX], jigy[MY];
+  int ns, mxns, mp, mq, mx, my, neq, ngrp, ngx, ngy, mxmp;
+  int jgx[NGX + 1], jgy[NGY + 1], *jigx, *jigy;
   int jxr[NGX], jyr[NGY];
   sunrealtype acoef[NS][NS], bcoef[NS], diff[NS];
   sunrealtype cox[NS], coy[NS], dx, dy, srur;
-  sunrealtype fsave[NEQ];
-  sunrealtype fBsave[NEQ];
+  sunrealtype* fsave;
+  sunrealtype* fBsave;
   N_Vector rewt;
   N_Vector vtemp;
   N_Vector rewtB;
@@ -209,7 +204,7 @@ static int PSolveB(sunrealtype t, N_Vector c, N_Vector cB, N_Vector fcB,
 
 /* Prototypes for private functions */
 
-static WebData AllocUserData(void);
+static WebData AllocUserData(int mx, int my);
 static void InitUserData(WebData wdata);
 static void SetGroups(int m, int ng, int jg[], int jig[], int jr[]);
 static void CInit(N_Vector c, WebData wdata);
@@ -252,7 +247,8 @@ int main(int argc, char* argv[])
   void* cvode_mem;
   SUNLinearSolver LS, LSB;
 
-  int retval, ncheck;
+  int retval, ncheck, i, mx, my;
+  sunindextype neq;
 
   int indexB;
 
@@ -264,6 +260,40 @@ int main(int argc, char* argv[])
   wdata     = NULL;
   cvode_mem = NULL;
   LS = LSB = NULL;
+  mx       = DEFAULT_MX;
+  my       = DEFAULT_MY;
+
+  for (i = 1; i < argc; i++)
+  {
+    if (strcmp(argv[i], "--mx") == 0 && i + 1 < argc)
+    {
+      char* end     = NULL;
+      long long val = strtoll(argv[++i], &end, 10);
+      if (!end || *end != '\0' || val < 2)
+      {
+        fprintf(stderr, "ERROR: --mx must be an integer >= 2\n");
+        return 1;
+      }
+      mx = (int)val;
+    }
+    else if (strcmp(argv[i], "--my") == 0 && i + 1 < argc)
+    {
+      char* end     = NULL;
+      long long val = strtoll(argv[++i], &end, 10);
+      if (!end || *end != '\0' || val < 2)
+      {
+        fprintf(stderr, "ERROR: --my must be an integer >= 2\n");
+        return 1;
+      }
+      my = (int)val;
+    }
+    else
+    {
+      fprintf(stderr, "Usage: %s [--mx <int>] [--my <int>]\n", argv[0]);
+      return 1;
+    }
+  }
+  neq = (sunindextype)NS * mx * my;
 
   /* Create the SUNDIALS simulation context that all SUNDIALS objects require */
   retval = SUNContext_Create(SUN_COMM_NULL, &sunctx);
@@ -271,14 +301,14 @@ int main(int argc, char* argv[])
 
   /* Allocate and initialize user data */
 
-  wdata = AllocUserData();
+  wdata = AllocUserData(mx, my);
   if (check_retval((void*)wdata, "AllocUserData", 2)) { return (1); }
   InitUserData(wdata);
 
   /* Set-up forward problem */
 
   /* Initializations */
-  c = N_VNew_Serial(NEQ + 1, sunctx);
+  c = N_VNew_Serial(neq + 1, sunctx);
   if (check_retval((void*)c, "N_VNew_Serial", 0)) { return (1); }
   CInit(c, wdata);
 
@@ -328,16 +358,16 @@ int main(int argc, char* argv[])
 
 #if defined(SUNDIALS_EXTENDED_PRECISION)
   printf("\n   G = int_t int_x int_y c%d(t,x,y) dx dy dt = %Lf \n\n", ISPEC,
-         N_VGetArrayPointer(c)[NEQ]);
+         N_VGetArrayPointer(c)[neq]);
 #else
   printf("\n   G = int_t int_x int_y c%d(t,x,y) dx dy dt = %f \n\n", ISPEC,
-         N_VGetArrayPointer(c)[NEQ]);
+         N_VGetArrayPointer(c)[neq]);
 #endif
 
   /* Set-up backward problem */
 
   /* Allocate cB */
-  cB = N_VNew_Serial(NEQ, sunctx);
+  cB = N_VNew_Serial(neq, sunctx);
   if (check_retval((void*)cB, "N_VNew_Serial", 0)) { return (1); }
   /* Initialize cB = 0 */
   N_VConst(ZERO, cB);
@@ -378,7 +408,7 @@ int main(int argc, char* argv[])
   retval = CVodeGetB(cvode_mem, indexB, &t, cB);
   if (check_retval(&retval, "CVodeGetB", 1)) { return (1); }
 
-  PrintOutput(cB, NS, MXNS, wdata);
+  PrintOutput(cB, NS, wdata->mxns, wdata);
 
   /* Free all memory */
   CVodeFree(&cvode_mem);
@@ -425,19 +455,19 @@ static int f(sunrealtype t, N_Vector c, N_Vector cdot, void* user_data)
   dx    = wdata->dx;
   dy    = wdata->dy;
 
-  for (jy = 0; jy < MY; jy++)
+  for (jy = 0; jy < wdata->my; jy++)
   {
     y     = jy * dy;
     iyoff = mxns * jy;
-    idyu  = (jy == MY - 1) ? -mxns : mxns;
+    idyu  = (jy == wdata->my - 1) ? -mxns : mxns;
     idyl  = (jy == 0) ? -mxns : mxns;
-    for (jx = 0; jx < MX; jx++)
+    for (jx = 0; jx < wdata->mx; jx++)
     {
       x  = jx * dx;
       ic = iyoff + ns * jx;
       /* Get interaction rates at one point (x,y). */
       WebRates(x, y, t, cdata + ic, fsave + ic, wdata);
-      idxu = (jx == MX - 1) ? -ns : ns;
+      idxu = (jx == wdata->mx - 1) ? -ns : ns;
       idxl = (jx == 0) ? -ns : ns;
       for (i = 1; i <= ns; i++)
       {
@@ -456,7 +486,7 @@ static int f(sunrealtype t, N_Vector c, N_Vector cdot, void* user_data)
   }
 
   /* Quadrature equation (species 1) */
-  cdotdata[NEQ] = doubleIntgr(c, ISPEC, wdata);
+  cdotdata[wdata->neq] = doubleIntgr(c, ISPEC, wdata);
 
   return (0);
 }
@@ -519,7 +549,7 @@ static int Precond(sunrealtype t, N_Vector c, N_Vector fc, sunbooleantype jok,
   f1 = N_VGetArrayPointer(wdata->vtemp);
 
   fac = N_VWrmsNorm(fc, rewt);
-  r0  = SUN_RCONST(1000.0) * SUNRabs(gamma) * uround * (NEQ + 1) * fac;
+  r0  = SUN_RCONST(1000.0) * SUNRabs(gamma) * uround * (wdata->neq + 1) * fac;
   if (r0 == ZERO) { r0 = ONE; }
 
   for (igy = 0; igy < ngy; igy++)
@@ -615,8 +645,8 @@ static int PSolve(sunrealtype t, N_Vector c, N_Vector fc, N_Vector r, N_Vector z
   }
 
   /* Solve for the quadrature variable */
-  N_VGetArrayPointer(z)[NEQ] = N_VGetArrayPointer(r)[NEQ] +
-                               gamma * doubleIntgr(z, ISPEC, wdata);
+  N_VGetArrayPointer(z)[wdata->neq] = N_VGetArrayPointer(r)[wdata->neq] +
+                                      gamma * doubleIntgr(z, ISPEC, wdata);
 
   return (0);
 }
@@ -657,19 +687,19 @@ static int fB(sunrealtype t, N_Vector c, N_Vector cB, N_Vector cBdot,
   for (i = 0; i < ns; i++) { gu[i] = ZERO; }
   gu[ISPEC - 1] = ONE;
 
-  for (jy = 0; jy < MY; jy++)
+  for (jy = 0; jy < wdata->my; jy++)
   {
     y     = jy * dy;
     iyoff = mxns * jy;
-    idyu  = (jy == MY - 1) ? -mxns : mxns;
+    idyu  = (jy == wdata->my - 1) ? -mxns : mxns;
     idyl  = (jy == 0) ? -mxns : mxns;
-    for (jx = 0; jx < MX; jx++)
+    for (jx = 0; jx < wdata->mx; jx++)
     {
       x  = jx * dx;
       ic = iyoff + ns * jx;
       /* Get interaction rates at one point (x,y). */
       WebRatesB(x, y, t, cdata + ic, cBdata + ic, fsave + ic, fBsave + ic, wdata);
-      idxu = (jx == MX - 1) ? -ns : ns;
+      idxu = (jx == wdata->mx - 1) ? -ns : ns;
       idxl = (jx == 0) ? -ns : ns;
       for (i = 1; i <= ns; i++)
       {
@@ -739,7 +769,7 @@ static int PrecondB(sunrealtype t, N_Vector c, N_Vector cB, N_Vector fcB,
 
   f1  = N_VGetArrayPointer(wdata->vtempB);
   fac = N_VWrmsNorm(fcB, rewt);
-  r0  = SUN_RCONST(1000.0) * SUNRabs(gamma) * uround * NEQ * fac;
+  r0  = SUN_RCONST(1000.0) * SUNRabs(gamma) * uround * wdata->neq * fac;
   if (r0 == ZERO) { r0 = ONE; }
 
   for (igy = 0; igy < ngy; igy++)
@@ -841,22 +871,41 @@ static int PSolveB(sunrealtype t, N_Vector c, N_Vector cB, N_Vector fcB,
  * Allocate space for user data structure
  */
 
-static WebData AllocUserData(void)
+static WebData AllocUserData(int mx, int my)
 {
   int i, ngrp = NGRP;
   sunindextype ns = NS;
+  int neq         = (int)((sunindextype)NS * mx * my);
   WebData wdata;
 
   wdata = (WebData)malloc(sizeof *wdata);
+  if (wdata == NULL) { return NULL; }
+  wdata->mx     = mx;
+  wdata->my     = my;
+  wdata->neq    = neq;
+  wdata->jigx   = (int*)malloc((size_t)mx * sizeof(int));
+  wdata->jigy   = (int*)malloc((size_t)my * sizeof(int));
+  wdata->fsave  = (sunrealtype*)malloc((size_t)neq * sizeof(sunrealtype));
+  wdata->fBsave = (sunrealtype*)malloc((size_t)neq * sizeof(sunrealtype));
+  if (wdata->jigx == NULL || wdata->jigy == NULL || wdata->fsave == NULL ||
+      wdata->fBsave == NULL)
+  {
+    free(wdata->jigx);
+    free(wdata->jigy);
+    free(wdata->fsave);
+    free(wdata->fBsave);
+    free(wdata);
+    return NULL;
+  }
   for (i = 0; i < ngrp; i++)
   {
     (wdata->P)[i]     = SUNDlsMat_newDenseMat(ns, ns);
     (wdata->pivot)[i] = SUNDlsMat_newIndexArray(ns);
   }
-  wdata->rewt   = N_VNew_Serial(NEQ + 1, sunctx);
-  wdata->vtemp  = N_VNew_Serial(NEQ + 1, sunctx);
-  wdata->rewtB  = N_VNew_Serial(NEQ, sunctx);
-  wdata->vtempB = N_VNew_Serial(NEQ, sunctx);
+  wdata->rewt   = N_VNew_Serial(neq + 1, sunctx);
+  wdata->vtemp  = N_VNew_Serial(neq + 1, sunctx);
+  wdata->rewtB  = N_VNew_Serial(neq, sunctx);
+  wdata->vtempB = N_VNew_Serial(neq, sunctx);
 
   return (wdata);
 }
@@ -867,7 +916,7 @@ static WebData AllocUserData(void)
 
 static void InitUserData(WebData wdata)
 {
-  int i, j, ns;
+  int i, j, ns, mx, my;
   sunrealtype *bcoef, *diff, *cox, *coy, dx, dy;
   sunrealtype(*acoef)[NS];
 
@@ -877,6 +926,8 @@ static void InitUserData(WebData wdata)
   cox   = wdata->cox;
   coy   = wdata->coy;
   ns = wdata->ns = NS;
+  mx             = wdata->mx;
+  my             = wdata->my;
 
   for (j = 0; j < NS; j++)
   {
@@ -899,9 +950,9 @@ static void InitUserData(WebData wdata)
 
   /* Set remaining problem parameters */
 
-  wdata->mxns = MXNS;
-  dx = wdata->dx = DX;
-  dy = wdata->dy = DY;
+  wdata->mxns = mx * NS;
+  dx = wdata->dx = AX / (sunrealtype)(mx - 1);
+  dy = wdata->dy = AY / (sunrealtype)(my - 1);
   for (i = 0; i < ns; i++)
   {
     cox[i] = diff[i] / SQR(dx);
@@ -911,16 +962,14 @@ static void InitUserData(WebData wdata)
   /* Set remaining method parameters */
 
   wdata->mp   = MP;
-  wdata->mq   = MQ;
-  wdata->mx   = MX;
-  wdata->my   = MY;
+  wdata->mq   = mx * my;
   wdata->srur = sqrt(SUN_UNIT_ROUNDOFF);
-  wdata->mxmp = MXMP;
+  wdata->mxmp = mx * MP;
   wdata->ngrp = NGRP;
   wdata->ngx  = NGX;
   wdata->ngy  = NGY;
-  SetGroups(MX, NGX, wdata->jgx, wdata->jigx, wdata->jxr);
-  SetGroups(MY, NGY, wdata->jgy, wdata->jigy, wdata->jyr);
+  SetGroups(mx, NGX, wdata->jgx, wdata->jigx, wdata->jxr);
+  SetGroups(my, NGY, wdata->jgy, wdata->jigy, wdata->jyr);
 }
 
 /*
@@ -969,12 +1018,12 @@ static void CInit(N_Vector c, WebData wdata)
 
   x_factor = SUN_RCONST(4.0) / SQR(AX);
   y_factor = SUN_RCONST(4.0) / SQR(AY);
-  for (jy = 0; jy < MY; jy++)
+  for (jy = 0; jy < wdata->my; jy++)
   {
     y     = jy * dy;
     argy  = SQR(y_factor * y * (AY - y));
     iyoff = mxns * jy;
-    for (jx = 0; jx < MX; jx++)
+    for (jx = 0; jx < wdata->mx; jx++)
     {
       x    = jx * dx;
       argx = SQR(x_factor * x * (AX - x));
@@ -990,7 +1039,7 @@ static void CInit(N_Vector c, WebData wdata)
   }
 
   /* Initialize quadrature variable to zero */
-  cdata[NEQ] = ZERO;
+  cdata[wdata->neq] = ZERO;
 }
 
 /*
@@ -1289,9 +1338,9 @@ static void PrintOutput(N_Vector cB, int ns, int mxns, WebData wdata)
   {
     cmax = ZERO;
 
-    for (jy = MY - 1; jy >= 0; jy--)
+    for (jy = wdata->my - 1; jy >= 0; jy--)
     {
-      for (jx = 0; jx < MX; jx++)
+      for (jx = 0; jx < wdata->mx; jx++)
       {
         cij = cdata[(i - 1) + jx * ns + jy * mxns];
         if (SUNRabs(cij) > cmax)
@@ -1401,6 +1450,10 @@ static void FreeUserData(WebData wdata)
   N_VDestroy(wdata->vtemp);
   N_VDestroy(wdata->rewtB);
   N_VDestroy(wdata->vtempB);
+  free(wdata->jigx);
+  free(wdata->jigy);
+  free(wdata->fsave);
+  free(wdata->fBsave);
   free(wdata);
 }
 

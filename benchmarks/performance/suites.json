@@ -19,6 +19,7 @@
     "sunlinsol_krylov_sycl_bench": {"intree_path": "benchmarks/sunlinsol_krylov_sycl_bench", "kind": "gbench"},
     "sunlinsol_krylov_mpi_bench": {"intree_path": "benchmarks/sunlinsol_krylov_mpi_bench", "kind": "gbench", "mpi": true},
     "sunnonlinsol_bench": {"intree_path": "benchmarks/sunnonlinsol_bench", "kind": "gbench"},
+    "sundomeigest_bench": {"intree_path": "benchmarks/sundomeigest_bench", "kind": "gbench"},
     "arkstep_benchmark": {"intree_path": "benchmarks/arkstep_benchmark", "kind": "legacy"}
   },
   "profiles": {
@@ -64,6 +65,8 @@
         {"id": "sunnonlinsol_fixedpoint", "exe": "sunnonlinsol_bench", "filter": "^BM_FixedPoint/64/3(/|$)"},
         {"id": "sunnonlinsol_auto", "exe": "sunnonlinsol_bench", "filter": "^BM_Auto/64(/|$)"},
         {"id": "sunnonlinsol_newton_senswrapper", "exe": "sunnonlinsol_bench", "filter": "^BM_NewtonSensWrapper/64(/|$)", "optional": true},
+        {"id": "sundomeigest_power", "exe": "sundomeigest_bench", "filter": "^BM_DomEig_Power/64(/|$)"},
+        {"id": "sundomeigest_arnoldi", "exe": "sundomeigest_bench", "filter": "^BM_DomEig_Arnoldi/64(/|$)", "optional": true},
         {"id": "arkstep_smoke", "exe": "arkstep_benchmark", "args": [32, 8, 2]}
       ]
     },
@@ -95,7 +98,9 @@
         {"id": "sunlinsol_spgmr_cgs_prec_4k", "exe": "sunlinsol_bench", "filter": "^BM_Krylov_SpgmrCgs_Prec/4096(/|$)"},
         {"id": "sunlinsol_spgmr_restart_4k", "exe": "sunlinsol_bench", "filter": "^BM_Krylov_Spgmr_Restart/4096(/|$)"},
         {"id": "sunnonlinsol_fixedpoint_m3_4k", "exe": "sunnonlinsol_bench", "filter": "^BM_FixedPoint/4096/3(/|$)"},
-        {"id": "sunnonlinsol_auto_4k", "exe": "sunnonlinsol_bench", "filter": "^BM_Auto/4096(/|$)"}
+        {"id": "sunnonlinsol_auto_4k", "exe": "sunnonlinsol_bench", "filter": "^BM_Auto/4096(/|$)"},
+        {"id": "sundomeigest_power_4k", "exe": "sundomeigest_bench", "filter": "^BM_DomEig_Power/4096(/|$)"},
+        {"id": "sundomeigest_arnoldi_4k", "exe": "sundomeigest_bench", "filter": "^BM_DomEig_Arnoldi/4096(/|$)", "optional": true}
       ]
     },
     "micro-gpu": {

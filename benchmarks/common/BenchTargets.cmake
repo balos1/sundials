@@ -63,11 +63,13 @@ function(sundials_bench_add_targets)
   set(_want_mat ON)
   set(_want_ls ON)
   set(_want_nls ON)
+  set(_want_dee ON)
   if(NOT SUNDIALS_BENCH_STANDALONE)
     set(_want_nvec "${BENCHMARK_NVECTOR}")
     set(_want_mat "${SUNDIALS_ENABLE_BENCHMARKS_SUNMATRIX}")
     set(_want_ls "${SUNDIALS_ENABLE_BENCHMARKS_SUNLINSOL}")
     set(_want_nls "${SUNDIALS_ENABLE_BENCHMARKS_SUNNONLINSOL}")
+    set(_want_dee "${SUNDIALS_ENABLE_BENCHMARKS_SUNDOMEIGEST}")
   endif()
 
   # sundials_nvector_senswrapper.h is in include/sundials/ in-tree but not
@@ -540,6 +542,54 @@ function(sundials_bench_add_targets)
           NAME sunnonlinsol_bench_auto_smoke
           COMMAND
             sunnonlinsol_bench --benchmark_filter=^BM_Auto/64/manual_time$
+            --benchmark_min_time=1x)
+      endif()
+    endif()
+  endif()
+
+  # -------------------------------------------------------------
+  # SUNDomEigEstimator microbenchmark (Google Benchmark)
+  # -------------------------------------------------------------
+  if(_want_dee
+     AND TARGET SUNDIALS::nvecserial
+     AND (TARGET SUNDIALS::sundomeigestpower OR TARGET
+                                                SUNDIALS::sundomeigestarnoldi))
+    add_executable(
+      sundomeigest_bench
+      "${_SUNDIALS_BENCH_ROOT_DIR}/sundomeigest/sundomeigest_bench.cpp")
+    _sundials_bench_configure_gbench(sundomeigest_bench FALSE)
+    target_include_directories(sundomeigest_bench
+                               PRIVATE "${_SUNDIALS_BENCH_ROOT_DIR}/sunlinsol")
+    target_link_libraries(sundomeigest_bench PRIVATE SUNDIALS::nvecserial)
+    if(TARGET SUNDIALS::sundomeigestpower)
+      target_link_libraries(sundomeigest_bench
+                            PRIVATE SUNDIALS::sundomeigestpower)
+      target_compile_definitions(sundomeigest_bench
+                                 PRIVATE BENCH_HAS_SUNDOMEIGEST_POWER=1)
+    endif()
+    if(TARGET SUNDIALS::sundomeigestarnoldi)
+      target_link_libraries(sundomeigest_bench
+                            PRIVATE SUNDIALS::sundomeigestarnoldi)
+      target_compile_definitions(sundomeigest_bench
+                                 PRIVATE BENCH_HAS_SUNDOMEIGEST_ARNOLDI=1)
+    endif()
+    _sundials_bench_install(sundomeigest_bench sundomeigest)
+
+    if(NOT SUNDIALS_BENCH_STANDALONE AND BUILD_TESTING)
+      if(TARGET SUNDIALS::sundomeigestpower)
+        add_test(
+          NAME sundomeigest_bench_power_smoke
+          COMMAND
+            sundomeigest_bench
+            --benchmark_filter=^BM_DomEig_Power/64/manual_time$
+            --benchmark_min_time=1x)
+      endif()
+      if(TARGET SUNDIALS::sundomeigestarnoldi)
+        add_test(
+          NAME sundomeigest_bench_arnoldi_smoke
+          COMMAND
+            sundomeigest_bench
+            --benchmark_filter=^BM_DomEig_Arnoldi/64/manual_time$
             --benchmark_min_time=1x)
       endif()
     endif()

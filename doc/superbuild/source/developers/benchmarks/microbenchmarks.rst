@@ -98,3 +98,11 @@ Jacobian), Anderson-accelerated ``FixedPoint`` (``m = 0, 1, 3``), ``Auto``
 hybrid switching, and ``NewtonSens`` with ``N_Vector_SensWrapper``
 (``ns = 4``) using ``SUNNonlinSolSetMaxIters(nls, 50)``. Vector reset runs
 outside the timed solve and the label records ``check=<niters>:<l1_norm>``.
+
+``SUNDomEigEstimator`` Microbenchmark
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+``sundomeigest_bench`` benchmarks ``SUNDomEigEstimator_Power`` and, when
+LAPACK is enabled, ``SUNDomEigEstimator_Arnoldi`` (``kry_dim = 10``) using the
+shared CPU tridiagonal ``ATimes`` operator and records
+``check=<niters>:<lambda_r>``.

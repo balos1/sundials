@@ -5,8 +5,8 @@ architecture:
 
 - **Tier 1 microbenchmarks (`google/benchmark`)**: single-node CPU, OpenMP,
   small MPI, CUDA, HIP, and SYCL kernel sweeps across `N_Vector`, `SUNMatrix`,
-  `SUNLinearSolver`, and `SUNNonlinearSolver` (zero Caliper inner-loop
-  overhead).
+  `SUNLinearSolver`, `SUNNonlinearSolver`, and `SUNDomEigEstimator` (zero
+  Caliper inner-loop overhead).
 - **Tier 2/3 end-to-end & multi-node PDE benchmarks**: `arkstep_benchmark`,
   `diffusion_2D/`, and `advection_reaction_3D/` (ready to pair with
   Caliper + Adiak -> Spot + Thicket and Ramble or ReFrame for CPT scaling).
@@ -42,6 +42,8 @@ architecture:
   `sunlinsol_krylov_gpu_bench.hpp` (+ CUDA/HIP/SYCL wrappers).
 - `sunnonlinsol/`: `sunnonlinsol_bench.cpp` (`newton`, Anderson-accelerated
   `fixedpoint`, `auto`, and `NewtonSens` with `N_Vector_SensWrapper`).
+- `sundomeigest/`: `sundomeigest_bench.cpp` (`power`, and `arnoldi` when
+  LAPACK is enabled).
 - `arkstep/`: pure C99 end-to-end `arkstep_benchmark.c`.
 - `performance/`: standalone CMake wrapper (`CMakeLists.txt`), compact
   `suites.json`, `compare.py`, `signals.py`, `build_metrics.py`,
@@ -66,6 +68,7 @@ All Tier 1 and `arkstep_benchmark` executables are built directly into
 - `-DSUNDIALS_ENABLE_BENCHMARKS_SUNMATRIX=ON|OFF` (default `ON`)
 - `-DSUNDIALS_ENABLE_BENCHMARKS_SUNLINSOL=ON|OFF` (default `ON`)
 - `-DSUNDIALS_ENABLE_BENCHMARKS_SUNNONLINSOL=ON|OFF` (default `ON`)
+- `-DSUNDIALS_ENABLE_BENCHMARKS_SUNDOMEIGEST=ON|OFF` (default `ON`)
 - `-DSUNDIALS_BENCHMARKS_GBENCH_URL=<url-or-archive>` (optional offline mirror)
 
 ## Quick Start (Standalone Cross-Branch Comparison)

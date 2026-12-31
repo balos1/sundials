@@ -30,6 +30,8 @@ sundials_option(SUNDIALS_ENABLE_BENCHMARKS_SUNLINSOL BOOL
                 "Enable SUNLinSol microbenchmarks" ON)
 sundials_option(SUNDIALS_ENABLE_BENCHMARKS_SUNNONLINSOL BOOL
                 "Enable SUNNonlinSol microbenchmarks" ON)
+sundials_option(SUNDIALS_ENABLE_BENCHMARKS_SUNDOMEIGEST BOOL
+                "Enable SUNDomEigEstimator microbenchmarks" ON)
 
 # Disable some warnings for benchmarks
 sundials_disable_warnings(unused-parameter unused-function)

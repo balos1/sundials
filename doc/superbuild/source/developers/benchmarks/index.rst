@@ -108,6 +108,14 @@ the following CMake options.
 
    .. versionadded:: x.y.z
 
+.. cmakeoption:: SUNDIALS_ENABLE_BENCHMARKS_SUNDOMEIGEST
+
+   Enable the Tier 1 ``SUNDomEigEstimator`` microbenchmarks
+
+   Default: ``ON``
+
+   .. versionadded:: x.y.z
+
 .. cmakeoption:: SUNDIALS_BENCHMARKS_GBENCH_URL
 
    Optional URL or local archive path overriding the ``google/benchmark``

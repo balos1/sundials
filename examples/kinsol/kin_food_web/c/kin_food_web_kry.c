@@ -89,6 +89,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include <kinsol/kinsol.h>           /* access to KINSOL func., consts.      */
 #include <nvector/nvector_serial.h>  /* access to serial N_Vector            */
@@ -116,11 +117,9 @@
    number of prey = number of predators       */
 #define NUM_SPECIES 6
 
-#define MX       8 /* MX = number of x mesh points */
-#define MY       8 /* MY = number of y mesh points */
-#define NSMX     (NUM_SPECIES * MX)
-#define NEQ      (NSMX * MY)        /* number of equations in the system */
-#define AA       SUN_RCONST(1.0)    /* value of coefficient AA in above eqns */
+#define DEFAULT_MX 8                /* default number of x mesh points */
+#define DEFAULT_MY 8                /* default number of y mesh points */
+#define AA         SUN_RCONST(1.0)  /* value of coefficient AA in above eqns */
 #define EE       SUN_RCONST(10000.) /* value of coefficient EE in above eqns */
 #define GG       SUN_RCONST(0.5e-6) /* value of coefficient GG in above eqns */
 #define BB       SUN_RCONST(1.0)    /* value of coefficient BB in above eqns */
@@ -136,7 +135,7 @@
 #define ONE      SUN_RCONST(1.0)    /* 1. */
 #define TWO      SUN_RCONST(2.0)    /* 2. */
 #define PREYIN   SUN_RCONST(1.0)    /* initial guess for prey concentrations. */
-#define PREDIN   SUN_RCONST(30000.0) /* initial guess for predator concs.      */
+#define PREDIN SUN_RCONST(30000.0)  /* initial guess for predator concs.      */
 
 /* User-defined vector access macro: IJ_Vptr */
 
@@ -145,21 +144,21 @@
    IJ_Vptr(vptr,i,j) returns a pointer to the location in vptr corresponding to
    indices is = 0, jx = i, jy = j. */
 
-#define IJ_Vptr(vptr, i, j) ((vptr) + (i) * NUM_SPECIES + (j) * NSMX)
+#define IJ_Vptr(vptr, i, j, nsmx) ((vptr) + (i) * NUM_SPECIES + (j) * (nsmx))
 
 /* Type : UserData
    contains preconditioner blocks, pivot arrays, and problem constants */
 
 typedef struct
 {
-  sunrealtype** P[MX][MY];
-  sunindextype* pivot[MX][MY];
+  sunrealtype*** P;
+  sunindextype** pivot;
   sunrealtype **acoef, *bcoef;
   N_Vector rates;
   sunrealtype *cox, *coy;
   sunrealtype ax, ay, dx, dy;
   sunrealtype uround, sqruround;
-  sunindextype mx, my, ns, np;
+  sunindextype mx, my, nsmx, neq, ns, np;
 }* UserData;
 
 /* Functions called by the KINSOL Solver */
@@ -174,13 +173,13 @@ static int PrecSolveBD(N_Vector cc, N_Vector cscale, N_Vector fval,
 
 /* Private Helper Functions */
 
-static UserData AllocUserData(void);
+static UserData AllocUserData(sunindextype mx, sunindextype my);
 static void InitUserData(UserData data);
 static void FreeUserData(UserData data);
-static void SetInitialProfiles(N_Vector cc, N_Vector sc);
-static void PrintHeader(int globalstrategy, int maxl, int maxlrst,
+static void SetInitialProfiles(N_Vector cc, N_Vector sc, UserData data);
+static void PrintHeader(UserData data, int globalstrategy, int maxl, int maxlrst,
                         sunrealtype fnormtol, sunrealtype scsteptol);
-static void PrintOutput(N_Vector cc);
+static void PrintOutput(N_Vector cc, UserData data);
 static void PrintFinalStats(void* kmem);
 static void WebRate(sunrealtype xx, sunrealtype yy, sunrealtype* cxy,
                     sunrealtype* ratesxy, void* user_data);
@@ -193,10 +192,44 @@ static int check_retval(void* retvalvalue, const char* funcname, int opt);
  *--------------------------------------------------------------------
  */
 
-int main(void)
+int main(int argc, char* argv[])
 {
   /* Reusable return flag */
-  int retval = 0;
+  int retval      = 0;
+  sunindextype mx = DEFAULT_MX;
+  sunindextype my = DEFAULT_MY;
+
+  for (int i = 1; i < argc; i++)
+  {
+    if (strcmp(argv[i], "--mx") == 0 && i + 1 < argc)
+    {
+      char* end     = NULL;
+      long long val = strtoll(argv[++i], &end, 10);
+      if (!end || *end != '\0' || val < 2)
+      {
+        fprintf(stderr, "ERROR: --mx must be an integer >= 2\n");
+        return 1;
+      }
+      mx = (sunindextype)val;
+    }
+    else if (strcmp(argv[i], "--my") == 0 && i + 1 < argc)
+    {
+      char* end     = NULL;
+      long long val = strtoll(argv[++i], &end, 10);
+      if (!end || *end != '\0' || val < 2)
+      {
+        fprintf(stderr, "ERROR: --my must be an integer >= 2\n");
+        return 1;
+      }
+      my = (sunindextype)val;
+    }
+    else
+    {
+      fprintf(stderr, "Usage: %s [--mx <int>] [--my <int>]\n", argv[0]);
+      return 1;
+    }
+  }
+  sunindextype neq = NUM_SPECIES * mx * my;
 
   /* Create the SUNDIALS context that all SUNDIALS objects require */
   SUNContext sunctx;
@@ -206,7 +239,7 @@ int main(void)
   /* Allocate memory, and set problem data, initial values, tolerances */
 
   /* Allocate and initialize user data block */
-  UserData data = AllocUserData();
+  UserData data = AllocUserData(mx, my);
   if (check_retval((void*)data, "AllocUserData", 2)) { return (1); }
   InitUserData(data);
 
@@ -214,20 +247,20 @@ int main(void)
   int globalstrategy = KIN_NONE;
 
   /* Allocate and initialize vectors */
-  N_Vector cc = N_VNew_Serial(NEQ, sunctx);
+  N_Vector cc = N_VNew_Serial(neq, sunctx);
   if (check_retval((void*)cc, "N_VNew_Serial", 0)) { return (1); }
 
-  N_Vector sc = N_VNew_Serial(NEQ, sunctx);
+  N_Vector sc = N_VNew_Serial(neq, sunctx);
   if (check_retval((void*)sc, "N_VNew_Serial", 0)) { return (1); }
 
-  data->rates = N_VNew_Serial(NEQ, sunctx);
+  data->rates = N_VNew_Serial(neq, sunctx);
   if (check_retval((void*)data->rates, "N_VNew_Serial", 0)) { return (1); }
 
-  N_Vector constraints = N_VNew_Serial(NEQ, sunctx);
+  N_Vector constraints = N_VNew_Serial(neq, sunctx);
   if (check_retval((void*)constraints, "N_VNew_Serial", 0)) { return (1); }
   N_VConst(TWO, constraints);
 
-  SetInitialProfiles(cc, sc);
+  SetInitialProfiles(cc, sc, data);
 
   sunrealtype fnormtol  = FTOL;
   sunrealtype scsteptol = STOL;
@@ -279,7 +312,7 @@ int main(void)
   if (check_retval(&retval, "KINSetPreconditioner", 1)) { return (1); }
 
   /* Print out the problem size, solution parameters, initial guess. */
-  PrintHeader(globalstrategy, maxl, maxlrst, fnormtol, scsteptol);
+  PrintHeader(data, globalstrategy, maxl, maxlrst, fnormtol, scsteptol);
 
   /* Call KINSol and print output concentration profile */
   retval = KINSol(kmem,           /* KINSol memory block */
@@ -290,7 +323,7 @@ int main(void)
   if (check_retval(&retval, "KINSol", 1)) { return (1); }
 
   printf("\n\nComputed equilibrium species concentrations:\n");
-  PrintOutput(cc);
+  PrintOutput(cc, data);
 
   /* Print final statistics and free memory */
   PrintFinalStats(kmem);
@@ -330,25 +363,25 @@ static int func(N_Vector cc, N_Vector fval, void* user_data)
   sunscalartype* fdata  = N_VGetArrayPointer(fval);
 
   /* Loop over all mesh points, evaluating rate array at each point*/
-  for (jy = 0; jy < MY; jy++)
+  for (jy = 0; jy < data->my; jy++)
   {
     yy = dely * jy;
 
     /* Set lower/upper index shifts, special at boundaries. */
-    idyl = (jy != 0) ? NSMX : -NSMX;
-    idyu = (jy != MY - 1) ? NSMX : -NSMX;
+    idyl = (jy != 0) ? data->nsmx : -data->nsmx;
+    idyu = (jy != data->my - 1) ? data->nsmx : -data->nsmx;
 
-    for (jx = 0; jx < MX; jx++)
+    for (jx = 0; jx < data->mx; jx++)
     {
       xx = delx * jx;
 
       /* Set left/right index shifts, special at boundaries. */
       idxl = (jx != 0) ? NUM_SPECIES : -NUM_SPECIES;
-      idxr = (jx != MX - 1) ? NUM_SPECIES : -NUM_SPECIES;
+      idxr = (jx != data->mx - 1) ? NUM_SPECIES : -NUM_SPECIES;
 
-      cxy = IJ_Vptr(ccdata, jx, jy);
-      rxy = IJ_Vptr(rdata, jx, jy);
-      fxy = IJ_Vptr(fdata, jx, jy);
+      cxy = IJ_Vptr(ccdata, jx, jy, data->nsmx);
+      rxy = IJ_Vptr(rdata, jx, jy, data->nsmx);
+      fxy = IJ_Vptr(fdata, jx, jy, data->nsmx);
 
       /* Get species interaction rate array at (xx,yy) */
       WebRate(xx, yy, cxy, rxy, user_data);
@@ -395,7 +428,7 @@ static int PrecSetupBD(N_Vector cc, N_Vector cscale, N_Vector fval,
   uround    = data->uround;
   sqruround = data->sqruround;
   fac       = N_VWL2Norm(fval, fscale);
-  r0        = THOUSAND * uround * fac * NEQ;
+  r0        = THOUSAND * uround * fac * data->neq;
   if (r0 == ZERO) { r0 = ONE; }
 
   sunscalartype* ccdata = N_VGetArrayPointer(cc);
@@ -403,17 +436,18 @@ static int PrecSetupBD(N_Vector cc, N_Vector cscale, N_Vector fval,
   sunscalartype* rdata  = N_VGetArrayPointer(data->rates);
 
   /* Loop over spatial points; get size NUM_SPECIES Jacobian block at each */
-  for (jy = 0; jy < MY; jy++)
+  for (jy = 0; jy < data->my; jy++)
   {
     yy = jy * dely;
 
-    for (jx = 0; jx < MX; jx++)
+    for (jx = 0; jx < data->mx; jx++)
     {
-      xx      = jx * delx;
-      Pxy     = (data->P)[jx][jy];
-      cxy     = IJ_Vptr(ccdata, jx, jy);
-      scxy    = IJ_Vptr(csdata, jx, jy);
-      ratesxy = IJ_Vptr(rdata, jx, jy);
+      sunindextype idx = jx * data->my + jy;
+      xx               = jx * delx;
+      Pxy              = data->P[idx];
+      cxy              = IJ_Vptr(ccdata, jx, jy, data->nsmx);
+      scxy             = IJ_Vptr(csdata, jx, jy, data->nsmx);
+      ratesxy          = IJ_Vptr(rdata, jx, jy, data->nsmx);
 
       /* Compute difference quotients of interaction rate fn. */
       for (j = 0; j < NUM_SPECIES; j++)
@@ -438,8 +472,7 @@ static int PrecSetupBD(N_Vector cc, N_Vector cscale, N_Vector fval,
       } /* end of j loop */
 
       /* Do LU decomposition of size NUM_SPECIES preconditioner block */
-      ret = SUNDlsMat_denseGETRF(Pxy, NUM_SPECIES, NUM_SPECIES,
-                                 (data->pivot)[jx][jy]);
+      ret = SUNDlsMat_denseGETRF(Pxy, NUM_SPECIES, NUM_SPECIES, data->pivot[idx]);
       if (ret != 0) { return (1); }
 
     } /* end of jx loop */
@@ -457,24 +490,25 @@ static int PrecSolveBD(N_Vector cc, N_Vector cscale, N_Vector fval,
                        N_Vector fscale, N_Vector vv, void* user_data)
 {
   sunrealtype **Pxy, *vxy;
-  sunindextype *piv, jx, jy;
+  sunindextype *piv, jx, jy, idx;
   UserData data;
 
   data = (UserData)user_data;
 
   sunscalartype* vdata = N_VGetArrayPointer(vv);
 
-  for (jx = 0; jx < MX; jx++)
+  for (jx = 0; jx < data->mx; jx++)
   {
-    for (jy = 0; jy < MY; jy++)
+    for (jy = 0; jy < data->my; jy++)
     {
       /* For each (jx,jy), solve a linear system of size NUM_SPECIES.
          vxy is the address of the corresponding portion of the vector vv;
          Pxy is the address of the corresponding block of the matrix P;
          piv is the address of the corresponding block of the array pivot. */
-      vxy = IJ_Vptr(vdata, jx, jy);
-      Pxy = (data->P)[jx][jy];
-      piv = (data->pivot)[jx][jy];
+      idx = jx * data->my + jy;
+      vxy = IJ_Vptr(vdata, jx, jy, data->nsmx);
+      Pxy = data->P[idx];
+      piv = data->pivot[idx];
       SUNDlsMat_denseGETRS(Pxy, NUM_SPECIES, piv, vxy);
 
     } /* end of jy loop */
@@ -536,19 +570,35 @@ static sunrealtype DotProd(sunindextype size, sunrealtype* x1, sunrealtype* x2)
  * Allocate memory for data structure of type UserData
  */
 
-static UserData AllocUserData(void)
+static UserData AllocUserData(sunindextype mx, sunindextype my)
 {
-  int jx, jy;
+  sunindextype jx, jy, idx;
+  size_t ncells = (size_t)mx * my;
   UserData data;
 
   data = (UserData)malloc(sizeof *data);
-
-  for (jx = 0; jx < MX; jx++)
+  if (data == NULL) { return NULL; }
+  data->mx    = mx;
+  data->my    = my;
+  data->nsmx  = NUM_SPECIES * mx;
+  data->neq   = data->nsmx * my;
+  data->P     = (sunrealtype***)malloc(ncells * sizeof(sunrealtype**));
+  data->pivot = (sunindextype**)malloc(ncells * sizeof(sunindextype*));
+  if (data->P == NULL || data->pivot == NULL)
   {
-    for (jy = 0; jy < MY; jy++)
+    free(data->P);
+    free(data->pivot);
+    free(data);
+    return NULL;
+  }
+
+  for (jx = 0; jx < mx; jx++)
+  {
+    for (jy = 0; jy < my; jy++)
     {
-      (data->P)[jx][jy]     = SUNDlsMat_newDenseMat(NUM_SPECIES, NUM_SPECIES);
-      (data->pivot)[jx][jy] = SUNDlsMat_newIndexArray(NUM_SPECIES);
+      idx              = jx * my + jy;
+      data->P[idx]     = SUNDlsMat_newDenseMat(NUM_SPECIES, NUM_SPECIES);
+      data->pivot[idx] = SUNDlsMat_newIndexArray(NUM_SPECIES);
     }
   }
 
@@ -569,14 +619,12 @@ static void InitUserData(UserData data)
   sunindextype i, j, np;
   sunrealtype *a1, *a2, *a3, *a4, dx2, dy2;
 
-  data->mx        = MX;
-  data->my        = MY;
   data->ns        = NUM_SPECIES;
   data->np        = NUM_SPECIES / 2;
   data->ax        = AX;
   data->ay        = AY;
-  data->dx        = (data->ax) / (MX - 1);
-  data->dy        = (data->ay) / (MY - 1);
+  data->dx        = (data->ax) / (data->mx - 1);
+  data->dy        = (data->ay) / (data->my - 1);
   data->uround    = SUN_UNIT_ROUNDOFF;
   data->sqruround = SQRT(data->uround);
 
@@ -623,17 +671,20 @@ static void InitUserData(UserData data)
 
 static void FreeUserData(UserData data)
 {
-  int jx, jy;
+  sunindextype jx, jy, idx;
 
-  for (jx = 0; jx < MX; jx++)
+  for (jx = 0; jx < data->mx; jx++)
   {
-    for (jy = 0; jy < MY; jy++)
+    for (jy = 0; jy < data->my; jy++)
     {
-      SUNDlsMat_destroyMat((data->P)[jx][jy]);
-      SUNDlsMat_destroyArray((data->pivot)[jx][jy]);
+      idx = jx * data->my + jy;
+      SUNDlsMat_destroyMat(data->P[idx]);
+      SUNDlsMat_destroyArray(data->pivot[idx]);
     }
   }
 
+  free(data->P);
+  free(data->pivot);
   SUNDlsMat_destroyMat(data->acoef);
   free(data->bcoef);
   free(data->cox);
@@ -646,9 +697,9 @@ static void FreeUserData(UserData data)
  * Set initial conditions in cc
  */
 
-static void SetInitialProfiles(N_Vector cc, N_Vector sc)
+static void SetInitialProfiles(N_Vector cc, N_Vector sc, UserData data)
 {
-  int i, jx, jy;
+  sunindextype i, jx, jy;
   sunrealtype *cloc, *sloc;
   sunrealtype ctemp[NUM_SPECIES], stemp[NUM_SPECIES];
 
@@ -668,12 +719,12 @@ static void SetInitialProfiles(N_Vector cc, N_Vector sc)
   }
 
   /* Load initial profiles into cc and sc vector from ctemp and stemp. */
-  for (jy = 0; jy < MY; jy++)
+  for (jy = 0; jy < data->my; jy++)
   {
-    for (jx = 0; jx < MX; jx++)
+    for (jx = 0; jx < data->mx; jx++)
     {
-      cloc = IJ_Vptr(ccdata, jx, jy);
-      sloc = IJ_Vptr(scdata, jx, jy);
+      cloc = IJ_Vptr(ccdata, jx, jy, data->nsmx);
+      sloc = IJ_Vptr(scdata, jx, jy, data->nsmx);
       for (i = 0; i < NUM_SPECIES; i++)
       {
         cloc[i] = ctemp[i];
@@ -687,13 +738,13 @@ static void SetInitialProfiles(N_Vector cc, N_Vector sc)
  * Print first lines of output (problem description)
  */
 
-static void PrintHeader(int globalstrategy, int maxl, int maxlrst,
-                        sunrealtype fnormtol, sunrealtype scsteptol)
+static void PrintHeader(UserData data, int globalstrategy, int maxl,
+                        int maxlrst, sunrealtype fnormtol, sunrealtype scsteptol)
 {
   printf("Predator-prey test problem -- KINSol (serial version)\n\n");
-  printf("Mesh dimensions = %d X %d\n", MX, MY);
+  printf("Mesh dimensions = %ld X %ld\n", (long int)data->mx, (long int)data->my);
   printf("Number of species = %d\n", NUM_SPECIES);
-  printf("Total system size = %d\n\n", NEQ);
+  printf("Total system size = %ld\n\n", (long int)data->neq);
   printf("Flag globalstrategy = %d (0 = None, 1 = Linesearch)\n", globalstrategy);
   printf("Linear solver is SPGMR with maxl = %d, maxlrst = %d\n", maxl, maxlrst);
   printf("Preconditioning uses interaction-only block-diagonal matrix\n");
@@ -720,16 +771,16 @@ static void PrintHeader(int globalstrategy, int maxl, int maxlrst,
  * Print sampled values of current cc
  */
 
-static void PrintOutput(N_Vector cc)
+static void PrintOutput(N_Vector cc, UserData data)
 {
-  int is, jx, jy;
+  sunindextype is, jx, jy;
   sunrealtype* ct;
 
   sunscalartype* ccdata = N_VGetArrayPointer(cc);
 
   jy = 0;
   jx = 0;
-  ct = IJ_Vptr(ccdata, jx, jy);
+  ct = IJ_Vptr(ccdata, jx, jy, data->nsmx);
   printf("\nAt bottom left:");
 
   /* Print out lines with up to 6 values per line */
@@ -743,9 +794,9 @@ static void PrintOutput(N_Vector cc)
 #endif
   }
 
-  jy = MY - 1;
-  jx = MX - 1;
-  ct = IJ_Vptr(ccdata, jx, jy);
+  jy = data->my - 1;
+  jx = data->mx - 1;
+  ct = IJ_Vptr(ccdata, jx, jy, data->nsmx);
   printf("\n\nAt top right:");
 
   /* Print out lines with up to 6 values per line */

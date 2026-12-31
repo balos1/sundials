@@ -90,17 +90,14 @@
 #define XMID SUN_RCONST(10.0) /* grid midpoints in x,z */
 #define ZMID SUN_RCONST(40.0)
 
-#define MX   15              /* MX = number of x mesh points */
-#define MZ   15              /* MZ = number of z mesh points */
-#define NSMX NUM_SPECIES* MX /* NSMX = NUM_SPECIES*MX */
-#define MM   (MX * MZ)       /* MM = MX*MZ */
+#define DEFAULT_MX 15 /* default number of x mesh points */
+#define DEFAULT_MZ 15 /* default number of z mesh points */
 
 /* CVodeInit Constants */
 #define RTOL  SUN_RCONST(1.0e-5) /* scalar relative tolerance */
 #define FLOOR SUN_RCONST(100.0)  /* value of C1 or C2 at which tolerances */
                                  /* change from relative to absolute      */
 #define ATOL (RTOL * FLOOR)      /* scalar absolute tolerance */
-#define NEQ  (NUM_SPECIES * MM)  /* NEQ = number of equations */
 
 /* Sensitivity Constants */
 #define NP 8
@@ -117,9 +114,9 @@
    write code which indexes into small dense matrices with a (row,column)
    pair, where 1 <= row, column <= NUM_SPECIES.
 
-   IJKth(vdata,i,j,k) references the element in the vdata array for
+   IJKth(vdata,i,j,k,nsmx) references the element in the vdata array for
    species i at mesh point (j,k), where 1 <= i <= NUM_SPECIES,
-   0 <= j <= MX-1, 0 <= k <= MZ-1. The vdata array is obtained via
+   0 <= j <= mx-1, 0 <= k <= mz-1. The vdata array is obtained via
    the call vdata = N_VGetArrayPointer(v), where v is an N_Vector.
    For each mesh point (j,k), the elements for species i and i+1 are
    contiguous within vdata.
@@ -129,8 +126,9 @@
    work with matrices stored by column in a 2-dimensional array. In C,
    arrays are indexed starting at 0, not 1. */
 
-#define IJKth(vdata, i, j, k) (vdata[i - 1 + (j) * NUM_SPECIES + (k) * NSMX])
-#define IJth(a, i, j)         (a[j - 1][i - 1])
+#define IJKth(vdata, i, j, k, nsmx) \
+  (vdata[i - 1 + (j) * NUM_SPECIES + (k) * (nsmx)])
+#define IJth(a, i, j) (a[j - 1][i - 1])
 
 /* Type : UserData
    contains preconditioner blocks, pivot arrays,
@@ -139,9 +137,10 @@
 typedef struct
 {
   sunrealtype* p;
-  sunrealtype **P[MX][MZ], **Jbd[MX][MZ];
-  sunindextype* pivot[MX][MZ];
+  sunrealtype ***P, ***Jbd;
+  sunindextype** pivot;
   sunrealtype q4, om, dx, dz, hdco, haco, vdco;
+  int mx, mz, nsmx;
 }* UserData;
 
 /* Prototypes of user-supplied functions */
@@ -157,14 +156,16 @@ static int PSolve(sunrealtype tn, N_Vector y, N_Vector fy, N_Vector r, N_Vector 
 /* Prototypes of private functions */
 
 static void ProcessArgs(int argc, char* argv[], sunbooleantype* sensi,
-                        int* sensi_meth, sunbooleantype* err_con);
+                        int* sensi_meth, sunbooleantype* err_con, int* mx,
+                        int* mz);
 static void WrongArgs(char* name);
-static UserData AllocUserData(void);
+static UserData AllocUserData(int mx, int mz);
 static void InitUserData(UserData data);
 static void FreeUserData(UserData data);
-static void SetInitialProfiles(N_Vector y, sunrealtype dx, sunrealtype dz);
-static void PrintOutput(void* cvode_mem, sunrealtype t, N_Vector y);
-static void PrintOutputS(N_Vector* uS);
+static void SetInitialProfiles(N_Vector y, UserData data);
+static void PrintOutput(void* cvode_mem, sunrealtype t, N_Vector y,
+                        UserData data);
+static void PrintOutputS(N_Vector* uS, UserData data);
 static void PrintFinalStats(void* cvode_mem, sunbooleantype sensi,
                             sunbooleantype err_con, int sensi_meth);
 static int check_retval(void* returnvalue, const char* funcname, int opt);
@@ -183,7 +184,8 @@ int main(int argc, char* argv[])
   UserData data;
   sunrealtype abstol, reltol, t, tout;
   N_Vector y;
-  int iout, retval;
+  int iout, retval, mx, mz;
+  sunindextype neq;
 
   sunrealtype* pbar;
   int is, *plist;
@@ -198,12 +200,15 @@ int main(int argc, char* argv[])
   data      = NULL;
   cvode_mem = NULL;
   LS        = NULL;
+  mx        = DEFAULT_MX;
+  mz        = DEFAULT_MZ;
 
   /* Process arguments */
-  ProcessArgs(argc, argv, &sensi, &sensi_meth, &err_con);
+  ProcessArgs(argc, argv, &sensi, &sensi_meth, &err_con, &mx, &mz);
+  neq = (sunindextype)NUM_SPECIES * mx * mz;
 
   /* Problem parameters */
-  data = AllocUserData();
+  data = AllocUserData(mx, mz);
   if (check_retval((void*)data, "AllocUserData", 2)) { return (1); }
   InitUserData(data);
 
@@ -212,9 +217,9 @@ int main(int argc, char* argv[])
   if (check_retval(&retval, "SUNContext_Create", 1)) { return (1); }
 
   /* Initial states */
-  y = N_VNew_Serial(NEQ, sunctx);
+  y = N_VNew_Serial(neq, sunctx);
   if (check_retval((void*)y, "N_VNew_Serial", 0)) { return (1); }
-  SetInitialProfiles(y, data->dx, data->dz);
+  SetInitialProfiles(y, data);
 
   /* Tolerances */
   abstol = ATOL;
@@ -285,11 +290,20 @@ int main(int argc, char* argv[])
     printf("Sensitivity: YES ");
     if (sensi_meth == CV_SIMULTANEOUS) { printf("( SIMULTANEOUS +"); }
     else if (sensi_meth == CV_STAGGERED) { printf("( STAGGERED +"); }
-    else { printf("( STAGGERED1 +"); }
+    else
+    {
+      printf("( STAGGERED1 +");
+    }
     if (err_con) { printf(" FULL ERROR CONTROL )"); }
-    else { printf(" PARTIAL ERROR CONTROL )"); }
+    else
+    {
+      printf(" PARTIAL ERROR CONTROL )");
+    }
   }
-  else { printf("Sensitivity: NO "); }
+  else
+  {
+    printf("Sensitivity: NO ");
+  }
 
   /* In loop over output points, call CVode, print results, test for error */
 
@@ -305,12 +319,12 @@ int main(int argc, char* argv[])
   {
     retval = CVode(cvode_mem, tout, y, &t, CV_NORMAL);
     if (check_retval(&retval, "CVode", 1)) { break; }
-    PrintOutput(cvode_mem, t, y);
+    PrintOutput(cvode_mem, t, y, data);
     if (sensi)
     {
       retval = CVodeGetSens(cvode_mem, &t, uS);
       if (check_retval(&retval, "CVodeGetSens", 1)) { break; }
-      PrintOutputS(uS);
+      PrintOutputS(uS, data);
     }
 
     printf("-------------------------------------------------------------------"
@@ -393,7 +407,7 @@ static int f(sunrealtype t, N_Vector y, N_Vector ydot, void* user_data)
 
   /* Loop over all grid points. */
 
-  for (jz = 0; jz < MZ; jz++)
+  for (jz = 0; jz < data->mz; jz++)
   {
     /* Set vertical diffusion coefficients at jz +- 1/2 */
 
@@ -402,13 +416,13 @@ static int f(sunrealtype t, N_Vector y, N_Vector ydot, void* user_data)
     czdn = verdco * exp(SUN_RCONST(0.2) * zdn);
     czup = verdco * exp(SUN_RCONST(0.2) * zup);
     idn  = (jz == 0) ? 1 : -1;
-    iup  = (jz == MZ - 1) ? -1 : 1;
-    for (jx = 0; jx < MX; jx++)
+    iup  = (jz == data->mz - 1) ? -1 : 1;
+    for (jx = 0; jx < data->mx; jx++)
     {
       /* Extract c1 and c2, and set kinetic rate terms. */
 
-      c1    = IJKth(ydata, 1, jx, jz);
-      c2    = IJKth(ydata, 2, jx, jz);
+      c1    = IJKth(ydata, 1, jx, jz, data->nsmx);
+      c2    = IJKth(ydata, 2, jx, jz, data->nsmx);
       qq1   = Q1 * c1 * C3;
       qq2   = Q2 * c1 * c2;
       qq3   = q3 * C3;
@@ -418,21 +432,21 @@ static int f(sunrealtype t, N_Vector y, N_Vector ydot, void* user_data)
 
       /* Set vertical diffusion terms. */
 
-      c1dn   = IJKth(ydata, 1, jx, jz + idn);
-      c2dn   = IJKth(ydata, 2, jx, jz + idn);
-      c1up   = IJKth(ydata, 1, jx, jz + iup);
-      c2up   = IJKth(ydata, 2, jx, jz + iup);
+      c1dn   = IJKth(ydata, 1, jx, jz + idn, data->nsmx);
+      c2dn   = IJKth(ydata, 2, jx, jz + idn, data->nsmx);
+      c1up   = IJKth(ydata, 1, jx, jz + iup, data->nsmx);
+      c2up   = IJKth(ydata, 2, jx, jz + iup, data->nsmx);
       vertd1 = czup * (c1up - c1) - czdn * (c1 - c1dn);
       vertd2 = czup * (c2up - c2) - czdn * (c2 - c2dn);
 
       /* Set horizontal diffusion and advection terms. */
 
       ileft  = (jx == 0) ? 1 : -1;
-      iright = (jx == MX - 1) ? -1 : 1;
-      c1lt   = IJKth(ydata, 1, jx + ileft, jz);
-      c2lt   = IJKth(ydata, 2, jx + ileft, jz);
-      c1rt   = IJKth(ydata, 1, jx + iright, jz);
-      c2rt   = IJKth(ydata, 2, jx + iright, jz);
+      iright = (jx == data->mx - 1) ? -1 : 1;
+      c1lt   = IJKth(ydata, 1, jx + ileft, jz, data->nsmx);
+      c2lt   = IJKth(ydata, 2, jx + ileft, jz, data->nsmx);
+      c1rt   = IJKth(ydata, 1, jx + iright, jz, data->nsmx);
+      c2rt   = IJKth(ydata, 2, jx + iright, jz, data->nsmx);
       hord1  = hordco * (c1rt - SUN_RCONST(2.0) * c1 + c1lt);
       hord2  = hordco * (c2rt - SUN_RCONST(2.0) * c2 + c2lt);
       horad1 = horaco * (c1rt - c1lt);
@@ -440,8 +454,8 @@ static int f(sunrealtype t, N_Vector y, N_Vector ydot, void* user_data)
 
       /* Load all terms into ydot. */
 
-      IJKth(dydata, 1, jx, jz) = vertd1 + hord1 + horad1 + rkin1;
-      IJKth(dydata, 2, jx, jz) = vertd2 + hord2 + horad2 + rkin2;
+      IJKth(dydata, 1, jx, jz, data->nsmx) = vertd1 + hord1 + horad1 + rkin1;
+      IJKth(dydata, 2, jx, jz, data->nsmx) = vertd2 + hord2 + horad2 + rkin2;
     }
   }
 
@@ -456,10 +470,10 @@ static int Precond(sunrealtype tn, N_Vector y, N_Vector fy, sunbooleantype jok,
                    sunbooleantype* jcurPtr, sunrealtype gamma, void* user_data)
 {
   sunrealtype c1, c2, czdn, czup, diag, zdn, zup, q4coef, delz, verdco, hordco;
-  sunrealtype**(*P)[MZ], **(*Jbd)[MZ];
+  sunrealtype ***P, ***Jbd;
   sunindextype retval;
-  sunindextype*(*pivot)[MZ];
-  int jx, jz;
+  sunindextype** pivot;
+  int jx, jz, mx, mz, nsmx, idx;
   sunrealtype *ydata, **a, **j;
   UserData data;
   sunrealtype Q1, Q2, C3;
@@ -469,6 +483,9 @@ static int Precond(sunrealtype tn, N_Vector y, N_Vector fy, sunbooleantype jok,
   P     = data->P;
   Jbd   = data->Jbd;
   pivot = data->pivot;
+  mx    = data->mx;
+  mz    = data->mz;
+  nsmx  = data->nsmx;
   ydata = N_VGetArrayPointer(y);
 
   /* Load problem coefficients and parameters */
@@ -480,11 +497,12 @@ static int Precond(sunrealtype tn, N_Vector y, N_Vector fy, sunbooleantype jok,
   {
     /* jok = SUNTRUE: Copy Jbd to P */
 
-    for (jz = 0; jz < MZ; jz++)
+    for (jz = 0; jz < mz; jz++)
     {
-      for (jx = 0; jx < MX; jx++)
+      for (jx = 0; jx < mx; jx++)
       {
-        SUNDlsMat_denseCopy(Jbd[jx][jz], P[jx][jz], NUM_SPECIES, NUM_SPECIES);
+        idx = jx * mz + jz;
+        SUNDlsMat_denseCopy(Jbd[idx], P[idx], NUM_SPECIES, NUM_SPECIES);
       }
     }
 
@@ -505,19 +523,20 @@ static int Precond(sunrealtype tn, N_Vector y, N_Vector fy, sunbooleantype jok,
     /* Compute 2x2 diagonal Jacobian blocks (using q4 values
      computed on the last f call).  Load into P. */
 
-    for (jz = 0; jz < MZ; jz++)
+    for (jz = 0; jz < mz; jz++)
     {
       zdn  = ZMIN + (jz - SUN_RCONST(0.5)) * delz;
       zup  = zdn + delz;
       czdn = verdco * exp(SUN_RCONST(0.2) * zdn);
       czup = verdco * exp(SUN_RCONST(0.2) * zup);
       diag = -(czdn + czup + SUN_RCONST(2.0) * hordco);
-      for (jx = 0; jx < MX; jx++)
+      for (jx = 0; jx < mx; jx++)
       {
-        c1            = IJKth(ydata, 1, jx, jz);
-        c2            = IJKth(ydata, 2, jx, jz);
-        j             = Jbd[jx][jz];
-        a             = P[jx][jz];
+        idx           = jx * mz + jz;
+        c1            = IJKth(ydata, 1, jx, jz, nsmx);
+        c2            = IJKth(ydata, 2, jx, jz, nsmx);
+        j             = Jbd[idx];
+        a             = P[idx];
         IJth(j, 1, 1) = (-Q1 * C3 - Q2 * c2) + diag;
         IJth(j, 1, 2) = -Q2 * c1 + q4coef;
         IJth(j, 2, 1) = Q1 * C3 - Q2 * c2;
@@ -531,23 +550,24 @@ static int Precond(sunrealtype tn, N_Vector y, N_Vector fy, sunbooleantype jok,
 
   /* Scale by -gamma */
 
-  for (jz = 0; jz < MZ; jz++)
+  for (jz = 0; jz < mz; jz++)
   {
-    for (jx = 0; jx < MX; jx++)
+    for (jx = 0; jx < mx; jx++)
     {
-      SUNDlsMat_denseScale(-gamma, P[jx][jz], NUM_SPECIES, NUM_SPECIES);
+      idx = jx * mz + jz;
+      SUNDlsMat_denseScale(-gamma, P[idx], NUM_SPECIES, NUM_SPECIES);
     }
   }
 
   /* Add identity matrix and do LU decompositions on blocks in place. */
 
-  for (jx = 0; jx < MX; jx++)
+  for (jx = 0; jx < mx; jx++)
   {
-    for (jz = 0; jz < MZ; jz++)
+    for (jz = 0; jz < mz; jz++)
     {
-      SUNDlsMat_denseAddIdentity(P[jx][jz], NUM_SPECIES);
-      retval = SUNDlsMat_denseGETRF(P[jx][jz], NUM_SPECIES, NUM_SPECIES,
-                                    pivot[jx][jz]);
+      idx = jx * mz + jz;
+      SUNDlsMat_denseAddIdentity(P[idx], NUM_SPECIES);
+      retval = SUNDlsMat_denseGETRF(P[idx], NUM_SPECIES, NUM_SPECIES, pivot[idx]);
       if (retval != 0) { return (1); }
     }
   }
@@ -562,9 +582,9 @@ static int Precond(sunrealtype tn, N_Vector y, N_Vector fy, sunbooleantype jok,
 static int PSolve(sunrealtype tn, N_Vector y, N_Vector fy, N_Vector r, N_Vector z,
                   sunrealtype gamma, sunrealtype delta, int lr, void* user_data)
 {
-  sunrealtype**(*P)[MZ];
-  sunindextype*(*pivot)[MZ];
-  int jx, jz;
+  sunrealtype*** P;
+  sunindextype** pivot;
+  int jx, jz, mx, mz, nsmx, idx;
   sunrealtype *zdata, *v;
   UserData data;
 
@@ -573,6 +593,9 @@ static int PSolve(sunrealtype tn, N_Vector y, N_Vector fy, N_Vector r, N_Vector 
   data  = (UserData)user_data;
   P     = data->P;
   pivot = data->pivot;
+  mx    = data->mx;
+  mz    = data->mz;
+  nsmx  = data->nsmx;
   zdata = N_VGetArrayPointer(z);
 
   N_VScale(ONE, r, z);
@@ -580,12 +603,13 @@ static int PSolve(sunrealtype tn, N_Vector y, N_Vector fy, N_Vector r, N_Vector 
   /* Solve the block-diagonal system Px = r using LU factors stored
      in P and pivot data in pivot, and return the solution in z. */
 
-  for (jx = 0; jx < MX; jx++)
+  for (jx = 0; jx < mx; jx++)
   {
-    for (jz = 0; jz < MZ; jz++)
+    for (jz = 0; jz < mz; jz++)
     {
-      v = &(IJKth(zdata, 1, jx, jz));
-      SUNDlsMat_denseGETRS(P[jx][jz], NUM_SPECIES, pivot[jx][jz], v);
+      idx = jx * mz + jz;
+      v   = &(IJKth(zdata, 1, jx, jz, nsmx));
+      SUNDlsMat_denseGETRS(P[idx], NUM_SPECIES, pivot[idx], v);
     }
   }
 
@@ -603,36 +627,80 @@ static int PSolve(sunrealtype tn, N_Vector y, N_Vector fy, N_Vector r, N_Vector 
  */
 
 static void ProcessArgs(int argc, char* argv[], sunbooleantype* sensi,
-                        int* sensi_meth, sunbooleantype* err_con)
+                        int* sensi_meth, sunbooleantype* err_con, int* mx,
+                        int* mz)
 {
+  int i;
+  sunbooleantype got_mode = SUNFALSE;
+
   *sensi      = SUNFALSE;
   *sensi_meth = -1;
   *err_con    = SUNFALSE;
 
-  if (argc < 2) { WrongArgs(argv[0]); }
-
-  if (strcmp(argv[1], "-nosensi") == 0) { *sensi = SUNFALSE; }
-  else if (strcmp(argv[1], "-sensi") == 0) { *sensi = SUNTRUE; }
-  else { WrongArgs(argv[0]); }
-
-  if (*sensi)
+  for (i = 1; i < argc; i++)
   {
-    if (argc != 4) { WrongArgs(argv[0]); }
+    if (strcmp(argv[i], "-nosensi") == 0)
+    {
+      *sensi   = SUNFALSE;
+      got_mode = SUNTRUE;
+    }
+    else if (strcmp(argv[i], "-sensi") == 0)
+    {
+      if (i + 2 >= argc) { WrongArgs(argv[0]); }
+      *sensi   = SUNTRUE;
+      got_mode = SUNTRUE;
 
-    if (strcmp(argv[2], "sim") == 0) { *sensi_meth = CV_SIMULTANEOUS; }
-    else if (strcmp(argv[2], "stg") == 0) { *sensi_meth = CV_STAGGERED; }
-    else if (strcmp(argv[2], "stg1") == 0) { *sensi_meth = CV_STAGGERED1; }
-    else { WrongArgs(argv[0]); }
+      if (strcmp(argv[++i], "sim") == 0) { *sensi_meth = CV_SIMULTANEOUS; }
+      else if (strcmp(argv[i], "stg") == 0) { *sensi_meth = CV_STAGGERED; }
+      else if (strcmp(argv[i], "stg1") == 0) { *sensi_meth = CV_STAGGERED1; }
+      else
+      {
+        WrongArgs(argv[0]);
+      }
 
-    if (strcmp(argv[3], "t") == 0) { *err_con = SUNTRUE; }
-    else if (strcmp(argv[3], "f") == 0) { *err_con = SUNFALSE; }
-    else { WrongArgs(argv[0]); }
+      if (strcmp(argv[++i], "t") == 0) { *err_con = SUNTRUE; }
+      else if (strcmp(argv[i], "f") == 0) { *err_con = SUNFALSE; }
+      else
+      {
+        WrongArgs(argv[0]);
+      }
+    }
+    else if (strcmp(argv[i], "--mx") == 0 && i + 1 < argc)
+    {
+      char* end     = NULL;
+      long long val = strtoll(argv[++i], &end, 10);
+      if (!end || *end != '\0' || val < 2)
+      {
+        fprintf(stderr, "ERROR: --mx must be an integer >= 2\n");
+        exit(1);
+      }
+      *mx = (int)val;
+    }
+    else if (strcmp(argv[i], "--mz") == 0 && i + 1 < argc)
+    {
+      char* end     = NULL;
+      long long val = strtoll(argv[++i], &end, 10);
+      if (!end || *end != '\0' || val < 2)
+      {
+        fprintf(stderr, "ERROR: --mz must be an integer >= 2\n");
+        exit(1);
+      }
+      *mz = (int)val;
+    }
+    else
+    {
+      WrongArgs(argv[0]);
+    }
   }
+
+  if (!got_mode) { WrongArgs(argv[0]); }
 }
 
 static void WrongArgs(char* name)
 {
-  printf("\nUsage: %s [-nosensi] [-sensi sensi_meth err_con]\n", name);
+  printf("\nUsage: %s [-nosensi] [-sensi sensi_meth err_con] [--mx <int>] "
+         "[--mz <int>]\n",
+         name);
   printf("         sensi_meth = sim, stg, or stg1\n");
   printf("         err_con    = t or f\n");
 
@@ -643,20 +711,28 @@ static void WrongArgs(char* name)
  * Allocate memory for data structure of type UserData
  */
 
-static UserData AllocUserData(void)
+static UserData AllocUserData(int mx, int mz)
 {
-  int jx, jz;
+  int jx, jz, idx;
+  size_t ncells = (size_t)mx * mz;
   UserData data;
 
-  data = (UserData)malloc(sizeof *data);
+  data        = (UserData)malloc(sizeof *data);
+  data->mx    = mx;
+  data->mz    = mz;
+  data->nsmx  = NUM_SPECIES * mx;
+  data->P     = (sunrealtype***)malloc(ncells * sizeof(sunrealtype**));
+  data->Jbd   = (sunrealtype***)malloc(ncells * sizeof(sunrealtype**));
+  data->pivot = (sunindextype**)malloc(ncells * sizeof(sunindextype*));
 
-  for (jx = 0; jx < MX; jx++)
+  for (jx = 0; jx < mx; jx++)
   {
-    for (jz = 0; jz < MZ; jz++)
+    for (jz = 0; jz < mz; jz++)
     {
-      (data->P)[jx][jz]     = SUNDlsMat_newDenseMat(NUM_SPECIES, NUM_SPECIES);
-      (data->Jbd)[jx][jz]   = SUNDlsMat_newDenseMat(NUM_SPECIES, NUM_SPECIES);
-      (data->pivot)[jx][jz] = SUNDlsMat_newIndexArray(NUM_SPECIES);
+      idx              = jx * mz + jz;
+      data->P[idx]     = SUNDlsMat_newDenseMat(NUM_SPECIES, NUM_SPECIES);
+      data->Jbd[idx]   = SUNDlsMat_newDenseMat(NUM_SPECIES, NUM_SPECIES);
+      data->pivot[idx] = SUNDlsMat_newIndexArray(NUM_SPECIES);
     }
   }
 
@@ -684,8 +760,8 @@ static void InitUserData(UserData data)
   KV0 = SUN_RCONST(1.0e-8);   /* KV0 coefficient in Kv(z)                */
 
   data->om   = PI / HALFDAY;
-  data->dx   = (XMAX - XMIN) / (MX - 1);
-  data->dz   = (ZMAX - ZMIN) / (MZ - 1);
+  data->dx   = (XMAX - XMIN) / (data->mx - 1);
+  data->dz   = (ZMAX - ZMIN) / (data->mz - 1);
   data->hdco = KH / SQR(data->dx);
   data->haco = VEL / (SUN_RCONST(2.0) * data->dx);
   data->vdco = (ONE / SQR(data->dz)) * KV0;
@@ -706,18 +782,22 @@ static void InitUserData(UserData data)
 
 static void FreeUserData(UserData data)
 {
-  int jx, jz;
+  int jx, jz, idx;
 
-  for (jx = 0; jx < MX; jx++)
+  for (jx = 0; jx < data->mx; jx++)
   {
-    for (jz = 0; jz < MZ; jz++)
+    for (jz = 0; jz < data->mz; jz++)
     {
-      SUNDlsMat_destroyMat((data->P)[jx][jz]);
-      SUNDlsMat_destroyMat((data->Jbd)[jx][jz]);
-      SUNDlsMat_destroyArray((data->pivot)[jx][jz]);
+      idx = jx * data->mz + jz;
+      SUNDlsMat_destroyMat(data->P[idx]);
+      SUNDlsMat_destroyMat(data->Jbd[idx]);
+      SUNDlsMat_destroyArray(data->pivot[idx]);
     }
   }
 
+  free(data->P);
+  free(data->Jbd);
+  free(data->pivot);
   free(data->p);
 
   free(data);
@@ -727,11 +807,14 @@ static void FreeUserData(UserData data)
  * Set initial conditions in y
  */
 
-static void SetInitialProfiles(N_Vector y, sunrealtype dx, sunrealtype dz)
+static void SetInitialProfiles(N_Vector y, UserData data)
 {
   int jx, jz;
-  sunrealtype x, z, cx, cz;
+  sunrealtype x, z, cx, cz, dx, dz;
   sunrealtype* ydata;
+
+  dx = data->dx;
+  dz = data->dz;
 
   /* Set pointer to data array in vector y. */
 
@@ -739,18 +822,18 @@ static void SetInitialProfiles(N_Vector y, sunrealtype dx, sunrealtype dz)
 
   /* Load initial profiles of c1 and c2 into y vector */
 
-  for (jz = 0; jz < MZ; jz++)
+  for (jz = 0; jz < data->mz; jz++)
   {
     z  = ZMIN + jz * dz;
     cz = SQR(SUN_RCONST(0.1) * (z - ZMID));
     cz = ONE - cz + SUN_RCONST(0.5) * SQR(cz);
-    for (jx = 0; jx < MX; jx++)
+    for (jx = 0; jx < data->mx; jx++)
     {
-      x                       = XMIN + jx * dx;
-      cx                      = SQR(SUN_RCONST(0.1) * (x - XMID));
-      cx                      = ONE - cx + SUN_RCONST(0.5) * SQR(cx);
-      IJKth(ydata, 1, jx, jz) = C1_SCALE * cx * cz;
-      IJKth(ydata, 2, jx, jz) = C2_SCALE * cx * cz;
+      x  = XMIN + jx * dx;
+      cx = SQR(SUN_RCONST(0.1) * (x - XMID));
+      cx = ONE - cx + SUN_RCONST(0.5) * SQR(cx);
+      IJKth(ydata, 1, jx, jz, data->nsmx) = C1_SCALE * cx * cz;
+      IJKth(ydata, 2, jx, jz, data->nsmx) = C2_SCALE * cx * cz;
     }
   }
 }
@@ -759,13 +842,16 @@ static void SetInitialProfiles(N_Vector y, sunrealtype dx, sunrealtype dz)
  * Print current t, step count, order, stepsize, and sampled c1,c2 values
  */
 
-static void PrintOutput(void* cvode_mem, sunrealtype t, N_Vector y)
+static void PrintOutput(void* cvode_mem, sunrealtype t, N_Vector y, UserData data)
 {
   long int nst;
-  int qu, retval;
+  int qu, retval, mx, mz, nsmx;
   sunrealtype hu;
   sunrealtype* ydata;
 
+  mx    = data->mx;
+  mz    = data->mz;
+  nsmx  = data->nsmx;
   ydata = N_VGetArrayPointer(y);
 
   retval = CVodeGetNumSteps(cvode_mem, &nst);
@@ -785,25 +871,25 @@ static void PrintOutput(void* cvode_mem, sunrealtype t, N_Vector y)
 
   printf("                                Solution       ");
 #if defined(SUNDIALS_EXTENDED_PRECISION)
-  printf("%12.4Le %12.4Le \n", IJKth(ydata, 1, 0, 0),
-         IJKth(ydata, 1, MX - 1, MZ - 1));
+  printf("%12.4Le %12.4Le \n", IJKth(ydata, 1, 0, 0, nsmx),
+         IJKth(ydata, 1, mx - 1, mz - 1, nsmx));
 #elif defined(SUNDIALS_DOUBLE_PRECISION)
-  printf("%12.4e %12.4e \n", IJKth(ydata, 1, 0, 0),
-         IJKth(ydata, 1, MX - 1, MZ - 1));
+  printf("%12.4e %12.4e \n", IJKth(ydata, 1, 0, 0, nsmx),
+         IJKth(ydata, 1, mx - 1, mz - 1, nsmx));
 #else
-  printf("%12.4e %12.4e \n", IJKth(ydata, 1, 0, 0),
-         IJKth(ydata, 1, MX - 1, MZ - 1));
+  printf("%12.4e %12.4e \n", IJKth(ydata, 1, 0, 0, nsmx),
+         IJKth(ydata, 1, mx - 1, mz - 1, nsmx));
 #endif
   printf("                                               ");
 #if defined(SUNDIALS_EXTENDED_PRECISION)
-  printf("%12.4Le %12.4Le \n", IJKth(ydata, 2, 0, 0),
-         IJKth(ydata, 2, MX - 1, MZ - 1));
+  printf("%12.4Le %12.4Le \n", IJKth(ydata, 2, 0, 0, nsmx),
+         IJKth(ydata, 2, mx - 1, mz - 1, nsmx));
 #elif defined(SUNDIALS_DOUBLE_PRECISION)
-  printf("%12.4e %12.4e \n", IJKth(ydata, 2, 0, 0),
-         IJKth(ydata, 2, MX - 1, MZ - 1));
+  printf("%12.4e %12.4e \n", IJKth(ydata, 2, 0, 0, nsmx),
+         IJKth(ydata, 2, mx - 1, mz - 1, nsmx));
 #else
-  printf("%12.4e %12.4e \n", IJKth(ydata, 2, 0, 0),
-         IJKth(ydata, 2, MX - 1, MZ - 1));
+  printf("%12.4e %12.4e \n", IJKth(ydata, 2, 0, 0, nsmx),
+         IJKth(ydata, 2, mx - 1, mz - 1, nsmx));
 #endif
 }
 
@@ -811,9 +897,10 @@ static void PrintOutput(void* cvode_mem, sunrealtype t, N_Vector y)
  * Print sampled sensitivities
  */
 
-static void PrintOutputS(N_Vector* uS)
+static void PrintOutputS(N_Vector* uS, UserData data)
 {
   sunrealtype* sdata;
+  int mx = data->mx, mz = data->mz, nsmx = data->nsmx;
 
   sdata = N_VGetArrayPointer(uS[0]);
 
@@ -821,25 +908,25 @@ static void PrintOutputS(N_Vector* uS)
          "----------------------------------------\n");
   printf("                                Sensitivity 1  ");
 #if defined(SUNDIALS_EXTENDED_PRECISION)
-  printf("%12.4Le %12.4Le \n", IJKth(sdata, 1, 0, 0),
-         IJKth(sdata, 1, MX - 1, MZ - 1));
+  printf("%12.4Le %12.4Le \n", IJKth(sdata, 1, 0, 0, nsmx),
+         IJKth(sdata, 1, mx - 1, mz - 1, nsmx));
 #elif defined(SUNDIALS_DOUBLE_PRECISION)
-  printf("%12.4e %12.4e \n", IJKth(sdata, 1, 0, 0),
-         IJKth(sdata, 1, MX - 1, MZ - 1));
+  printf("%12.4e %12.4e \n", IJKth(sdata, 1, 0, 0, nsmx),
+         IJKth(sdata, 1, mx - 1, mz - 1, nsmx));
 #else
-  printf("%12.4e %12.4e \n", IJKth(sdata, 1, 0, 0),
-         IJKth(sdata, 1, MX - 1, MZ - 1));
+  printf("%12.4e %12.4e \n", IJKth(sdata, 1, 0, 0, nsmx),
+         IJKth(sdata, 1, mx - 1, mz - 1, nsmx));
 #endif
   printf("                                               ");
 #if defined(SUNDIALS_EXTENDED_PRECISION)
-  printf("%12.4Le %12.4Le \n", IJKth(sdata, 2, 0, 0),
-         IJKth(sdata, 2, MX - 1, MZ - 1));
+  printf("%12.4Le %12.4Le \n", IJKth(sdata, 2, 0, 0, nsmx),
+         IJKth(sdata, 2, mx - 1, mz - 1, nsmx));
 #elif defined(SUNDIALS_DOUBLE_PRECISION)
-  printf("%12.4e %12.4e \n", IJKth(sdata, 2, 0, 0),
-         IJKth(sdata, 2, MX - 1, MZ - 1));
+  printf("%12.4e %12.4e \n", IJKth(sdata, 2, 0, 0, nsmx),
+         IJKth(sdata, 2, mx - 1, mz - 1, nsmx));
 #else
-  printf("%12.4e %12.4e \n", IJKth(sdata, 2, 0, 0),
-         IJKth(sdata, 2, MX - 1, MZ - 1));
+  printf("%12.4e %12.4e \n", IJKth(sdata, 2, 0, 0, nsmx),
+         IJKth(sdata, 2, mx - 1, mz - 1, nsmx));
 #endif
 
   sdata = N_VGetArrayPointer(uS[1]);
@@ -848,25 +935,25 @@ static void PrintOutputS(N_Vector* uS)
          "----------------------------------------\n");
   printf("                                Sensitivity 2  ");
 #if defined(SUNDIALS_EXTENDED_PRECISION)
-  printf("%12.4Le %12.4Le \n", IJKth(sdata, 1, 0, 0),
-         IJKth(sdata, 1, MX - 1, MZ - 1));
+  printf("%12.4Le %12.4Le \n", IJKth(sdata, 1, 0, 0, nsmx),
+         IJKth(sdata, 1, mx - 1, mz - 1, nsmx));
 #elif defined(SUNDIALS_DOUBLE_PRECISION)
-  printf("%12.4e %12.4e \n", IJKth(sdata, 1, 0, 0),
-         IJKth(sdata, 1, MX - 1, MZ - 1));
+  printf("%12.4e %12.4e \n", IJKth(sdata, 1, 0, 0, nsmx),
+         IJKth(sdata, 1, mx - 1, mz - 1, nsmx));
 #else
-  printf("%12.4e %12.4e \n", IJKth(sdata, 1, 0, 0),
-         IJKth(sdata, 1, MX - 1, MZ - 1));
+  printf("%12.4e %12.4e \n", IJKth(sdata, 1, 0, 0, nsmx),
+         IJKth(sdata, 1, mx - 1, mz - 1, nsmx));
 #endif
   printf("                                               ");
 #if defined(SUNDIALS_EXTENDED_PRECISION)
-  printf("%12.4Le %12.4Le \n", IJKth(sdata, 2, 0, 0),
-         IJKth(sdata, 2, MX - 1, MZ - 1));
+  printf("%12.4Le %12.4Le \n", IJKth(sdata, 2, 0, 0, nsmx),
+         IJKth(sdata, 2, mx - 1, mz - 1, nsmx));
 #elif defined(SUNDIALS_DOUBLE_PRECISION)
-  printf("%12.4e %12.4e \n", IJKth(sdata, 2, 0, 0),
-         IJKth(sdata, 2, MX - 1, MZ - 1));
+  printf("%12.4e %12.4e \n", IJKth(sdata, 2, 0, 0, nsmx),
+         IJKth(sdata, 2, mx - 1, mz - 1, nsmx));
 #else
-  printf("%12.4e %12.4e \n", IJKth(sdata, 2, 0, 0),
-         IJKth(sdata, 2, MX - 1, MZ - 1));
+  printf("%12.4e %12.4e \n", IJKth(sdata, 2, 0, 0, nsmx),
+         IJKth(sdata, 2, mx - 1, mz - 1, nsmx));
 #endif
 }
 
@@ -909,7 +996,10 @@ static void PrintFinalStats(void* cvode_mem, sunbooleantype sensi,
       retval = CVodeGetSensNumErrTestFails(cvode_mem, &netfS);
       check_retval(&retval, "CVodeGetSensNumErrTestFails", 1);
     }
-    else { netfS = 0; }
+    else
+    {
+      netfS = 0;
+    }
     if ((sensi_meth == CV_STAGGERED) || (sensi_meth == CV_STAGGERED1))
     {
       retval = CVodeGetSensNumNonlinSolvIters(cvode_mem, &nniS);

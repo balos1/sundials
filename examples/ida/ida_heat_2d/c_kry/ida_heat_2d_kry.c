@@ -44,18 +44,18 @@
 #include <nvector/nvector_serial.h> /* access to serial N_Vector            */
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sundials/sundials_types.h> /* definition of type sunrealtype          */
 #include <sunlinsol/sunlinsol_spgmr.h> /* access to spgmr SUNLinearSolver      */
 
 /* Problem Constants */
 
-#define NOUT  11
-#define MGRID 10
-#define NEQ   MGRID* MGRID
-#define ZERO  SUN_RCONST(0.0)
-#define ONE   SUN_RCONST(1.0)
-#define TWO   SUN_RCONST(2.0)
-#define FOUR  SUN_RCONST(4.0)
+#define NOUT          11
+#define DEFAULT_MGRID 10
+#define ZERO          SUN_RCONST(0.0)
+#define ONE           SUN_RCONST(1.0)
+#define TWO           SUN_RCONST(2.0)
+#define FOUR          SUN_RCONST(4.0)
 
 /* User data type */
 
@@ -83,7 +83,7 @@ int PsolveHeat(sunrealtype tt, N_Vector uu, N_Vector up, N_Vector rr,
 
 static int SetInitialProfile(UserData data, N_Vector uu, N_Vector up,
                              N_Vector res);
-static void PrintHeader(sunrealtype rtol, sunrealtype atol);
+static void PrintHeader(sunindextype mgrid, sunrealtype rtol, sunrealtype atol);
 static void PrintOutput(void* mem, sunrealtype t, N_Vector uu);
 static int check_retval(void* returnvalue, const char* funcname, int opt);
 
@@ -93,12 +93,13 @@ static int check_retval(void* returnvalue, const char* funcname, int opt);
  *--------------------------------------------------------------------
  */
 
-int main(void)
+int main(int argc, char* argv[])
 {
   void* mem;
   UserData data;
   N_Vector uu, up, constraints, res;
-  int retval, iout;
+  int i, retval, iout;
+  sunindextype mgrid, neq;
   sunrealtype rtol, atol, t0, t1, tout, tret;
   long int netf, ncfn, ncfl;
   SUNLinearSolver LS;
@@ -108,6 +109,28 @@ int main(void)
   data = NULL;
   uu = up = constraints = res = NULL;
   LS                          = NULL;
+  mgrid                       = DEFAULT_MGRID;
+
+  for (i = 1; i < argc; i++)
+  {
+    if (strcmp(argv[i], "--mgrid") == 0 && i + 1 < argc)
+    {
+      char* end     = NULL;
+      long long val = strtoll(argv[++i], &end, 10);
+      if (!end || *end != '\0' || val < 3)
+      {
+        fprintf(stderr, "ERROR: --mgrid must be an integer >= 3\n");
+        return 1;
+      }
+      mgrid = (sunindextype)val;
+    }
+    else
+    {
+      fprintf(stderr, "Usage: %s [--mgrid <int>]\n", argv[0]);
+      return 1;
+    }
+  }
+  neq = mgrid * mgrid;
 
   /* Create the SUNDIALS context object for this simulation */
 
@@ -116,7 +139,7 @@ int main(void)
 
   /* Allocate N-vectors and the user data structure. */
 
-  uu = N_VNew_Serial(NEQ, ctx);
+  uu = N_VNew_Serial(neq, ctx);
   if (check_retval((void*)uu, "N_VNew_Serial", 0)) { return (1); }
 
   up = N_VClone(uu);
@@ -134,8 +157,8 @@ int main(void)
 
   /* Assign parameters in the user data structure. */
 
-  data->mm    = MGRID;
-  data->dx    = ONE / (MGRID - ONE);
+  data->mm    = mgrid;
+  data->dx    = ONE / (mgrid - ONE);
   data->coeff = ONE / (data->dx * data->dx);
   data->pp    = N_VClone(uu);
   if (check_retval((void*)data->pp, "N_VNew_Serial", 0)) { return (1); }
@@ -191,7 +214,7 @@ int main(void)
   if (check_retval(&retval, "IDASetPreconditioner", 1)) { return (1); }
 
   /* Print output heading. */
-  PrintHeader(rtol, atol);
+  PrintHeader(mgrid, rtol, atol);
 
   /*
    * -------------------------------------------------------------------------
@@ -334,7 +357,7 @@ int resHeat(sunrealtype tt, N_Vector uu, N_Vector up, N_Vector rr, void* user_da
   N_VScale(ONE, uu, rr);
 
   /* Loop over interior points; set res = up - (central difference). */
-  for (j = 1; j < MGRID - 1; j++)
+  for (j = 1; j < mm - 1; j++)
   {
     offset = mm * j;
     for (i = 1; i < mm - 1; i++)
@@ -476,14 +499,14 @@ static int SetInitialProfile(UserData data, N_Vector uu, N_Vector up, N_Vector r
  * Print first lines of output (problem description)
  */
 
-static void PrintHeader(sunrealtype rtol, sunrealtype atol)
+static void PrintHeader(sunindextype mgrid, sunrealtype rtol, sunrealtype atol)
 {
   printf("\nida_heat_2d_kry: Heat equation, serial example problem for IDA \n");
   printf("         Discretized heat equation on 2D unit square. \n");
   printf("         Zero boundary conditions,");
   printf(" polynomial initial conditions.\n");
-  printf("         Mesh dimensions: %d x %d", MGRID, MGRID);
-  printf("        Total system size: %d\n\n", NEQ);
+  printf("         Mesh dimensions: %ld x %ld", (long int)mgrid, (long int)mgrid);
+  printf("        Total system size: %ld\n\n", (long int)(mgrid * mgrid));
 #if defined(SUNDIALS_EXTENDED_PRECISION)
   printf("Tolerance parameters:  rtol = %Lg   atol = %Lg\n", rtol, atol);
 #elif defined(SUNDIALS_DOUBLE_PRECISION)

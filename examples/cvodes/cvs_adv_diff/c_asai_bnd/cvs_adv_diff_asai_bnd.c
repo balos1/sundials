@@ -51,6 +51,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 /* Header files with a description of contents */
 
@@ -63,16 +64,15 @@
 
 /* Problem Constants */
 
-#define XMAX  SUN_RCONST(2.0) /* domain boundaries             */
-#define YMAX  SUN_RCONST(1.0)
-#define MX    40 /* mesh dimensions               */
-#define MY    20
-#define NEQ   MX* MY /* number of equations           */
-#define ATOL  SUN_RCONST(1.e-5)
-#define RTOLB SUN_RCONST(1.e-6)
-#define T0    SUN_RCONST(0.0) /* initial time                  */
-#define TOUT  SUN_RCONST(1.0) /* final time                    */
-#define NSTEP 50              /* check point saved every NSTEP */
+#define XMAX       SUN_RCONST(2.0) /* domain boundaries             */
+#define YMAX       SUN_RCONST(1.0)
+#define DEFAULT_MX 40 /* default mesh dimensions       */
+#define DEFAULT_MY 20
+#define ATOL       SUN_RCONST(1.e-5)
+#define RTOLB      SUN_RCONST(1.e-6)
+#define T0         SUN_RCONST(0.0) /* initial time                  */
+#define TOUT       SUN_RCONST(1.0) /* final time                    */
+#define NSTEP      50              /* check point saved every NSTEP */
 
 #define ZERO SUN_RCONST(0.0)
 #define ONE  SUN_RCONST(1.0)
@@ -83,13 +83,13 @@
 /* IJth is defined in order to isolate the translation from the
    mathematical 2-dimensional structure of the dependent variable vector
    to the underlying 1-dimensional storage.
-   IJth(vdata,i,j) references the element in the vdata array for
-   u at mesh point (i,j), where 1 <= i <= MX, 1 <= j <= MY.
+   IJth(vdata,i,j,my) references the element in the vdata array for
+   u at mesh point (i,j), where 1 <= i <= mx, 1 <= j <= my.
    The vdata array is obtained via the call vdata = N_VGetArrayPointer(v),
    where v is an N_Vector.
    The variables are ordered by the y index j, then by the x index i. */
 
-#define IJth(vdata, i, j) (vdata[(j - 1) + (i - 1) * MY])
+#define IJth(vdata, i, j, my) (vdata[(j - 1) + (i - 1) * (my)])
 
 /* Type : UserData
    contains grid constants */
@@ -97,6 +97,8 @@
 typedef struct
 {
   sunrealtype dx, dy, hdcoef, hacoef, vdcoef;
+  int mx, my;
+  sunindextype neq;
 }* UserData;
 
 /* Prototypes of user-supplied functions */
@@ -142,21 +144,59 @@ int main(int argc, char* argv[])
   sunrealtype reltolB, abstolB;
   N_Vector uB;
 
-  int retval, ncheck;
+  int retval, ncheck, i, mx, my;
+  sunindextype neq;
 
   data      = NULL;
   cvode_mem = NULL;
   u = uB = NULL;
   LS = LSB = NULL;
   A = AB = NULL;
+  mx     = DEFAULT_MX;
+  my     = DEFAULT_MY;
+
+  for (i = 1; i < argc; i++)
+  {
+    if (strcmp(argv[i], "--mx") == 0 && i + 1 < argc)
+    {
+      char* end     = NULL;
+      long long val = strtoll(argv[++i], &end, 10);
+      if (!end || *end != '\0' || val < 2)
+      {
+        fprintf(stderr, "ERROR: --mx must be an integer >= 2\n");
+        return 1;
+      }
+      mx = (int)val;
+    }
+    else if (strcmp(argv[i], "--my") == 0 && i + 1 < argc)
+    {
+      char* end     = NULL;
+      long long val = strtoll(argv[++i], &end, 10);
+      if (!end || *end != '\0' || val < 2)
+      {
+        fprintf(stderr, "ERROR: --my must be an integer >= 2\n");
+        return 1;
+      }
+      my = (int)val;
+    }
+    else
+    {
+      fprintf(stderr, "Usage: %s [--mx <int>] [--my <int>]\n", argv[0]);
+      return 1;
+    }
+  }
+  neq = (sunindextype)mx * my;
 
   /* Allocate and initialize user data memory */
 
   data = (UserData)malloc(sizeof *data);
   if (check_retval((void*)data, "malloc", 2)) { return (1); }
 
-  dx = data->dx = XMAX / (MX + 1);
-  dy = data->dy = YMAX / (MY + 1);
+  data->mx  = mx;
+  data->my  = my;
+  data->neq = neq;
+  dx = data->dx = XMAX / (mx + 1);
+  dy = data->dy = YMAX / (my + 1);
   data->hdcoef  = ONE / (dx * dx);
   data->hacoef  = SUN_RCONST(1.5) / (TWO * dx);
   data->vdcoef  = ONE / (dy * dy);
@@ -170,7 +210,7 @@ int main(int argc, char* argv[])
   if (check_retval(&retval, "SUNContext_Create", 1)) { return (1); }
 
   /* Allocate u vector */
-  u = N_VNew_Serial(NEQ, sunctx);
+  u = N_VNew_Serial(neq, sunctx);
   if (check_retval((void*)u, "N_VNew", 0)) { return (1); }
 
   /* Initialize u vector */
@@ -193,7 +233,7 @@ int main(int argc, char* argv[])
   if (check_retval(&retval, "CVodeSStolerances", 1)) { return (1); }
 
   /* Create banded SUNMatrix for the forward problem */
-  A = SUNBandMatrix(NEQ, MY, MY, sunctx);
+  A = SUNBandMatrix(neq, my, my, sunctx);
   if (check_retval((void*)A, "SUNBandMatrix", 0)) { return (1); }
 
   /* Create banded SUNLinearSolver for the forward problem */
@@ -227,7 +267,7 @@ int main(int argc, char* argv[])
   abstolB = ATOL;
 
   /* Allocate uB */
-  uB = N_VNew_Serial(NEQ, sunctx);
+  uB = N_VNew_Serial(neq, sunctx);
   if (check_retval((void*)uB, "N_VNew", 0)) { return (1); }
   /* Initialize uB = 0 */
   N_VConst(ZERO, uB);
@@ -249,7 +289,7 @@ int main(int argc, char* argv[])
   if (check_retval(&retval, "CVodeSStolerancesB", 1)) { return (1); }
 
   /* Create banded SUNMatrix for the backward problem */
-  AB = SUNBandMatrix(NEQ, MY, MY, sunctx);
+  AB = SUNBandMatrix(neq, my, my, sunctx);
   if (check_retval((void*)AB, "SUNBandMatrix", 0)) { return (1); }
 
   /* Create banded SUNLinearSolver for the backward problem */
@@ -301,7 +341,7 @@ static int f(sunrealtype t, N_Vector u, N_Vector udot, void* user_data)
 {
   sunrealtype uij, udn, uup, ult, urt, hordc, horac, verdc, hdiff, hadv, vdiff;
   sunrealtype *udata, *dudata;
-  int i, j;
+  int i, j, mx, my;
   UserData data;
 
   udata  = N_VGetArrayPointer(u);
@@ -310,30 +350,32 @@ static int f(sunrealtype t, N_Vector u, N_Vector udot, void* user_data)
   /* Extract needed constants from data */
 
   data  = (UserData)user_data;
+  mx    = data->mx;
+  my    = data->my;
   hordc = data->hdcoef;
   horac = data->hacoef;
   verdc = data->vdcoef;
 
   /* Loop over all grid points. */
 
-  for (j = 1; j <= MY; j++)
+  for (j = 1; j <= my; j++)
   {
-    for (i = 1; i <= MX; i++)
+    for (i = 1; i <= mx; i++)
     {
       /* Extract u at x_i, y_j and four neighboring points */
 
-      uij = IJth(udata, i, j);
-      udn = (j == 1) ? ZERO : IJth(udata, i, j - 1);
-      uup = (j == MY) ? ZERO : IJth(udata, i, j + 1);
-      ult = (i == 1) ? ZERO : IJth(udata, i - 1, j);
-      urt = (i == MX) ? ZERO : IJth(udata, i + 1, j);
+      uij = IJth(udata, i, j, my);
+      udn = (j == 1) ? ZERO : IJth(udata, i, j - 1, my);
+      uup = (j == my) ? ZERO : IJth(udata, i, j + 1, my);
+      ult = (i == 1) ? ZERO : IJth(udata, i - 1, j, my);
+      urt = (i == mx) ? ZERO : IJth(udata, i + 1, j, my);
 
       /* Set diffusion and advection terms and load into udot */
 
-      hdiff              = hordc * (ult - TWO * uij + urt);
-      hadv               = horac * (urt - ult);
-      vdiff              = verdc * (uup - TWO * uij + udn);
-      IJth(dudata, i, j) = hdiff + hadv + vdiff;
+      hdiff                  = hordc * (ult - TWO * uij + urt);
+      hadv                   = horac * (urt - ult);
+      vdiff                  = verdc * (uup - TWO * uij + udn);
+      IJth(dudata, i, j, my) = hdiff + hadv + vdiff;
     }
   }
 
@@ -347,7 +389,7 @@ static int f(sunrealtype t, N_Vector u, N_Vector udot, void* user_data)
 static int Jac(sunrealtype t, N_Vector u, N_Vector fu, SUNMatrix J,
                void* user_data, N_Vector tmp1, N_Vector tmp2, N_Vector tmp3)
 {
-  int i, j, k;
+  int i, j, k, mx, my;
   sunscalartype* kthCol;
   sunrealtype hordc, horac, verdc;
   UserData data;
@@ -357,30 +399,32 @@ static int Jac(sunrealtype t, N_Vector u, N_Vector fu, SUNMatrix J,
     f(i,j), f(i-1,j), f(i+1,j), f(i,j-1), f(i,j+1), with
       df(i,j)/du(i,j) = -2 (1/dx^2 + 1/dy^2)
       df(i-1,j)/du(i,j) = 1/dx^2 + .25/dx  (if i > 1)
-      df(i+1,j)/du(i,j) = 1/dx^2 - .25/dx  (if i < MX)
+      df(i+1,j)/du(i,j) = 1/dx^2 - .25/dx  (if i < mx)
       df(i,j-1)/du(i,j) = 1/dy^2           (if j > 1)
-      df(i,j+1)/du(i,j) = 1/dy^2           (if j < MY)
+      df(i,j+1)/du(i,j) = 1/dy^2           (if j < my)
   */
 
   data  = (UserData)user_data;
+  mx    = data->mx;
+  my    = data->my;
   hordc = data->hdcoef;
   horac = data->hacoef;
   verdc = data->vdcoef;
 
-  for (j = 1; j <= MY; j++)
+  for (j = 1; j <= my; j++)
   {
-    for (i = 1; i <= MX; i++)
+    for (i = 1; i <= mx; i++)
     {
-      k      = j - 1 + (i - 1) * MY;
+      k      = j - 1 + (i - 1) * my;
       kthCol = SUNBandMatrix_Column(J, k);
 
       /* set the kth column of J */
 
       kthCol[0] = -TWO * (verdc + hordc);
-      if (i != 1) { kthCol[-MY] = hordc + horac; }
-      if (i != MX) { kthCol[MY] = hordc - horac; }
+      if (i != 1) { kthCol[-my] = hordc + horac; }
+      if (i != mx) { kthCol[my] = hordc - horac; }
       if (j != 1) { kthCol[-1] = verdc; }
-      if (j != MY) { kthCol[1] = verdc; }
+      if (j != my) { kthCol[1] = verdc; }
     }
   }
 
@@ -399,7 +443,7 @@ static int fB(sunrealtype tB, N_Vector u, N_Vector uB, N_Vector uBdot,
   sunrealtype hordc, horac, verdc;
   sunrealtype uBij, uBdn, uBup, uBlt, uBrt;
   sunrealtype hdiffB, hadvB, vdiffB;
-  int i, j;
+  int i, j, mx, my;
 
   uBdata  = N_VGetArrayPointer(uB);
   duBdata = N_VGetArrayPointer(uBdot);
@@ -407,30 +451,32 @@ static int fB(sunrealtype tB, N_Vector u, N_Vector uB, N_Vector uBdot,
   /* Extract needed constants from data */
 
   data  = (UserData)user_dataB;
+  mx    = data->mx;
+  my    = data->my;
   hordc = data->hdcoef;
   horac = data->hacoef;
   verdc = data->vdcoef;
 
   /* Loop over all grid points. */
 
-  for (j = 1; j <= MY; j++)
+  for (j = 1; j <= my; j++)
   {
-    for (i = 1; i <= MX; i++)
+    for (i = 1; i <= mx; i++)
     {
       /* Extract u at x_i, y_j and four neighboring points */
 
-      uBij = IJth(uBdata, i, j);
-      uBdn = (j == 1) ? ZERO : IJth(uBdata, i, j - 1);
-      uBup = (j == MY) ? ZERO : IJth(uBdata, i, j + 1);
-      uBlt = (i == 1) ? ZERO : IJth(uBdata, i - 1, j);
-      uBrt = (i == MX) ? ZERO : IJth(uBdata, i + 1, j);
+      uBij = IJth(uBdata, i, j, my);
+      uBdn = (j == 1) ? ZERO : IJth(uBdata, i, j - 1, my);
+      uBup = (j == my) ? ZERO : IJth(uBdata, i, j + 1, my);
+      uBlt = (i == 1) ? ZERO : IJth(uBdata, i - 1, j, my);
+      uBrt = (i == mx) ? ZERO : IJth(uBdata, i + 1, j, my);
 
       /* Set diffusion and advection terms and load into udot */
 
-      hdiffB              = hordc * (-uBlt + TWO * uBij - uBrt);
-      hadvB               = horac * (uBrt - uBlt);
-      vdiffB              = verdc * (-uBup + TWO * uBij - uBdn);
-      IJth(duBdata, i, j) = hdiffB + hadvB + vdiffB - ONE;
+      hdiffB                  = hordc * (-uBlt + TWO * uBij - uBrt);
+      hadvB                   = horac * (uBrt - uBlt);
+      vdiffB                  = verdc * (-uBup + TWO * uBij - uBdn);
+      IJth(duBdata, i, j, my) = hdiffB + hadvB + vdiffB - ONE;
     }
   }
 
@@ -445,7 +491,7 @@ static int JacB(sunrealtype tB, N_Vector u, N_Vector uB, N_Vector fuB,
                 SUNMatrix JB, void* user_dataB, N_Vector tmp1B, N_Vector tmp2B,
                 N_Vector tmp3B)
 {
-  int i, j, k;
+  int i, j, k, mx, my;
   sunscalartype* kthCol;
   sunrealtype hordc, horac, verdc;
   UserData data;
@@ -453,24 +499,26 @@ static int JacB(sunrealtype tB, N_Vector u, N_Vector uB, N_Vector fuB,
   /* The Jacobian of the adjoint system is: JB = -J^T */
 
   data  = (UserData)user_dataB;
+  mx    = data->mx;
+  my    = data->my;
   hordc = data->hdcoef;
   horac = data->hacoef;
   verdc = data->vdcoef;
 
-  for (j = 1; j <= MY; j++)
+  for (j = 1; j <= my; j++)
   {
-    for (i = 1; i <= MX; i++)
+    for (i = 1; i <= mx; i++)
     {
-      k      = j - 1 + (i - 1) * MY;
+      k      = j - 1 + (i - 1) * my;
       kthCol = SUNBandMatrix_Column(JB, k);
 
       /* set the kth column of J */
 
       kthCol[0] = TWO * (verdc + hordc);
-      if (i != 1) { kthCol[-MY] = -hordc + horac; }
-      if (i != MX) { kthCol[MY] = -hordc - horac; }
+      if (i != 1) { kthCol[-my] = -hordc + horac; }
+      if (i != mx) { kthCol[my] = -hordc - horac; }
       if (j != 1) { kthCol[-1] = -verdc; }
-      if (j != MY) { kthCol[1] = -verdc; }
+      if (j != my) { kthCol[1] = -verdc; }
     }
   }
 
@@ -489,12 +537,14 @@ static int JacB(sunrealtype tB, N_Vector u, N_Vector uB, N_Vector fuB,
 
 static void SetIC(N_Vector u, UserData data)
 {
-  int i, j;
+  int i, j, mx, my;
   sunrealtype x, y, dx, dy;
   sunrealtype* udata;
 
   /* Extract needed constants from data */
 
+  mx = data->mx;
+  my = data->my;
   dx = data->dx;
   dy = data->dy;
 
@@ -504,14 +554,14 @@ static void SetIC(N_Vector u, UserData data)
 
   /* Load initial profile into u vector */
 
-  for (j = 1; j <= MY; j++)
+  for (j = 1; j <= my; j++)
   {
     y = j * dy;
-    for (i = 1; i <= MX; i++)
+    for (i = 1; i <= mx; i++)
     {
-      x                 = i * dx;
-      IJth(udata, i, j) = x * (XMAX - x) * y * (YMAX - y) *
-                          SUNRexp(SUN_RCONST(5.0) * x * y);
+      x                     = i * dx;
+      IJth(udata, i, j, my) = x * (XMAX - x) * y * (YMAX - y) *
+                              SUNRexp(SUN_RCONST(5.0) * x * y);
     }
   }
 }
@@ -523,21 +573,23 @@ static void SetIC(N_Vector u, UserData data)
 static void PrintOutput(N_Vector uB, UserData data)
 {
   sunrealtype *uBdata, uBij, uBmax, x, y, dx, dy;
-  int i, j;
+  int i, j, mx, my;
 
   x = y = ZERO;
 
+  mx = data->mx;
+  my = data->my;
   dx = data->dx;
   dy = data->dy;
 
   uBdata = N_VGetArrayPointer(uB);
 
   uBmax = ZERO;
-  for (j = 1; j <= MY; j++)
+  for (j = 1; j <= my; j++)
   {
-    for (i = 1; i <= MX; i++)
+    for (i = 1; i <= mx; i++)
     {
-      uBij = IJth(uBdata, i, j);
+      uBij = IJth(uBdata, i, j, my);
       if (SUNRabs(uBij) > uBmax)
       {
         uBmax = uBij;

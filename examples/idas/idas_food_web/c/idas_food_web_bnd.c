@@ -96,6 +96,7 @@
 #include <nvector/nvector_serial.h> /* access to serial N_Vector            */
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sundials/sundials_types.h> /* definition of type sunrealtype          */
 #include <sunlinsol/sunlinsol_band.h> /* access to band SUNLinearSolver       */
 #include <sunmatrix/sunmatrix_band.h> /* access to band SUNMatrix             */
@@ -108,27 +109,25 @@
 #define PI     SUN_RCONST(3.1415926535898)
 #define FOURPI (SUN_RCONST(4.0) * PI)
 
-#define MX    20 /* MX = number of x mesh points      */
-#define MY    20 /* MY = number of y mesh points      */
-#define NSMX  (NUM_SPECIES * MX)
-#define NEQ   (NUM_SPECIES * MX * MY)
-#define AA    SUN_RCONST(1.0)    /* Coefficient in above eqns. for a  */
-#define EE    SUN_RCONST(10000.) /* Coefficient in above eqns. for a  */
-#define GG    SUN_RCONST(0.5e-6) /* Coefficient in above eqns. for a  */
-#define BB    SUN_RCONST(1.0)    /* Coefficient in above eqns. for b  */
-#define DPREY SUN_RCONST(1.0)    /* Coefficient in above eqns. for d  */
-#define DPRED SUN_RCONST(0.05)   /* Coefficient in above eqns. for d  */
-#define ALPHA SUN_RCONST(50.)    /* Coefficient alpha in above eqns.  */
-#define BETA  SUN_RCONST(1000.)  /* Coefficient beta in above eqns.   */
-#define AX    SUN_RCONST(1.0)    /* Total range of x variable         */
-#define AY    SUN_RCONST(1.0)    /* Total range of y variable         */
-#define RTOL  SUN_RCONST(1.e-5)  /* Relative tolerance                */
-#define ATOL  SUN_RCONST(1.e-5)  /* Absolute tolerance                */
-#define NOUT  6                  /* Number of output times            */
-#define TMULT SUN_RCONST(10.0)   /* Multiplier for tout values        */
-#define TADD  SUN_RCONST(0.3)    /* Increment for tout values         */
-#define ZERO  SUN_RCONST(0.)
-#define ONE   SUN_RCONST(1.0)
+#define DEFAULT_MX 20                 /* default number of x mesh points   */
+#define DEFAULT_MY 20                 /* default number of y mesh points   */
+#define AA         SUN_RCONST(1.0)    /* Coefficient in above eqns. for a  */
+#define EE         SUN_RCONST(10000.) /* Coefficient in above eqns. for a  */
+#define GG         SUN_RCONST(0.5e-6) /* Coefficient in above eqns. for a  */
+#define BB         SUN_RCONST(1.0)    /* Coefficient in above eqns. for b  */
+#define DPREY      SUN_RCONST(1.0)    /* Coefficient in above eqns. for d  */
+#define DPRED      SUN_RCONST(0.05)   /* Coefficient in above eqns. for d  */
+#define ALPHA      SUN_RCONST(50.)    /* Coefficient alpha in above eqns.  */
+#define BETA       SUN_RCONST(1000.)  /* Coefficient beta in above eqns.   */
+#define AX         SUN_RCONST(1.0)    /* Total range of x variable         */
+#define AY         SUN_RCONST(1.0)    /* Total range of y variable         */
+#define RTOL       SUN_RCONST(1.e-5)  /* Relative tolerance                */
+#define ATOL       SUN_RCONST(1.e-5)  /* Absolute tolerance                */
+#define NOUT       6                  /* Number of output times            */
+#define TMULT      SUN_RCONST(10.0)   /* Multiplier for tout values        */
+#define TADD       SUN_RCONST(0.3)    /* Increment for tout values         */
+#define ZERO       SUN_RCONST(0.)
+#define ONE        SUN_RCONST(1.0)
 
 /*
  * User-defined vector and accessor macro: IJ_Vptr.
@@ -138,13 +137,13 @@
  * species index is = 0, x-index ix = i, and y-index jy = j.
  */
 
-#define IJ_Vptr(data, i, j) ((data) + (i) * NUM_SPECIES + (j) * NSMX)
+#define IJ_Vptr(data, i, j, nsmx) ((data) + (i) * NUM_SPECIES + (j) * (nsmx))
 
 /* Type: UserData.  Contains problem constants, etc. */
 
 typedef struct
 {
-  sunindextype Neq, ns, np, mx, my;
+  sunindextype Neq, ns, np, mx, my, nsmx;
   sunrealtype dx, dy, **acoef;
   sunrealtype cox[NUM_SPECIES], coy[NUM_SPECIES], bcoef[NUM_SPECIES];
   N_Vector rates;
@@ -157,12 +156,12 @@ static int resweb(sunrealtype time, N_Vector cc, N_Vector cp, N_Vector resval,
 
 /* Prototypes for private Helper Functions. */
 
-static void InitUserData(UserData webdata);
+static void InitUserData(UserData webdata, sunindextype mx, sunindextype my);
 static void SetInitialProfiles(N_Vector cc, N_Vector cp, N_Vector id,
                                UserData webdata);
-static void PrintHeader(sunindextype mu, sunindextype ml, sunrealtype rtol,
-                        sunrealtype atol);
-static void PrintOutput(void* mem, N_Vector c, sunrealtype t);
+static void PrintHeader(UserData webdata, sunindextype mu, sunindextype ml,
+                        sunrealtype rtol, sunrealtype atol);
+static void PrintOutput(void* mem, N_Vector c, sunrealtype t, UserData webdata);
 static void PrintFinalStats(void* mem);
 static void Fweb(sunrealtype tcalc, N_Vector cc, N_Vector crate,
                  UserData webdata);
@@ -177,13 +176,13 @@ static int check_retval(void* returnvalue, const char* funcname, int opt);
  *--------------------------------------------------------------------
  */
 
-int main(void)
+int main(int argc, char* argv[])
 {
   void* mem;
   UserData webdata;
   N_Vector cc, cp, id;
-  int iout, retval;
-  sunindextype mu, ml;
+  int i, iout, retval;
+  sunindextype mx, my, neq, mu, ml;
   sunrealtype rtol, atol, t0, tout, tret;
   SUNMatrix A;
   SUNLinearSolver LS;
@@ -194,6 +193,40 @@ int main(void)
   cc = cp = id = NULL;
   A            = NULL;
   LS           = NULL;
+  mx           = DEFAULT_MX;
+  my           = DEFAULT_MY;
+
+  for (i = 1; i < argc; i++)
+  {
+    if (strcmp(argv[i], "--mx") == 0 && i + 1 < argc)
+    {
+      char* end     = NULL;
+      long long val = strtoll(argv[++i], &end, 10);
+      if (!end || *end != '\0' || val < 2)
+      {
+        fprintf(stderr, "ERROR: --mx must be an integer >= 2\n");
+        return 1;
+      }
+      mx = (sunindextype)val;
+    }
+    else if (strcmp(argv[i], "--my") == 0 && i + 1 < argc)
+    {
+      char* end     = NULL;
+      long long val = strtoll(argv[++i], &end, 10);
+      if (!end || *end != '\0' || val < 2)
+      {
+        fprintf(stderr, "ERROR: --my must be an integer >= 2\n");
+        return 1;
+      }
+      my = (sunindextype)val;
+    }
+    else
+    {
+      fprintf(stderr, "Usage: %s [--mx <int>] [--my <int>]\n", argv[0]);
+      return 1;
+    }
+  }
+  neq = NUM_SPECIES * mx * my;
 
   /* Create the SUNDIALS context object for this simulation */
   retval = SUNContext_Create(SUN_COMM_NULL, &ctx);
@@ -202,14 +235,14 @@ int main(void)
   /* Allocate and initialize user data block webdata. */
 
   webdata        = (UserData)malloc(sizeof *webdata);
-  webdata->rates = N_VNew_Serial(NEQ, ctx);
+  webdata->rates = N_VNew_Serial(neq, ctx);
   webdata->acoef = SUNDlsMat_newDenseMat(NUM_SPECIES, NUM_SPECIES);
 
-  InitUserData(webdata);
+  InitUserData(webdata, mx, my);
 
   /* Allocate N-vectors and initialize cc, cp, and id. */
 
-  cc = N_VNew_Serial(NEQ, ctx);
+  cc = N_VNew_Serial(neq, ctx);
   if (check_retval((void*)cc, "N_VNew_Serial", 0)) { return (1); }
 
   cp = N_VClone(cc);
@@ -244,8 +277,8 @@ int main(void)
   if (check_retval(&retval, "IDASStolerances", 1)) { return (1); }
 
   /* Create banded SUNMatrix for use in linear solves */
-  mu = ml = NSMX;
-  A       = SUNBandMatrix(NEQ, mu, ml, ctx);
+  mu = ml = webdata->nsmx;
+  A       = SUNBandMatrix(neq, mu, ml, ctx);
   if (check_retval((void*)A, "SUNBandMatrix", 0)) { return (1); }
 
   /* Create banded SUNLinearSolver object */
@@ -264,8 +297,8 @@ int main(void)
 
   /* Print heading, basic parameters, and initial values. */
 
-  PrintHeader(mu, ml, rtol, atol);
-  PrintOutput(mem, cc, ZERO);
+  PrintHeader(webdata, mu, ml, rtol, atol);
+  PrintOutput(mem, cc, ZERO, webdata);
 
   /* Loop over iout, call IDASolve (normal mode), print selected output. */
 
@@ -274,10 +307,13 @@ int main(void)
     retval = IDASolve(mem, tout, &tret, cc, cp, IDA_NORMAL);
     if (check_retval(&retval, "IDASolve", 1)) { return (retval); }
 
-    PrintOutput(mem, cc, tret);
+    PrintOutput(mem, cc, tret, webdata);
 
     if (iout < 3) { tout *= TMULT; }
-    else { tout += TADD; }
+    else
+    {
+      tout += TADD;
+    }
   }
 
   /* Print final statistics and free memory. */
@@ -342,16 +378,19 @@ static int resweb(sunrealtype tt, N_Vector cc, N_Vector cp, N_Vector res,
   /* Loop over all grid points, setting residual values appropriately
      for differential or algebraic components.                        */
 
-  for (jy = 0; jy < MY; jy++)
+  for (jy = 0; jy < webdata->my; jy++)
   {
-    yloc = NSMX * jy;
-    for (jx = 0; jx < MX; jx++)
+    yloc = webdata->nsmx * jy;
+    for (jx = 0; jx < webdata->mx; jx++)
     {
       loc = yloc + NUM_SPECIES * jx;
       for (is = 0; is < NUM_SPECIES; is++)
       {
         if (is < np) { resv[loc + is] = cpv[loc + is] - resv[loc + is]; }
-        else { resv[loc + is] = -resv[loc + is]; }
+        else
+        {
+          resv[loc + is] = -resv[loc + is];
+        }
       }
     }
   }
@@ -369,18 +408,19 @@ static int resweb(sunrealtype tt, N_Vector cc, N_Vector cp, N_Vector res,
  * InitUserData: Load problem constants in webdata (of type UserData).
  */
 
-static void InitUserData(UserData webdata)
+static void InitUserData(UserData webdata, sunindextype mx, sunindextype my)
 {
   sunindextype i, j, np;
   sunrealtype *a1, *a2, *a3, *a4, dx2, dy2;
 
-  webdata->mx  = MX;
-  webdata->my  = MY;
-  webdata->ns  = NUM_SPECIES;
-  webdata->np  = NPREY;
-  webdata->dx  = AX / (MX - 1);
-  webdata->dy  = AY / (MY - 1);
-  webdata->Neq = NEQ;
+  webdata->mx   = mx;
+  webdata->my   = my;
+  webdata->ns   = NUM_SPECIES;
+  webdata->np   = NPREY;
+  webdata->nsmx = NUM_SPECIES * mx;
+  webdata->dx   = AX / (mx - 1);
+  webdata->dy   = AY / (my - 1);
+  webdata->Neq  = NUM_SPECIES * mx * my;
 
   /* Set up the coefficients a and b, and others found in the equations. */
   np  = webdata->np;
@@ -438,11 +478,11 @@ static void SetInitialProfiles(N_Vector cc, N_Vector cp, N_Vector id,
   np  = webdata->np;
 
   /* Loop over grid, load cc values and id values. */
-  for (jy = 0; jy < MY; jy++)
+  for (jy = 0; jy < webdata->my; jy++)
   {
     yy   = jy * webdata->dy;
-    yloc = NSMX * jy;
-    for (jx = 0; jx < MX; jx++)
+    yloc = webdata->nsmx * jy;
+    for (jx = 0; jx < webdata->mx; jx++)
     {
       xx       = jx * webdata->dx;
       xyfactor = SUN_RCONST(16.0) * xx * (ONE - xx) * yy * (ONE - yy);
@@ -469,10 +509,10 @@ static void SetInitialProfiles(N_Vector cc, N_Vector cp, N_Vector id,
   Fweb(ZERO, cc, cp, webdata);
 
   /* Set c' for predators to 0. */
-  for (jy = 0; jy < MY; jy++)
+  for (jy = 0; jy < webdata->my; jy++)
   {
-    yloc = NSMX * jy;
-    for (jx = 0; jx < MX; jx++)
+    yloc = webdata->nsmx * jy;
+    for (jx = 0; jx < webdata->mx; jx++)
     {
       loc = yloc + NUM_SPECIES * jx;
       for (is = np; is < NUM_SPECIES; is++) { cpv[loc + is] = ZERO; }
@@ -484,14 +524,15 @@ static void SetInitialProfiles(N_Vector cc, N_Vector cp, N_Vector id,
  * Print first lines of output (problem description)
  */
 
-static void PrintHeader(sunindextype mu, sunindextype ml, sunrealtype rtol,
-                        sunrealtype atol)
+static void PrintHeader(UserData webdata, sunindextype mu, sunindextype ml,
+                        sunrealtype rtol, sunrealtype atol)
 {
   printf("\nidas_food_web_bnd: Predator-prey DAE serial example problem for "
          "IDA \n\n");
   printf("Number of species ns: %d", NUM_SPECIES);
-  printf("     Mesh dimensions: %d x %d", MX, MY);
-  printf("     System size: %d\n", NEQ);
+  printf("     Mesh dimensions: %ld x %ld", (long int)webdata->mx,
+         (long int)webdata->my);
+  printf("     System size: %ld\n", (long int)webdata->Neq);
 #if defined(SUNDIALS_EXTENDED_PRECISION)
   printf("Tolerance parameters:  rtol = %Lg   atol = %Lg\n", rtol, atol);
 #elif defined(SUNDIALS_DOUBLE_PRECISION)
@@ -514,7 +555,7 @@ static void PrintHeader(sunindextype mu, sunindextype ml, sunrealtype rtol,
  * are printed for the bottom left and top right grid points only.
  */
 
-static void PrintOutput(void* mem, N_Vector c, sunrealtype t)
+static void PrintOutput(void* mem, N_Vector c, sunrealtype t, UserData webdata)
 {
   int i, kused, retval;
   long int nst;
@@ -529,8 +570,8 @@ static void PrintOutput(void* mem, N_Vector c, sunrealtype t)
   retval = IDAGetLastStep(mem, &hused);
   check_retval(&retval, "IDAGetLastStep", 1);
 
-  c_bl = IJ_Vptr(cdata, 0, 0);
-  c_tr = IJ_Vptr(cdata, MX - 1, MY - 1);
+  c_bl = IJ_Vptr(cdata, 0, 0, webdata->nsmx);
+  c_tr = IJ_Vptr(cdata, webdata->mx - 1, webdata->my - 1, webdata->nsmx);
 
 #if defined(SUNDIALS_EXTENDED_PRECISION)
   printf("%8.2Le %12.4Le %12.4Le   | %3ld  %1d %12.4Le\n", t, c_bl[0], c_tr[0],
@@ -603,27 +644,27 @@ static void Fweb(sunrealtype tcalc, N_Vector cc, N_Vector crate, UserData webdat
   sunindextype jx, jy, is, idyu, idyl, idxu, idxl;
   sunrealtype xx, yy, dcyli, dcyui, dcxli, dcxui;
   sunscalartype *cxy, *ratesxy, *cratexy;
-  sunscalartype* cdata = N_VGetArrayPointer(cc);
+  sunscalartype* cdata     = N_VGetArrayPointer(cc);
   sunscalartype* ratesdata = N_VGetArrayPointer(webdata->rates);
   sunscalartype* cratedata = N_VGetArrayPointer(crate);
 
   /* Loop over grid points, evaluate interaction vector (length ns),
      form diffusion difference terms, and load crate.                    */
 
-  for (jy = 0; jy < MY; jy++)
+  for (jy = 0; jy < webdata->my; jy++)
   {
     yy   = (webdata->dy) * jy;
-    idyu = (jy != MY - 1) ? NSMX : -NSMX;
-    idyl = (jy != 0) ? NSMX : -NSMX;
+    idyu = (jy != webdata->my - 1) ? webdata->nsmx : -webdata->nsmx;
+    idyl = (jy != 0) ? webdata->nsmx : -webdata->nsmx;
 
-    for (jx = 0; jx < MX; jx++)
+    for (jx = 0; jx < webdata->mx; jx++)
     {
       xx      = (webdata->dx) * jx;
-      idxu    = (jx != MX - 1) ? NUM_SPECIES : -NUM_SPECIES;
+      idxu    = (jx != webdata->mx - 1) ? NUM_SPECIES : -NUM_SPECIES;
       idxl    = (jx != 0) ? NUM_SPECIES : -NUM_SPECIES;
-      cxy     = IJ_Vptr(cdata, jx, jy);
-      ratesxy = IJ_Vptr(ratesdata, jx, jy);
-      cratexy = IJ_Vptr(cratedata, jx, jy);
+      cxy     = IJ_Vptr(cdata, jx, jy, webdata->nsmx);
+      ratesxy = IJ_Vptr(ratesdata, jx, jy, webdata->nsmx);
+      cratexy = IJ_Vptr(cratedata, jx, jy, webdata->nsmx);
 
       /* Get interaction vector at this grid point. */
       WebRates(xx, yy, cxy, ratesxy, webdata);
@@ -644,8 +685,8 @@ static void Fweb(sunrealtype tcalc, N_Vector cc, N_Vector crate, UserData webdat
                       ratesxy[is];
 
       } /* End is loop */
-    }   /* End of jx loop */
-  }     /* End of jy loop */
+    } /* End of jx loop */
+  } /* End of jy loop */
 }
 
 /*

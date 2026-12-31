@@ -69,7 +69,34 @@ static int check_flag(void* flagvalue, const char* funcname, int opt);
 int main(int argc, char* argv[])
 {
   /* Parse arguments */
-  const char* integrator_name = (argc > 1) ? argv[1] : "splitting";
+  const char* integrator_name = NULL;
+  char* coefficients_name     = NULL;
+  sunrealtype dt              = SUN_RCONST(0.01); /* outer time step */
+
+  for (int i = 1; i < argc; i++)
+  {
+    if (strcmp(argv[i], "--dt") == 0 && i + 1 < argc)
+    {
+      char* end  = NULL;
+      double val = strtod(argv[++i], &end);
+      if (!end || *end != '\0' || val <= 0.0)
+      {
+        fprintf(stderr, "ERROR: --dt must be a positive number\n");
+        return 1;
+      }
+      dt = (sunrealtype)val;
+    }
+    else if (integrator_name == NULL) { integrator_name = argv[i]; }
+    else if (coefficients_name == NULL) { coefficients_name = argv[i]; }
+    else
+    {
+      fprintf(stderr,
+              "Usage: %s [splitting|forcing] [coefficients] [--dt <real>]\n",
+              argv[0]);
+      return 1;
+    }
+  }
+  if (integrator_name == NULL) { integrator_name = "splitting"; }
   if (strcmp(integrator_name, "splitting") != 0 &&
       strcmp(integrator_name, "forcing") != 0)
   {
@@ -77,13 +104,11 @@ int main(int argc, char* argv[])
             integrator_name);
     return 1;
   }
-  char* coefficients_name = (argc > 2) ? argv[2] : NULL;
 
   /* Problem parameters */
-  sunrealtype t0           = SUN_RCONST(0.0);  /* initial time */
-  sunrealtype tf           = SUN_RCONST(1.0);  /* final time */
-  sunrealtype dt           = SUN_RCONST(0.01); /* outer time step */
-  sunrealtype dt_linear    = dt / 5;           /* linear integrator time step */
+  sunrealtype t0           = SUN_RCONST(0.0); /* initial time */
+  sunrealtype tf           = SUN_RCONST(1.0); /* final time */
+  sunrealtype dt_linear    = dt / 5;          /* linear integrator time step */
   sunrealtype dt_nonlinear = dt / 10; /* nonlinear integrator time step */
 
   UserData user_data = {.lambda = SUN_RCONST(2.0)};

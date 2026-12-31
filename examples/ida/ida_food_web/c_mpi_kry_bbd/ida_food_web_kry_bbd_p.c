@@ -112,6 +112,7 @@
 #include <nvector/nvector_parallel.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sundials/sundials_dense.h>
 #include <sundials/sundials_types.h>
 #include <sunlinsol/sunlinsol_spgmr.h>
@@ -124,31 +125,27 @@
 #define PI     SUN_RCONST(3.1415926535898) /* pi */
 #define FOURPI (SUN_RCONST(4.0) * PI)      /* 4 pi */
 
-#define MXSUB   10 /* Number of x mesh points per processor subgrid */
-#define MYSUB   10 /* Number of y mesh points per processor subgrid */
-#define NPEX    2  /* Number of subgrids in the x direction */
-#define NPEY    2  /* Number of subgrids in the y direction */
-#define MX      (MXSUB * NPEX) /* MX = number of x mesh points */
-#define MY      (MYSUB * NPEY) /* MY = number of y mesh points */
-#define NSMXSUB (NUM_SPECIES * MXSUB)
-#define NEQ     (NUM_SPECIES * MX * MY) /* Number of equations in system */
-#define AA      SUN_RCONST(1.0)         /* Coefficient in above eqns. for a */
-#define EE      SUN_RCONST(10000.)      /* Coefficient in above eqns. for a */
-#define GG      SUN_RCONST(0.5e-6)      /* Coefficient in above eqns. for a */
-#define BB      SUN_RCONST(1.0)         /* Coefficient in above eqns. for b */
-#define DPREY   SUN_RCONST(1.0)         /* Coefficient in above eqns. for d */
-#define DPRED   SUN_RCONST(0.05)        /* Coefficient in above eqns. for d */
-#define ALPHA   SUN_RCONST(50.)         /* Coefficient alpha in above eqns. */
-#define BETA    SUN_RCONST(1000.)       /* Coefficient beta in above eqns. */
-#define AX      SUN_RCONST(1.0)         /* Total range of x variable */
-#define AY      SUN_RCONST(1.0)         /* Total range of y variable */
-#define RTOL    SUN_RCONST(1.e-5)       /*  rtol tolerance */
-#define ATOL    SUN_RCONST(1.e-5)       /*  atol tolerance */
-#define ZERO    SUN_RCONST(0.)          /* 0. */
-#define ONE     SUN_RCONST(1.0)         /* 1. */
-#define NOUT    6
-#define TMULT   SUN_RCONST(10.0) /* Multiplier for tout values */
-#define TADD    SUN_RCONST(0.3)  /* Increment for tout values */
+#define DEFAULT_MXSUB 10 /* Default x mesh points per processor subgrid */
+#define DEFAULT_MYSUB 10 /* Default y mesh points per processor subgrid */
+#define NPEX          2  /* Number of subgrids in the x direction */
+#define NPEY          2  /* Number of subgrids in the y direction */
+#define AA            SUN_RCONST(1.0)    /* Coefficient in above eqns. for a */
+#define EE            SUN_RCONST(10000.) /* Coefficient in above eqns. for a */
+#define GG            SUN_RCONST(0.5e-6) /* Coefficient in above eqns. for a */
+#define BB            SUN_RCONST(1.0)    /* Coefficient in above eqns. for b */
+#define DPREY         SUN_RCONST(1.0)    /* Coefficient in above eqns. for d */
+#define DPRED         SUN_RCONST(0.05)   /* Coefficient in above eqns. for d */
+#define ALPHA         SUN_RCONST(50.)    /* Coefficient alpha in above eqns. */
+#define BETA          SUN_RCONST(1000.)  /* Coefficient beta in above eqns. */
+#define AX            SUN_RCONST(1.0)    /* Total range of x variable */
+#define AY            SUN_RCONST(1.0)    /* Total range of y variable */
+#define RTOL          SUN_RCONST(1.e-5)  /*  rtol tolerance */
+#define ATOL          SUN_RCONST(1.e-5)  /*  atol tolerance */
+#define ZERO          SUN_RCONST(0.)     /* 0. */
+#define ONE           SUN_RCONST(1.0)    /* 1. */
+#define NOUT          6
+#define TMULT         SUN_RCONST(10.0) /* Multiplier for tout values */
+#define TADD          SUN_RCONST(0.3)  /* Increment for tout values */
 
 /* User-defined vector accessor macro IJ_Vptr. */
 
@@ -159,17 +156,19 @@
  * species index is = 0, x-index ix = i, and y-index jy = j.
  */
 
-#define IJ_Vptr(data, i, j) ((data) + (i) * NUM_SPECIES + (j) * NSMXSUB)
+#define IJ_Vptr(data, i, j, nsmxsub) \
+  ((data) + (i) * NUM_SPECIES + (j) * (nsmxsub))
 
 /* Type: UserData.  Contains problem constants, preconditioner data, etc. */
 
 typedef struct
 {
   int ns, np, thispe, npes, ixsub, jysub, npex, npey;
-  int mxsub, mysub, nsmxsub, nsmxsub2;
+  int mxsub, mysub, mx, my, nsmxsub, nsmxsub2;
   sunrealtype dx, dy, **acoef;
   sunrealtype cox[NUM_SPECIES], coy[NUM_SPECIES], bcoef[NUM_SPECIES],
-    rhs[NUM_SPECIES], cext[(MXSUB + 2) * (MYSUB + 2) * NUM_SPECIES];
+    rhs[NUM_SPECIES];
+  sunrealtype *cext, *bufleft, *bufright, *buffer;
   MPI_Comm comm;
   N_Vector rates;
   sunindextype n_local;
@@ -188,15 +187,16 @@ static int rescomm(sunindextype Nlocal, sunrealtype tt, N_Vector cc,
 
 /* Prototypes for supporting functions */
 
-static void BSend(MPI_Comm comm, int thispe, int ixsub, int jysub, int dsizex,
-                  int dsizey, sunrealtype carray[]);
+static void BSend(MPI_Comm comm, int thispe, int ixsub, int jysub, int mxsub,
+                  int mysub, int dsizex, int dsizey, sunrealtype carray[],
+                  sunrealtype bufleft[], sunrealtype bufright[]);
 
 static void BRecvPost(MPI_Comm comm, MPI_Request request[], int thispe,
-                      int ixsub, int jysub, int dsizex, int dsizey,
-                      sunrealtype cext[], sunrealtype buffer[]);
+                      int ixsub, int jysub, int mxsub, int mysub, int dsizex,
+                      int dsizey, sunrealtype cext[], sunrealtype buffer[]);
 
-static void BRecvWait(MPI_Request request[], int ixsub, int jysub, int dsizex,
-                      sunrealtype cext[], sunrealtype buffer[]);
+static void BRecvWait(MPI_Request request[], int ixsub, int jysub, int mysub,
+                      int dsizex, sunrealtype cext[], sunrealtype buffer[]);
 
 static void WebRates(sunrealtype xx, sunrealtype yy, sunscalartype* cxy,
                      sunscalartype* ratesxy, UserData webdata);
@@ -205,13 +205,14 @@ static sunrealtype dotprod(int size, sunscalartype* x1, sunrealtype* x2);
 
 /* Prototypes for private functions */
 
-static void InitUserData(UserData webdata, int thispe, int npes, MPI_Comm comm);
+static void InitUserData(UserData webdata, int thispe, int npes, int mxsub,
+                         int mysub, MPI_Comm comm);
 
 static void SetInitialProfiles(N_Vector cc, N_Vector cp, N_Vector id,
                                N_Vector scrtch, UserData webdata);
 
-static void PrintHeader(sunindextype SystemSize, int maxl, sunindextype mudq,
-                        sunindextype mldq, sunindextype mukeep,
+static void PrintHeader(UserData webdata, sunindextype SystemSize, int maxl,
+                        sunindextype mudq, sunindextype mldq, sunindextype mukeep,
                         sunindextype mlkeep, sunrealtype rtol, sunrealtype atol);
 
 static void PrintOutput(void* ida_mem, N_Vector cc, sunrealtype time,
@@ -236,13 +237,15 @@ int main(int argc, char* argv[])
   sunindextype SystemSize, local_N, mudq, mldq, mukeep, mlkeep;
   sunrealtype rtol, atol, t0, tout, tret;
   N_Vector cc, cp, res, id;
-  int thispe, npes, maxl, iout, retval;
+  int i, thispe, npes, maxl, iout, retval, mxsub, mysub;
   SUNContext ctx;
 
   cc = cp = res = id = NULL;
   webdata            = NULL;
   LS                 = NULL;
   ida_mem            = NULL;
+  mxsub              = DEFAULT_MXSUB;
+  mysub              = DEFAULT_MYSUB;
 
   /* Set communicator, and get processor number and total number of PE's. */
 
@@ -250,6 +253,49 @@ int main(int argc, char* argv[])
   comm = MPI_COMM_WORLD;
   MPI_Comm_rank(comm, &thispe);
   MPI_Comm_size(comm, &npes);
+
+  for (i = 1; i < argc; i++)
+  {
+    if (strcmp(argv[i], "--mxsub") == 0 && i + 1 < argc)
+    {
+      char* end     = NULL;
+      long long val = strtoll(argv[++i], &end, 10);
+      if (!end || *end != '\0' || val < 2)
+      {
+        if (thispe == 0)
+        {
+          fprintf(stderr, "ERROR: --mxsub must be an integer >= 2\n");
+        }
+        MPI_Finalize();
+        return 1;
+      }
+      mxsub = (int)val;
+    }
+    else if (strcmp(argv[i], "--mysub") == 0 && i + 1 < argc)
+    {
+      char* end     = NULL;
+      long long val = strtoll(argv[++i], &end, 10);
+      if (!end || *end != '\0' || val < 2)
+      {
+        if (thispe == 0)
+        {
+          fprintf(stderr, "ERROR: --mysub must be an integer >= 2\n");
+        }
+        MPI_Finalize();
+        return 1;
+      }
+      mysub = (int)val;
+    }
+    else
+    {
+      if (thispe == 0)
+      {
+        fprintf(stderr, "Usage: %s [--mxsub <int>] [--mysub <int>]\n", argv[0]);
+      }
+      MPI_Finalize();
+      return 1;
+    }
+  }
 
   if (npes != NPEX * NPEY)
   {
@@ -271,16 +317,31 @@ int main(int argc, char* argv[])
 
   /* Set local length (local_N) and global length (SystemSize). */
 
-  local_N    = MXSUB * MYSUB * NUM_SPECIES;
-  SystemSize = NEQ;
+  local_N    = (sunindextype)mxsub * mysub * NUM_SPECIES;
+  SystemSize = (sunindextype)NUM_SPECIES * (mxsub * NPEX) * (mysub * NPEY);
 
   /* Set up user data block webdata. */
 
-  webdata        = (UserData)malloc(sizeof *webdata);
+  webdata       = (UserData)malloc(sizeof *webdata);
+  webdata->cext = (sunrealtype*)malloc((size_t)(mxsub + 2) * (mysub + 2) *
+                                       NUM_SPECIES * sizeof(sunrealtype));
+  webdata->bufleft =
+    (sunrealtype*)malloc((size_t)NUM_SPECIES * mysub * sizeof(sunrealtype));
+  webdata->bufright =
+    (sunrealtype*)malloc((size_t)NUM_SPECIES * mysub * sizeof(sunrealtype));
+  webdata->buffer =
+    (sunrealtype*)malloc((size_t)2 * NUM_SPECIES * mysub * sizeof(sunrealtype));
+  if (check_retval((void*)webdata->cext, "malloc", 2, thispe) ||
+      check_retval((void*)webdata->bufleft, "malloc", 2, thispe) ||
+      check_retval((void*)webdata->bufright, "malloc", 2, thispe) ||
+      check_retval((void*)webdata->buffer, "malloc", 2, thispe))
+  {
+    MPI_Abort(comm, 1);
+  }
   webdata->rates = N_VNew_Parallel(comm, local_N, SystemSize, ctx);
   webdata->acoef = SUNDlsMat_newDenseMat(NUM_SPECIES, NUM_SPECIES);
 
-  InitUserData(webdata, thispe, npes, comm);
+  InitUserData(webdata, thispe, npes, mxsub, mysub, comm);
 
   /* Create needed vectors, and load initial values.
      The vector res is used temporarily only.        */
@@ -363,7 +424,7 @@ int main(int argc, char* argv[])
      The half-bandwidths for the difference quotient evaluation are exact
      for the system Jacobian, but only a 5-diagonal band matrix is retained. */
 
-  mudq = mldq = NSMXSUB;
+  mudq = mldq = webdata->nsmxsub;
   mukeep = mlkeep = 2;
   retval = IDABBDPrecInit(ida_mem, local_N, mudq, mldq, mukeep, mlkeep, ZERO,
                           reslocal, NULL);
@@ -382,7 +443,8 @@ int main(int argc, char* argv[])
 
   if (thispe == 0)
   {
-    PrintHeader(SystemSize, maxl, mudq, mldq, mukeep, mlkeep, rtol, atol);
+    PrintHeader(webdata, SystemSize, maxl, mudq, mldq, mukeep, mlkeep, rtol,
+                atol);
   }
   PrintOutput(ida_mem, cc, t0, webdata, comm);
 
@@ -396,7 +458,10 @@ int main(int argc, char* argv[])
     PrintOutput(ida_mem, cc, tret, webdata, comm);
 
     if (iout < 3) { tout *= TMULT; }
-    else { tout += TADD; }
+    else
+    {
+      tout += TADD;
+    }
   }
 
   /* On PE 0, print final set of statistics. */
@@ -414,6 +479,10 @@ int main(int argc, char* argv[])
 
   SUNDlsMat_destroyMat(webdata->acoef);
   N_VDestroy(webdata->rates);
+  free(webdata->cext);
+  free(webdata->bufleft);
+  free(webdata->bufright);
+  free(webdata->buffer);
   free(webdata);
 
   SUNContext_Free(&ctx);
@@ -433,27 +502,30 @@ int main(int argc, char* argv[])
  * InitUserData: Load problem constants in webdata (of type UserData).
  */
 
-static void InitUserData(UserData webdata, int thispe, int npes, MPI_Comm comm)
+static void InitUserData(UserData webdata, int thispe, int npes, int mxsub,
+                         int mysub, MPI_Comm comm)
 {
   int i, j, np;
   sunrealtype *a1, *a2, *a3, *a4, dx2, dy2, **acoef, *bcoef, *cox, *coy;
 
   webdata->jysub    = thispe / NPEX;
   webdata->ixsub    = thispe - (webdata->jysub) * NPEX;
-  webdata->mxsub    = MXSUB;
-  webdata->mysub    = MYSUB;
+  webdata->mxsub    = mxsub;
+  webdata->mysub    = mysub;
   webdata->npex     = NPEX;
   webdata->npey     = NPEY;
+  webdata->mx       = mxsub * NPEX;
+  webdata->my       = mysub * NPEY;
   webdata->ns       = NUM_SPECIES;
   webdata->np       = NPREY;
-  webdata->dx       = AX / (MX - 1);
-  webdata->dy       = AY / (MY - 1);
+  webdata->dx       = AX / (webdata->mx - 1);
+  webdata->dy       = AY / (webdata->my - 1);
   webdata->thispe   = thispe;
   webdata->npes     = npes;
-  webdata->nsmxsub  = MXSUB * NUM_SPECIES;
-  webdata->nsmxsub2 = (MXSUB + 2) * NUM_SPECIES;
+  webdata->nsmxsub  = mxsub * NUM_SPECIES;
+  webdata->nsmxsub2 = (mxsub + 2) * NUM_SPECIES;
   webdata->comm     = comm;
-  webdata->n_local  = MXSUB * MYSUB * NUM_SPECIES;
+  webdata->n_local  = (sunindextype)mxsub * mysub * NUM_SPECIES;
 
   /* Set up the coefficients a and b plus others found in the equations. */
 
@@ -517,7 +589,7 @@ static void SetInitialProfiles(N_Vector cc, N_Vector cp, N_Vector id,
   ixsub = webdata->ixsub;
   jysub = webdata->jysub;
   mxsub = webdata->mxsub;
-  mysub = webdata->mxsub;
+  mysub = webdata->mysub;
   dx    = webdata->dx;
   dy    = webdata->dy;
   np    = webdata->np;
@@ -532,8 +604,8 @@ static void SetInitialProfiles(N_Vector cc, N_Vector cp, N_Vector id,
       xyfactor = 16. * xx * (1. - xx) * yy * (1. - yy);
       xyfactor *= xyfactor;
 
-      cxy  = IJ_Vptr(ccdata, ix, jy);
-      idxy = IJ_Vptr(iddata, ix, jy);
+      cxy  = IJ_Vptr(ccdata, ix, jy, webdata->nsmxsub);
+      idxy = IJ_Vptr(iddata, ix, jy, webdata->nsmxsub);
       for (is = 0; is < NUM_SPECIES; is++)
       {
         if (is < np)
@@ -562,7 +634,7 @@ static void SetInitialProfiles(N_Vector cc, N_Vector cp, N_Vector id,
   {
     for (ix = 0; ix < mxsub; ix++)
     {
-      cpxy = IJ_Vptr(cpdata, ix, jy);
+      cpxy = IJ_Vptr(cpdata, ix, jy, webdata->nsmxsub);
       for (is = np; is < NUM_SPECIES; is++) { cpxy[is] = ZERO; }
     }
   }
@@ -573,16 +645,16 @@ static void SetInitialProfiles(N_Vector cc, N_Vector cp, N_Vector id,
  * and table header
  */
 
-static void PrintHeader(sunindextype SystemSize, int maxl, sunindextype mudq,
-                        sunindextype mldq, sunindextype mukeep,
+static void PrintHeader(UserData webdata, sunindextype SystemSize, int maxl,
+                        sunindextype mudq, sunindextype mldq, sunindextype mukeep,
                         sunindextype mlkeep, sunrealtype rtol, sunrealtype atol)
 {
   printf("\nida_food_web_kry_bbd_p: Predator-prey DAE parallel example problem "
          "for IDA \n\n");
   printf("Number of species ns: %d", NUM_SPECIES);
-  printf("     Mesh dimensions: %d x %d", MX, MY);
+  printf("     Mesh dimensions: %d x %d", webdata->mx, webdata->my);
   printf("     Total system size: %ld\n", (long int)SystemSize);
-  printf("Subgrid dimensions: %d x %d", MXSUB, MYSUB);
+  printf("Subgrid dimensions: %d x %d", webdata->mxsub, webdata->mysub);
   printf("     Processor array: %d x %d\n", NPEX, NPEY);
 #if defined(SUNDIALS_EXTENDED_PRECISION)
   printf("Tolerance parameters:  rtol = %Lg   atol = %Lg\n", rtol, atol);
@@ -626,7 +698,7 @@ static void PrintOutput(void* ida_mem, N_Vector cc, sunrealtype tt,
   /* Send conc. at top right mesh point from PE npes-1 to PE 0. */
   if (thispe == npelast)
   {
-    ilast = NUM_SPECIES * MXSUB * MYSUB - 2;
+    ilast = NUM_SPECIES * webdata->mxsub * webdata->mysub - 2;
     if (npelast != 0)
     {
       MPI_Send(&cdata[ilast], 2, MPI_SUNREALTYPE, 0, 0, comm);
@@ -820,8 +892,8 @@ static int rescomm(sunindextype Nlocal, sunrealtype tt, N_Vector cc,
 {
   UserData webdata;
   sunscalartype* cdata;
-  sunrealtype *cext, buffer[2 * NUM_SPECIES * MYSUB];
-  int thispe, ixsub, jysub, nsmxsub, nsmysub;
+  sunrealtype *cext, *buffer;
+  int thispe, ixsub, jysub, mxsub, mysub, nsmxsub, nsmysub;
   MPI_Comm comm;
   MPI_Request request[4];
 
@@ -835,40 +907,45 @@ static int rescomm(sunindextype Nlocal, sunrealtype tt, N_Vector cc,
 
   ixsub   = webdata->ixsub;
   jysub   = webdata->jysub;
+  mxsub   = webdata->mxsub;
+  mysub   = webdata->mysub;
   cext    = webdata->cext;
+  buffer  = webdata->buffer;
   nsmxsub = webdata->nsmxsub;
-  nsmysub = (webdata->ns) * (webdata->mysub);
+  nsmysub = (webdata->ns) * mysub;
 
   /* Start receiving boundary data from neighboring PEs. */
 
-  BRecvPost(comm, request, thispe, ixsub, jysub, nsmxsub, nsmysub, cext, buffer);
+  BRecvPost(comm, request, thispe, ixsub, jysub, mxsub, mysub, nsmxsub, nsmysub,
+            cext, buffer);
 
   /* Send data from boundary of local grid to neighboring PEs. */
 
-  BSend(comm, thispe, ixsub, jysub, nsmxsub, nsmysub, cdata);
+  BSend(comm, thispe, ixsub, jysub, mxsub, mysub, nsmxsub, nsmysub, cdata,
+        webdata->bufleft, webdata->bufright);
 
   /* Finish receiving boundary data from neighboring PEs. */
 
-  BRecvWait(request, ixsub, jysub, nsmxsub, cext, buffer);
+  BRecvWait(request, ixsub, jysub, mysub, nsmxsub, cext, buffer);
 
   return (0);
 }
 
 /*
  * BRecvPost: Start receiving boundary data from neighboring PEs.
- * (1) buffer should be able to hold 2*NUM_SPECIES*MYSUB sunrealtype entries,
+ * (1) buffer should be able to hold 2*NUM_SPECIES*mysub sunrealtype entries,
  *     should be passed to both the BRecvPost and BRecvWait functions, and
  *     should not be manipulated between the two calls.
  * (2) request should have 4 entries, and is also passed in both calls.
  */
 
 static void BRecvPost(MPI_Comm comm, MPI_Request request[], int my_pe,
-                      int ixsub, int jysub, int dsizex, int dsizey,
-                      sunrealtype cext[], sunrealtype buffer[])
+                      int ixsub, int jysub, int mxsub, int mysub, int dsizex,
+                      int dsizey, sunrealtype cext[], sunrealtype buffer[])
 {
   int offsetce;
   /* Have bufleft and bufright use the same buffer. */
-  sunrealtype *bufleft = buffer, *bufright = buffer + NUM_SPECIES * MYSUB;
+  sunrealtype *bufleft = buffer, *bufright = buffer + NUM_SPECIES * mysub;
 
   /* If jysub > 0, receive data for bottom x-line of cext. */
   if (jysub != 0)
@@ -880,7 +957,7 @@ static void BRecvPost(MPI_Comm comm, MPI_Request request[], int my_pe,
   /* If jysub < NPEY-1, receive data for top x-line of cext. */
   if (jysub != NPEY - 1)
   {
-    offsetce = NUM_SPECIES * (1 + (MYSUB + 1) * (MXSUB + 2));
+    offsetce = NUM_SPECIES * (1 + (mysub + 1) * (mxsub + 2));
     MPI_Irecv(&cext[offsetce], dsizex, MPI_SUNREALTYPE, my_pe + NPEX, 0, comm,
               &request[1]);
   }
@@ -902,18 +979,18 @@ static void BRecvPost(MPI_Comm comm, MPI_Request request[], int my_pe,
 
 /*
  * BRecvWait: Finish receiving boundary data from neighboring PEs.
- * (1) buffer should be able to hold 2*NUM_SPECIES*MYSUB sunrealtype entries,
+ * (1) buffer should be able to hold 2*NUM_SPECIES*mysub sunrealtype entries,
  *     should be passed to both the BRecvPost and BRecvWait functions, and
  *     should not be manipulated between the two calls.
  * (2) request should have 4 entries, and is also passed in both calls.
  */
 
-static void BRecvWait(MPI_Request request[], int ixsub, int jysub, int dsizex,
-                      sunrealtype cext[], sunrealtype buffer[])
+static void BRecvWait(MPI_Request request[], int ixsub, int jysub, int mysub,
+                      int dsizex, sunrealtype cext[], sunrealtype buffer[])
 {
   int i;
   int ly, dsizex2, offsetce, offsetbuf;
-  sunrealtype *bufleft = buffer, *bufright = buffer + NUM_SPECIES * MYSUB;
+  sunrealtype *bufleft = buffer, *bufright = buffer + NUM_SPECIES * mysub;
   MPI_Status status;
 
   dsizex2 = dsizex + 2 * NUM_SPECIES;
@@ -930,7 +1007,7 @@ static void BRecvWait(MPI_Request request[], int ixsub, int jysub, int dsizex,
     MPI_Wait(&request[2], &status);
 
     /* Copy the buffer to cext */
-    for (ly = 0; ly < MYSUB; ly++)
+    for (ly = 0; ly < mysub; ly++)
     {
       offsetbuf = ly * NUM_SPECIES;
       offsetce  = (ly + 1) * dsizex2;
@@ -947,7 +1024,7 @@ static void BRecvWait(MPI_Request request[], int ixsub, int jysub, int dsizex,
     MPI_Wait(&request[3], &status);
 
     /* Copy the buffer to cext */
-    for (ly = 0; ly < MYSUB; ly++)
+    for (ly = 0; ly < mysub; ly++)
     {
       offsetbuf = ly * NUM_SPECIES;
       offsetce  = (ly + 2) * dsizex2 - NUM_SPECIES;
@@ -965,12 +1042,12 @@ static void BRecvWait(MPI_Request request[], int ixsub, int jysub, int dsizex,
  * to the appropriate neighbor PEs.
  */
 
-static void BSend(MPI_Comm comm, int my_pe, int ixsub, int jysub, int dsizex,
-                  int dsizey, sunrealtype cdata[])
+static void BSend(MPI_Comm comm, int my_pe, int ixsub, int jysub, int mxsub,
+                  int mysub, int dsizex, int dsizey, sunrealtype cdata[],
+                  sunrealtype bufleft[], sunrealtype bufright[])
 {
   int i;
   int ly, offsetc, offsetbuf;
-  sunrealtype bufleft[NUM_SPECIES * MYSUB], bufright[NUM_SPECIES * MYSUB];
 
   /* If jysub > 0, send data from bottom x-line of cc. */
 
@@ -983,7 +1060,7 @@ static void BSend(MPI_Comm comm, int my_pe, int ixsub, int jysub, int dsizex,
 
   if (jysub != NPEY - 1)
   {
-    offsetc = (MYSUB - 1) * dsizex;
+    offsetc = (mysub - 1) * dsizex;
     MPI_Send(&cdata[offsetc], dsizex, MPI_SUNREALTYPE, my_pe + NPEX, 0, comm);
   }
 
@@ -991,7 +1068,7 @@ static void BSend(MPI_Comm comm, int my_pe, int ixsub, int jysub, int dsizex,
 
   if (ixsub != 0)
   {
-    for (ly = 0; ly < MYSUB; ly++)
+    for (ly = 0; ly < mysub; ly++)
     {
       offsetbuf = ly * NUM_SPECIES;
       offsetc   = ly * dsizex;
@@ -1007,10 +1084,10 @@ static void BSend(MPI_Comm comm, int my_pe, int ixsub, int jysub, int dsizex,
 
   if (ixsub != NPEX - 1)
   {
-    for (ly = 0; ly < MYSUB; ly++)
+    for (ly = 0; ly < mysub; ly++)
     {
       offsetbuf = ly * NUM_SPECIES;
-      offsetc   = offsetbuf * MXSUB + (MXSUB - 1) * NUM_SPECIES;
+      offsetc   = offsetbuf * mxsub + (mxsub - 1) * NUM_SPECIES;
       for (i = 0; i < NUM_SPECIES; i++)
       {
         bufright[offsetbuf + i] = cdata[offsetc + i];
@@ -1067,10 +1144,10 @@ static int reslocal(sunindextype Nlocal, sunrealtype tt, N_Vector cc,
 
   /* Get data pointers, subgrid data, array sizes, work array cext. */
 
-  cdata = N_VGetArrayPointer(cc);
+  cdata                    = N_VGetArrayPointer(cc);
   sunscalartype* ratesdata = N_VGetArrayPointer(rates);
-  sunscalartype* resdata = N_VGetArrayPointer(rr);
-  sunscalartype* cpdata = N_VGetArrayPointer(cp);
+  sunscalartype* resdata   = N_VGetArrayPointer(rr);
+  sunscalartype* cpdata    = N_VGetArrayPointer(cp);
 
   /* Copy local segment of cc vector into the working extended array cext. */
 
@@ -1138,11 +1215,11 @@ static int reslocal(sunindextype Nlocal, sunrealtype tt, N_Vector cc,
       locce = ylocce + (ix + 1) * NUM_SPECIES;
       xx    = (ix + ixsub * mxsub) * dx;
 
-      ratesxy = IJ_Vptr(ratesdata, ix, jy);
+      ratesxy = IJ_Vptr(ratesdata, ix, jy, nsmxsub);
       WebRates(xx, yy, &(cext[locce]), ratesxy, webdata);
 
-      resxy = IJ_Vptr(resdata, ix, jy);
-      cpxy  = IJ_Vptr(cpdata, ix, jy);
+      resxy = IJ_Vptr(resdata, ix, jy, nsmxsub);
+      cpxy  = IJ_Vptr(cpdata, ix, jy, nsmxsub);
 
       for (is = 0; is < NUM_SPECIES; is++)
       {
@@ -1156,7 +1233,10 @@ static int reslocal(sunindextype Nlocal, sunrealtype tt, N_Vector cc,
                   ratesxy[is];
 
         if (is < np) { resxy[is] = cpxy[is] - rhs[is]; }
-        else { resxy[is] = -rhs[is]; }
+        else
+        {
+          resxy[is] = -rhs[is];
+        }
       }
     }
   }

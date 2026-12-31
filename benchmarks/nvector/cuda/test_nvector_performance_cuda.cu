@@ -45,7 +45,7 @@ __global__ void ClearCacheKernel(sunindextype N, sunrealtype* data,
 {
   __shared__ sunrealtype shared[256];
 
-  int sharedidx = blockIdx.x;
+  int sharedidx = threadIdx.x;
   int tid       = blockIdx.x * blockDim.x + threadIdx.x;
 
   sunrealtype tmp = 0;
@@ -57,16 +57,16 @@ __global__ void ClearCacheKernel(sunindextype N, sunrealtype* data,
   shared[sharedidx] = tmp;
   __syncthreads();
 
-  /* assues blockDim is a power of 2 */
+  /* assumes blockDim is a power of 2 */
   int i = blockDim.x / 2;
   while (i != 0)
   {
-    if (sharedidx < i) shared[sharedidx] += shared[sharedidx + i];
+    if (sharedidx < i) { shared[sharedidx] += shared[sharedidx + i]; }
     __syncthreads();
     i /= 2;
   }
 
-  if (sharedidx == 0) out[sharedidx] = shared[0];
+  if (sharedidx == 0) { out[blockIdx.x] = shared[0]; }
 }
 
 /* ----------------------------------------------------------------------

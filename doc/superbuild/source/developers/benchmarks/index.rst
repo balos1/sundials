@@ -84,6 +84,58 @@ the following CMake options.
 
       Replaces the deprecated option ``SUNDIALS_BENCHMARK_NUM_GPUS``
 
+.. cmakeoption:: SUNDIALS_ENABLE_BENCHMARKS_SUNMATRIX
+
+   Enable the Tier 1 ``SUNMatrix`` microbenchmarks
+
+   Default: ``ON``
+
+   .. versionadded:: x.y.z
+
+.. cmakeoption:: SUNDIALS_ENABLE_BENCHMARKS_SUNLINSOL
+
+   Enable the Tier 1 ``SUNLinearSolver`` microbenchmarks (CPU and GPU Krylov)
+
+   Default: ``ON``
+
+   .. versionadded:: x.y.z
+
+.. cmakeoption:: SUNDIALS_ENABLE_BENCHMARKS_SUNNONLINSOL
+
+   Enable the Tier 1 ``SUNNonlinearSolver`` microbenchmarks
+
+   Default: ``ON``
+
+   .. versionadded:: x.y.z
+
+.. cmakeoption:: SUNDIALS_ENABLE_BENCHMARKS_SUNDOMEIGEST
+
+   Enable the Tier 1 ``SUNDomEigEstimator`` microbenchmarks
+
+   Default: ``ON``
+
+   .. versionadded:: x.y.z
+
+.. cmakeoption:: SUNDIALS_ENABLE_BENCHMARKS_PACKAGES
+
+   Build the 32 repurposed package example benchmarks (``bench_ex_*``) covering
+   all 6 native integrator/nonlinear solver packages and all 7 ARKODE steppers
+
+   Default: ``ON``
+
+   .. versionadded:: x.y.z
+
+.. cmakeoption:: SUNDIALS_BENCHMARKS_GBENCH_URL
+
+   Optional URL or local archive path overriding the ``google/benchmark``
+   isolated sub-build fallback used when ``find_package(benchmark CONFIG)`` is
+   not available (``SUNDIALS_BENCHMARKS_GBENCH_SOURCE_DIR`` overrides with an
+   extracted source tree)
+
+   Default: ``google/benchmark`` v1.9.4 release tarball
+
+   .. versionadded:: x.y.z
+
 The following sections describe the SUNDIALS performance benchmark problems.
 
 .. toctree::
@@ -91,3 +143,6 @@ The following sections describe the SUNDIALS performance benchmark problems.
 
    advection_reaction.rst
    diffusion.rst
+   microbenchmarks.rst
+   arkstep.rst
+   performance_gate.rst

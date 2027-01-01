@@ -146,6 +146,13 @@ else
     export SUNDIALS_FMOD_INTERFACE=OFF
 fi
 
+# Complex Fortran interfaces must be regenerated with SWIG. The check-swig
+# workflow builds and tests them; do not enable the real checked-in interfaces
+# in the general complex test matrix.
+if [ "${SUNDIALS_SCALAR_TYPE}" == "complex" ]; then
+    export SUNDIALS_FMOD_INTERFACE=OFF
+fi
+
 # Sundials benchmarks
 export SUNDIALS_BENCHMARKS=ON
 
@@ -363,4 +370,107 @@ if [ "$SUNDIALS_PRECISION" == "double" ] && [ "$SUNDIALS_INDEX_SIZE" == "32" ]; 
 else
     export SUNDIALS_XBRAID=OFF
     unset XBRAID_ROOT
+fi
+
+# ------------------------------------------------------------------------------
+# Complex scalar type TPL support
+# ------------------------------------------------------------------------------
+
+# Only a subset of TPLs support complex scalars. Override the real-scalar TPL
+# settings above when complex scalars and TPLs are both enabled.
+if [ "${SUNDIALS_TPLS}" == "ON" ] && [ "${SUNDIALS_SCALAR_TYPE}" == "complex" ]; then
+
+    # LAPACK / BLAS
+    if [ "$SUNDIALS_PRECISION" != "extended" ]; then
+        export SUNDIALS_LAPACK=ON
+        export LAPACK_ROOT=/opt/view
+        export BLAS_LIBRARIES="${LAPACK_ROOT}/lib/libopenblas.so"
+        export LAPACK_LIBRARIES="${LAPACK_ROOT}/lib/libopenblas.so"
+    else
+        export SUNDIALS_LAPACK=OFF
+        unset LAPACK_ROOT
+        unset BLAS_LIBRARIES
+        unset LAPACK_LIBRARIES
+    fi
+
+    # Kokkos NVECTOR is supported, but KokkosKernels matrices and linear
+    # solvers are not. Enable Kokkos only when it is available.
+    _kokkos_root="${KOKKOS_ROOT:-/opt/view}"
+    if [ -f "${_kokkos_root}/lib/cmake/Kokkos/KokkosConfig.cmake" ] ||
+        [ -f "${_kokkos_root}/lib64/cmake/Kokkos/KokkosConfig.cmake" ]; then
+        export SUNDIALS_KOKKOS=ON
+        export KOKKOS_ROOT="${_kokkos_root}"
+    else
+        export SUNDIALS_KOKKOS=OFF
+        unset KOKKOS_ROOT
+    fi
+    unset _kokkos_root
+
+    # NVECTOR_KOKKOS defaults to ON when Kokkos is enabled. KokkosKernels and
+    # its matrix/solver modules do not support complex scalars.
+    export SUNDIALS_KOKKOS_KERNELS=OFF
+    unset KOKKOS_KERNELS_ROOT
+
+    # Unsupported TPLs
+    export SUNDIALS_KLU=OFF
+    unset SUITE_SPARSE_ROOT
+    unset SUITE_SPARSE_INCLUDE_DIR
+    unset SUITE_SPARSE_LIBRARY_DIR
+
+    export SUNDIALS_SUPERLU_MT=OFF
+    unset SUPERLU_MT_ROOT
+    unset SUPERLU_MT_INCLUDE_DIR
+    unset SUPERLU_MT_LIBRARY_DIR
+    unset SUPERLU_MT_LIBRARIES
+    unset SUPERLU_MT_THREAD_TYPE
+
+    export SUNDIALS_SUPERLU_DIST=OFF
+    unset SUPERLU_DIST_ROOT
+    unset SUPERLU_DIST_INCLUDE_DIR
+    unset SUPERLU_DIST_LIBRARY_DIR
+    unset SUPERLU_DIST_LIBRARIES
+    unset SUPERLU_DIST_OPENMP
+
+    export SUNDIALS_MAGMA=OFF
+    unset MAGMA_ROOT
+    unset MAGMA_BACKENDS
+    unset MAGAMA_BACKENDS
+
+    # oneMKL has no test-harness environment switch and defaults to OFF.
+    unset ONEMKL_DIR
+
+    export SUNDIALS_GINKGO=OFF
+    unset GINKGO_ROOT
+    unset GINKGO_BACKENDS
+    unset SUNDIALS_GINKGO_BACKENDS
+
+    export SUNDIALS_HYPRE=OFF
+    unset HYPRE_ROOT
+    unset HYPRE_INCLUDE_DIR
+    unset HYPRE_LIBRARY_DIR
+
+    export SUNDIALS_PETSC=OFF
+    unset PETSC_ROOT
+
+    export SUNDIALS_TRILINOS=OFF
+    unset TRILINOS_ROOT
+
+    export SUNDIALS_RAJA=OFF
+    unset RAJA_ROOT
+    unset RAJA_BACKENDS
+    unset SUNDIALS_RAJA_BACKENDS
+    unset camp_ROOT
+
+    export SUNDIALS_XBRAID=OFF
+    unset XBRAID_ROOT
+
+    # Disabling these backends also disables their dependent NVECTOR and
+    # matrix modules (CUDA, HIP, SYCL, and RAJA).
+    export SUNDIALS_CUDA=OFF
+    export SUNDIALS_HIP=OFF
+    export SUNDIALS_SYCL=OFF
+    export SUNDIALS_FUSED_KERNELS=OFF
+
+    # The TPL switches above also disable their dependent matrix, linear
+    # solver, NVECTOR, and nonlinear solver modules.
 fi

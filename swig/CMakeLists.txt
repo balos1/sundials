@@ -33,11 +33,34 @@ endif()
 find_program(SWIG_EXECUTABLE NAMES swig REQUIRED)
 message(STATUS "Using SWIG executable: ${SWIG_EXECUTABLE}")
 
-get_filename_component(SUNDIALS_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
+get_filename_component(SUNDIALS_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.." REALPATH)
 
 set(SUNDIALS_SWIG_INCLUDE_DIR
     "${SUNDIALS_ROOT}/include"
     CACHE PATH "SUNDIALS include directory passed to SWIG")
+
+# Generate into the build tree by default so real and complex builds can share a
+# source checkout without overwriting each other's Fortran interfaces. Set this
+# to ${SUNDIALS_ROOT} when intentionally regenerating the checked-in bindings.
+set(SUNDIALS_SWIG_OUTPUT_ROOT
+    "${CMAKE_BINARY_DIR}/swig-generated"
+    CACHE PATH "Root directory for generated SWIG interfaces")
+
+# Canonicalize both roots before comparing or writing paths. This prevents an
+# alias such as "${SUNDIALS_ROOT}/swig/.." from being mistaken for a separate
+# output directory when it actually resolves to the source tree.
+get_filename_component(
+  _sundials_swig_output_root "${SUNDIALS_SWIG_OUTPUT_ROOT}" ABSOLUTE
+  BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+file(MAKE_DIRECTORY "${_sundials_swig_output_root}")
+get_filename_component(
+  _sundials_swig_output_root "${_sundials_swig_output_root}" REALPATH)
+set(SUNDIALS_SWIG_OUTPUT_ROOT "${_sundials_swig_output_root}")
+
+# Make the selected output root available to the Fortran module CMake files.
+set(SUNDIALS_SWIG_GENERATED_ROOT
+    "${SUNDIALS_SWIG_OUTPUT_ROOT}"
+    CACHE INTERNAL "Root directory for generated SWIG interfaces" FORCE)
 
 # this list is "<path to swig file>|output path|output name"
 set(SUNDIALS_SWIG_INTERFACE_SPECS
@@ -111,6 +134,7 @@ function(sundials_add_swig_targets int_size scalar_type swig_types_file
          targets_var generated_var)
   set(swig_targets)
   set(generated_files)
+  set(swig_module_keys)
 
   foreach(spec IN LISTS SUNDIALS_SWIG_INTERFACE_SPECS)
     string(REPLACE "|" ";" fields "${spec}")
@@ -119,29 +143,72 @@ function(sundials_add_swig_targets int_size scalar_type swig_types_file
     list(GET fields 2 output_name)
 
     set(interface_file "${CMAKE_CURRENT_SOURCE_DIR}/${interface_rel}")
-    set(output_dir "${SUNDIALS_ROOT}/${output_rel}/fmod_int${int_size}")
+    get_filename_component(
+      source_fmod_dir
+      "${SUNDIALS_ROOT}/${output_rel}/fmod_int${int_size}" REALPATH)
+    set(_swig_output_dir
+        "${SUNDIALS_SWIG_OUTPUT_ROOT}/${output_rel}/fmod_int${int_size}")
+    file(MAKE_DIRECTORY "${_swig_output_dir}")
+    get_filename_component(output_dir "${_swig_output_dir}" REALPATH)
     set(output_c "${output_dir}/${output_name}.c")
     set(output_f90 "${output_dir}/${output_name}.f90")
     set(target_name "sundials_swig_${output_name}")
+
+    # Collect generated files by module. A module's CMakeLists may compile
+    # several generated interfaces, so all of them must be marked GENERATED
+    # before the module directory is added.
+    if(NOT SUNDIALS_SWIG_STANDALONE
+       AND NOT "${output_dir}" STREQUAL "${source_fmod_dir}"
+       AND EXISTS "${source_fmod_dir}/CMakeLists.txt")
+      string(MD5 module_key "${source_fmod_dir}")
+      if(NOT DEFINED swig_module_source_${module_key})
+        set(swig_module_source_${module_key} "${source_fmod_dir}")
+        set(swig_module_output_${module_key} "${output_dir}")
+        set(swig_module_files_${module_key})
+        list(APPEND swig_module_keys ${module_key})
+      endif()
+      list(APPEND swig_module_files_${module_key} "${output_c}"
+           "${output_f90}")
+    endif()
 
     add_custom_target(
       ${target_name}
       COMMAND
         ${CMAKE_COMMAND} -E make_directory ${output_dir}
       COMMAND
-        ${SWIG_EXECUTABLE} -fortran -outdir ${output_dir} -o
-        ${output_c} -I${SUNDIALS_SWIG_INCLUDE_DIR}
+        ${SWIG_EXECUTABLE} -fortran
+        -DGENERATE_INT${int_size}
+        -DSUNDIALS_SCALAR_TYPE_${scalar_type}
+        -DSUNDIALS_INT${int_size}_T
+        -outdir ${output_dir} -o ${output_c}
+        -I${SUNDIALS_SWIG_INCLUDE_DIR}
         -I${CMAKE_CURRENT_BINARY_DIR}/sundials ${interface_file}
       BYPRODUCTS ${output_c} ${output_f90}
       DEPENDS ${swig_types_file}
               ${interface_file}
       WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
       COMMENT
-        "Generating ${output_name} with SWIG"
+        "Generating ${output_name} with SWIG (${scalar_type}, int${int_size})"
       VERBATIM)
 
     list(APPEND swig_targets ${target_name})
     list(APPEND generated_files ${output_c} ${output_f90})
+  endforeach()
+
+  # Write one wrapper CMakeLists per module. Each wrapper marks all generated
+  # sources in that module as GENERATED, then includes the source module file.
+  foreach(module_key IN LISTS swig_module_keys)
+    set(module_source "${swig_module_source_${module_key}}")
+    set(module_output "${swig_module_output_${module_key}}")
+    file(WRITE "${module_output}/CMakeLists.txt"
+         "set_source_files_properties(\n")
+    foreach(generated_file IN LISTS swig_module_files_${module_key})
+      file(APPEND "${module_output}/CMakeLists.txt"
+           "  \"${generated_file}\"\n")
+    endforeach()
+    file(APPEND "${module_output}/CMakeLists.txt"
+         "  PROPERTIES GENERATED TRUE)\n"
+         "include(\"${module_source}/CMakeLists.txt\")\n")
   endforeach()
 
   set(${targets_var}

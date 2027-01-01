@@ -27,6 +27,12 @@ include_guard(GLOBAL)
 # Section 2: Check to make sure options are compatible
 # -----------------------------------------------------------------------------
 
+# Trilinos does not support complex arithmetic
+if(SUNDIALS_SCALAR_TYPE MATCHES "COMPLEX")
+  message(
+    FATAL_ERROR "Trilinos is not compatible with complex sunscalartype")
+endif()
+
 # -----------------------------------------------------------------------------
 # Section 3: Find the TPL
 # -----------------------------------------------------------------------------

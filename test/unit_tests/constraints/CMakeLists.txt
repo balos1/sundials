@@ -19,7 +19,40 @@
 set(unit_tests)
 
 if(SUNDIALS_SCALAR_TYPE MATCHES "COMPLEX")
-  message(STATUS "Constraints tests are not compatible with complex scalar type")
+  # Inequality constraints are a real-valued feature. Verify that each solver
+  # rejects them cleanly and that passing NULL still disables constraints.
+  set(complex_constraint_solvers)
+  foreach(pkg arkode cvode cvodes ida idas kinsol)
+    string(TOUPPER "${pkg}" pkg_upper)
+    if(SUNDIALS_ENABLE_${pkg_upper})
+      list(APPEND complex_constraint_solvers "${pkg}")
+    endif()
+  endforeach()
+
+  foreach(pkg IN LISTS complex_constraint_solvers)
+    string(TOUPPER "${pkg}" pkg_upper)
+    set(test_target "test_constraints_complex_${pkg}")
+
+    sundials_add_executable(${test_target} test_constraints_complex.c)
+    set_target_properties(${test_target} PROPERTIES FOLDER "unit_tests")
+
+    target_compile_definitions(${test_target}
+                               PRIVATE CONSTRAINTS_TEST_${pkg_upper})
+
+    target_include_directories(
+      ${test_target} PRIVATE ${CMAKE_SOURCE_DIR}/include
+                             ${CMAKE_SOURCE_DIR}/test/unit_tests)
+
+    target_link_libraries(${test_target} sundials_${pkg} sundials_nvecserial
+                          ${EXE_EXTRA_LINK_LIBS})
+
+    sundials_add_test(
+      ${test_target} ${test_target}
+      LABELS "constraints"
+      NO_DIFF)
+  endforeach()
+
+  message(STATUS "Added complex constraint rejection unit tests")
   return()
 endif()
 

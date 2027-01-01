@@ -56,26 +56,26 @@ typedef struct
   sunindextype ie;
   sunindextype js; // global y indices of this subdomain
   sunindextype je;
-  sunindextype nxl;    // local number of x grid points
-  sunindextype nyl;    // local number of y grid points
-  sunrealtype dx;      // x-directional mesh spacing
-  sunrealtype dy;      // y-directional mesh spacing
-  sunrealtype kx;      // x-directional diffusion coefficient
-  sunrealtype ky;      // y-directional diffusion coefficient
-  N_Vector h;          // heat source vector
-  N_Vector d;          // inverse of Jacobian diagonal
-  MPI_Comm comm;       // communicator object
-  int myid;            // MPI process ID
-  int nprocs;          // total number of MPI processes
-  bool HaveBdry[2][2]; // flags denoting if on physical boundary
-  sunrealtype* Erecv;  // receive buffers for neighbor exchange
-  sunrealtype* Wrecv;
-  sunrealtype* Nrecv;
-  sunrealtype* Srecv;
-  sunrealtype* Esend; // send buffers for neighbor exchange
-  sunrealtype* Wsend;
-  sunrealtype* Nsend;
-  sunrealtype* Ssend;
+  sunindextype nxl;     // local number of x grid points
+  sunindextype nyl;     // local number of y grid points
+  sunrealtype dx;       // x-directional mesh spacing
+  sunrealtype dy;       // y-directional mesh spacing
+  sunrealtype kx;       // x-directional diffusion coefficient
+  sunrealtype ky;       // y-directional diffusion coefficient
+  N_Vector h;           // heat source vector
+  N_Vector d;           // inverse of Jacobian diagonal
+  MPI_Comm comm;        // communicator object
+  int myid;             // MPI process ID
+  int nprocs;           // total number of MPI processes
+  bool HaveBdry[2][2];  // flags denoting if on physical boundary
+  sunscalartype* Erecv; // receive buffers for neighbor exchange
+  sunscalartype* Wrecv;
+  sunscalartype* Nrecv;
+  sunscalartype* Srecv;
+  sunscalartype* Esend; // send buffers for neighbor exchange
+  sunscalartype* Wsend;
+  sunscalartype* Nsend;
+  sunscalartype* Ssend;
 } UserData;
 
 // User-supplied Functions Called by the Solver
@@ -118,7 +118,7 @@ int main(int argc, char* argv[])
   sunrealtype rtol = SUN_RCONST(1.e-5); // relative and absolute tolerances
   sunrealtype atol = SUN_RCONST(1.e-10);
   UserData* udata  = NULL;
-  sunrealtype* data;
+  sunscalartype* data;
   sunindextype N, Ntot, i, j;
   int numfails;
   sunbooleantype linear;
@@ -520,7 +520,7 @@ static int f(sunrealtype t, N_Vector y, N_Vector ydot, void* user_data)
   sunrealtype ky   = udata->ky;
   sunrealtype dx   = udata->dx;
   sunrealtype dy   = udata->dy;
-  sunscalartype* Y   = N_VGetArrayPointer(y); // access data arrays
+  sunscalartype* Y = N_VGetArrayPointer(y); // access data arrays
   if (check_flag((void*)Y, "N_VGetArrayPointer", 0)) { return -1; }
   sunscalartype* Ydot = N_VGetArrayPointer(ydot);
   if (check_flag((void*)Ydot, "N_VGetArrayPointer", 0)) { return -1; }
@@ -636,11 +636,11 @@ static int f0(sunrealtype t, N_Vector y, N_Vector ydot, void* user_data)
 static int PSet(sunrealtype t, N_Vector y, N_Vector fy, sunbooleantype jok,
                 sunbooleantype* jcurPtr, sunrealtype gamma, void* user_data)
 {
-  UserData* udata   = (UserData*)user_data; // variable shortcuts
-  sunrealtype kx    = udata->kx;
-  sunrealtype ky    = udata->ky;
-  sunrealtype dx    = udata->dx;
-  sunrealtype dy    = udata->dy;
+  UserData* udata     = (UserData*)user_data; // variable shortcuts
+  sunrealtype kx      = udata->kx;
+  sunrealtype ky      = udata->ky;
+  sunrealtype dx      = udata->dx;
+  sunrealtype dy      = udata->dy;
   sunscalartype* diag = N_VGetArrayPointer(udata->d); // access data arrays
   if (check_flag((void*)diag, "N_VGetArrayPointer", 0)) { return -1; }
 
@@ -771,23 +771,23 @@ static int SetupDecomp(UserData* udata)
   udata->HaveBdry[1][1] = (udata->je == udata->ny - 1);
   if (!udata->HaveBdry[0][0])
   {
-    udata->Wrecv = new sunrealtype[udata->nyl];
-    udata->Wsend = new sunrealtype[udata->nyl];
+    udata->Wrecv = new sunscalartype[udata->nyl];
+    udata->Wsend = new sunscalartype[udata->nyl];
   }
   if (!udata->HaveBdry[0][1])
   {
-    udata->Erecv = new sunrealtype[udata->nyl];
-    udata->Esend = new sunrealtype[udata->nyl];
+    udata->Erecv = new sunscalartype[udata->nyl];
+    udata->Esend = new sunscalartype[udata->nyl];
   }
   if (!udata->HaveBdry[1][0])
   {
-    udata->Srecv = new sunrealtype[udata->nxl];
-    udata->Ssend = new sunrealtype[udata->nxl];
+    udata->Srecv = new sunscalartype[udata->nxl];
+    udata->Ssend = new sunscalartype[udata->nxl];
   }
   if (!udata->HaveBdry[1][1])
   {
-    udata->Nrecv = new sunrealtype[udata->nxl];
-    udata->Nsend = new sunrealtype[udata->nxl];
+    udata->Nrecv = new sunscalartype[udata->nxl];
+    udata->Nsend = new sunscalartype[udata->nxl];
   }
 
   return 0; // return with success flag
@@ -863,7 +863,7 @@ static int Exchange(N_Vector y, UserData* udata)
   // open Irecv buffers
   if (!udata->HaveBdry[0][0])
   {
-    ierr = MPI_Irecv(udata->Wrecv, (int)udata->nyl, MPI_SUNREALTYPE, ipW,
+    ierr = MPI_Irecv(udata->Wrecv, (int)udata->nyl, MPI_SUNSCALARTYPE, ipW,
                      MPI_ANY_TAG, udata->comm, &reqRW);
     if (ierr != MPI_SUCCESS)
     {
@@ -873,7 +873,7 @@ static int Exchange(N_Vector y, UserData* udata)
   }
   if (!udata->HaveBdry[0][1])
   {
-    ierr = MPI_Irecv(udata->Erecv, (int)udata->nyl, MPI_SUNREALTYPE, ipE,
+    ierr = MPI_Irecv(udata->Erecv, (int)udata->nyl, MPI_SUNSCALARTYPE, ipE,
                      MPI_ANY_TAG, udata->comm, &reqRE);
     if (ierr != MPI_SUCCESS)
     {
@@ -883,7 +883,7 @@ static int Exchange(N_Vector y, UserData* udata)
   }
   if (!udata->HaveBdry[1][0])
   {
-    ierr = MPI_Irecv(udata->Srecv, (int)udata->nxl, MPI_SUNREALTYPE, ipS,
+    ierr = MPI_Irecv(udata->Srecv, (int)udata->nxl, MPI_SUNSCALARTYPE, ipS,
                      MPI_ANY_TAG, udata->comm, &reqRS);
     if (ierr != MPI_SUCCESS)
     {
@@ -893,7 +893,7 @@ static int Exchange(N_Vector y, UserData* udata)
   }
   if (!udata->HaveBdry[1][1])
   {
-    ierr = MPI_Irecv(udata->Nrecv, (int)udata->nxl, MPI_SUNREALTYPE, ipN,
+    ierr = MPI_Irecv(udata->Nrecv, (int)udata->nxl, MPI_SUNSCALARTYPE, ipN,
                      MPI_ANY_TAG, udata->comm, &reqRN);
     if (ierr != MPI_SUCCESS)
     {
@@ -906,7 +906,7 @@ static int Exchange(N_Vector y, UserData* udata)
   if (!udata->HaveBdry[0][0])
   {
     for (i = 0; i < nyl; i++) { udata->Wsend[i] = Y[IDX(0, i, nxl)]; }
-    ierr = MPI_Isend(udata->Wsend, (int)udata->nyl, MPI_SUNREALTYPE, ipW, 0,
+    ierr = MPI_Isend(udata->Wsend, (int)udata->nyl, MPI_SUNSCALARTYPE, ipW, 0,
                      udata->comm, &reqSW);
     if (ierr != MPI_SUCCESS)
     {
@@ -917,7 +917,7 @@ static int Exchange(N_Vector y, UserData* udata)
   if (!udata->HaveBdry[0][1])
   {
     for (i = 0; i < nyl; i++) { udata->Esend[i] = Y[IDX(nxl - 1, i, nxl)]; }
-    ierr = MPI_Isend(udata->Esend, (int)udata->nyl, MPI_SUNREALTYPE, ipE, 1,
+    ierr = MPI_Isend(udata->Esend, (int)udata->nyl, MPI_SUNSCALARTYPE, ipE, 1,
                      udata->comm, &reqSE);
     if (ierr != MPI_SUCCESS)
     {
@@ -928,7 +928,7 @@ static int Exchange(N_Vector y, UserData* udata)
   if (!udata->HaveBdry[1][0])
   {
     for (i = 0; i < nxl; i++) { udata->Ssend[i] = Y[IDX(i, 0, nxl)]; }
-    ierr = MPI_Isend(udata->Ssend, (int)udata->nxl, MPI_SUNREALTYPE, ipS, 2,
+    ierr = MPI_Isend(udata->Ssend, (int)udata->nxl, MPI_SUNSCALARTYPE, ipS, 2,
                      udata->comm, &reqSS);
     if (ierr != MPI_SUCCESS)
     {
@@ -939,7 +939,7 @@ static int Exchange(N_Vector y, UserData* udata)
   if (!udata->HaveBdry[1][1])
   {
     for (i = 0; i < nxl; i++) { udata->Nsend[i] = Y[IDX(i, nyl - 1, nxl)]; }
-    ierr = MPI_Isend(udata->Nsend, (int)udata->nxl, MPI_SUNREALTYPE, ipN, 3,
+    ierr = MPI_Isend(udata->Nsend, (int)udata->nxl, MPI_SUNSCALARTYPE, ipN, 3,
                      udata->comm, &reqSN);
     if (ierr != MPI_SUCCESS)
     {

@@ -88,28 +88,27 @@ sunbooleantype SUNCCompareTol(suncomplextype a, suncomplextype b, sunrealtype to
 {
   sunrealtype diff;
   sunrealtype norm;
+  const sunrealtype ar = SUN_CREAL(a);
+  const sunrealtype ai = SUN_CIMAG(a);
+  const sunrealtype br = SUN_CREAL(b);
+  const sunrealtype bi = SUN_CIMAG(b);
 
   /* If a and b are exactly equal.
    * This also covers the case where a and b are both inf under IEEE 754.
    */
-  if (a == b) { return (SUNFALSE); }
+  if (ar == br && ai == bi) { return (SUNFALSE); }
 
   /* If a or b are NaN */
-  if (isnan(SUN_CREAL(a)) || isnan(SUN_CIMAG(a)) || isnan(SUN_CREAL(b)) ||
-      isnan(SUN_CIMAG(b)))
-  {
-    return (SUNTRUE);
-  }
+  if (isnan(ar) || isnan(ai) || isnan(br) || isnan(bi)) { return (SUNTRUE); }
 
   /* If one of a or b are Inf (since we handled both being inf above) */
-  if (isinf(SUN_CREAL(a)) || isinf(SUN_CIMAG(a)) || isinf(SUN_CREAL(b)) ||
-      isinf(SUN_CIMAG(b)))
-  {
-    return (SUNTRUE);
-  }
+  if (isinf(ar) || isinf(ai) || isinf(br) || isinf(bi)) { return (SUNTRUE); }
 
-  diff = SUNCabs(a - b);
-  norm = SUNMIN(SUNCabs(a + b), SUN_BIG_REAL);
+  /* Component-wise arithmetic keeps this valid for MSVC's structure-based C
+   * complex types. Construct the differences before taking their magnitudes
+   * so the same complex absolute value implementation is used. */
+  diff = SUNCabs(SUN_CCONST(ar - br, ai - bi));
+  norm = SUNMIN(SUNCabs(SUN_CCONST(ar + br, ai + bi)), SUN_BIG_REAL);
 
   /* When |a + b| is very small (less than 10*SUN_UNIT_ROUNDOFF) or zero, we use an
    * absolute difference:

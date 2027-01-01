@@ -22,7 +22,6 @@
 %fortranconst;
 
 %include <stdint.i>
-%include <complex.i>
 
 /* Define precision of SUNDIALS data type 'sunrealtype'
  * Depending on the precision level, one of the following

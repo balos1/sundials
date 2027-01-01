@@ -57,8 +57,8 @@ static void sundomeigest_SortEigenvaluesByMagnitude(sunscalartype* wr, int n);
 #define MAX_DQITERS 3
 #endif
 
-#define ZERO  SUN_CCONST(0.0, 0.0)
-#define ONE   SUN_CCONST(1.0, 0.0)
+#define ZERO  SUN_SCONST(0.0, 0.0)
+#define ONE   SUN_SCONST(1.0, 0.0)
 #define RZERO SUN_RCONST(0.0)
 #define RONE  SUN_RCONST(1.0)
 
@@ -290,7 +290,7 @@ SUNErrCode SUNDomEigEstimator_Initialize_Arnoldi(SUNDomEigEstimator DEE)
   sunindextype ldvr  = 1;
   sunindextype info  = 0;
   sunindextype lwork = -1;
-  sunscalartype work = SUN_CCONST(0.0, 0.0);
+  sunscalartype work = SUN_SCONST(0.0, 0.0);
   sunscalartype* A   = Arnoldi_CONTENT(DEE)->LAPACK_A;
   sunscalartype* wr  = Arnoldi_CONTENT(DEE)->LAPACK_wr;
 
@@ -524,10 +524,10 @@ SUNErrCode SUNDomEigEstimator_Estimate_Arnoldi(SUNDomEigEstimator DEE,
           elements i+1:N of LAPACK_wr and LAPACK_wi contain
           eigenvalues which have converged.
   */
-  sunindextype lda  = n;
-  sunindextype ldvl = n;
-  sunindextype ldvr = n;
-  sunindextype info = 0;
+  sunindextype lda   = n;
+  sunindextype ldvl  = n;
+  sunindextype ldvr  = n;
+  sunindextype info  = 0;
   sunindextype lwork = Arnoldi_CONTENT(DEE)->LAPACK_lwork;
 #if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
   xgeev_f77(&jobvl, &jobvr, &n, A, &lda, wr, NULL, &ldvl, NULL, &ldvr,
@@ -841,7 +841,7 @@ int dee_DQJtimes_Arnoldi(void* voidstarDEE, N_Vector v, N_Vector Jv)
   sunrealtype sq1norm = N_VL1Norm(v);
   sunrealtype sign    = (SUN_REAL(ydotv) >= RZERO) ? RONE : -RONE;
   sunrealtype sqrteps = SUNRsqrt(SUN_UNIT_ROUNDOFF);
-  sig = sign * sqrteps * SUNMAX(SUNabs(ydotv), sq1norm) / vdotv;
+  sig                 = sign * sqrteps * SUNMAX(SUNabs(ydotv), sq1norm) / vdotv;
 
   for (iter = 0; iter < MAX_DQITERS; iter++)
   {

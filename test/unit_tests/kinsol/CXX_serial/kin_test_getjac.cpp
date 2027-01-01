@@ -317,11 +317,12 @@ int main(int argc, char* argv[])
   for (sunindextype i = 0; i < ldata; i++)
   {
     std::cout << std::setw(8) << std::right << i << std::setw(25) << std::right
-              << Jdq_data[i] << std::setw(25) << std::right << Jtrue_data[i]
+              << SUN_REAL(Jdq_data[i]) << std::setw(25) << std::right
+              << SUN_REAL(Jtrue_data[i]) << std::setw(25) << std::right
+              << std::abs(SUN_REAL(Jdq_data[i]) - SUN_REAL(Jtrue_data[i]))
               << std::setw(25) << std::right
-              << std::abs(Jdq_data[i] - Jtrue_data[i]) << std::setw(25)
-              << std::right
-              << std::abs(Jdq_data[i] - Jtrue_data[i]) / Jtrue_data[i]
+              << std::abs(SUN_REAL(Jdq_data[i]) - SUN_REAL(Jtrue_data[i])) /
+                   SUN_REAL(Jtrue_data[i])
               << std::endl;
     result += SUNRCompareTol(SUN_REAL(Jdq_data[i]), SUN_REAL(Jtrue_data[i]), tol);
     result += SUNRCompareTol(SUN_IMAG(Jdq_data[i]), SUN_IMAG(Jtrue_data[i]), tol);

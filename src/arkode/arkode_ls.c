@@ -2756,8 +2756,8 @@ int arkLsSparseDQJac(sunrealtype t, N_Vector y, N_Vector fy, SUNMatrix Jac,
 {
   N_Vector ftemp, ytemp;
   sunrealtype fnorm, minInc, inc, inc_inv, srur, conj;
-  sunrealtype *data, *ewt_data, *fy_data, *ftemp_data, *y_data, *ytemp_data;
-  sunrealtype* cns_data;
+  sunscalartype *data, *ewt_data, *fy_data, *ftemp_data, *y_data, *ytemp_data;
+  sunscalartype* cns_data;
   sunindextype *colptrs, *rowvals, *groupptr, *groupcols;
   sunindextype group, j, k, p, N, M, nnz, ngroups;
   SUNErrCode err;
@@ -2872,19 +2872,19 @@ int arkLsSparseDQJac(sunrealtype t, N_Vector y, N_Vector fy, SUNMatrix Jac,
     {
       j = groupcols[p];
 
-      inc = SUNMAX(srur * SUNRabs(y_data[j]), minInc / ewt_data[j]);
+      inc = SUNMAX(srur * SUNabs(y_data[j]), minInc / SUN_REAL(ewt_data[j]));
 
       /* Adjust sign(inc) if y_j has an inequality constraint. */
       if (ark_mem->constraints)
       {
-        conj = cns_data[j];
+        conj = SUN_REAL(cns_data[j]);
         if (SUNRabs(conj) == ONE)
         {
-          if ((ytemp_data[j] + inc) * conj < ZERO) { inc = -inc; }
+          if ((SUN_REAL(ytemp_data[j]) + inc) * conj < ZERO) { inc = -inc; }
         }
         else if (SUNRabs(conj) == TWO)
         {
-          if ((ytemp_data[j] + inc) * conj <= ZERO) { inc = -inc; }
+          if ((SUN_REAL(ytemp_data[j]) + inc) * conj <= ZERO) { inc = -inc; }
         }
       }
 
@@ -2914,19 +2914,19 @@ int arkLsSparseDQJac(sunrealtype t, N_Vector y, N_Vector fy, SUNMatrix Jac,
          only on y_data[j], ewt_data[j], and minInc, and ytemp_data[j] has just
          been restored to y_data[j], so this reproduces the increment that was
          actually applied without requiring an extra work vector. */
-      inc = SUNMAX(srur * SUNRabs(y_data[j]), minInc / ewt_data[j]);
+      inc = SUNMAX(srur * SUNabs(y_data[j]), minInc / SUN_REAL(ewt_data[j]));
 
       /* Adjust sign(inc) as before. */
       if (ark_mem->constraints)
       {
-        conj = cns_data[j];
+        conj = SUN_REAL(cns_data[j]);
         if (SUNRabs(conj) == ONE)
         {
-          if ((ytemp_data[j] + inc) * conj < ZERO) { inc = -inc; }
+          if ((SUN_REAL(ytemp_data[j]) + inc) * conj < ZERO) { inc = -inc; }
         }
         else if (SUNRabs(conj) == TWO)
         {
-          if ((ytemp_data[j] + inc) * conj <= ZERO) { inc = -inc; }
+          if ((SUN_REAL(ytemp_data[j]) + inc) * conj <= ZERO) { inc = -inc; }
         }
       }
 

@@ -21,7 +21,9 @@
 // By default, wrap all constants as native fortran PARAMETERs
 %fortranconst;
 
+#ifdef SUNDIALS_SCALAR_TYPE_COMPLEX
 %include <complex.i>
+#endif
 
 // Inform SWIG of the SUNDIALS_EXPORT macro
 #define SUNDIALS_EXPORT
@@ -59,7 +61,13 @@
 // Treat sunrealtype* as an array of configured double-precision reals
 %apply double[] { sunrealtype* };
 
-%apply double complex[] { sunscalartype* }; 
+// Match the configured scalar type. The C complex typemaps are provided by
+// complex.i, which is included above.
+#ifdef SUNDIALS_SCALAR_TYPE_COMPLEX
+%apply double complex[] { sunscalartype* };
+#else
+%apply double[] { sunscalartype* };
+#endif
 
 #ifdef GENERATE_INT32
 %apply int[] { sunindextype* };

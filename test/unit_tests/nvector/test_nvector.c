@@ -1405,7 +1405,7 @@ int Test_N_VDotProd(N_Vector X, N_Vector Y, sunindextype local_length, int myid)
   /* fill vector data */
 #if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
   N_VConst(ONE + SUN_I, X);
-  N_VConst((ONE + SUN_I) * HALF, Y);
+  N_VConst(ONE - SUN_I, Y);
 #else
   N_VConst(TWO, X);
   N_VConst(HALF, Y);
@@ -1416,8 +1416,13 @@ int Test_N_VDotProd(N_Vector X, N_Vector Y, sunindextype local_length, int myid)
   sync_device(X);
   stop_time = get_time();
 
+#if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
+  /* The real API returns only the real part of conj(1+i)*(1-i)*N = -2i*N. */
+  failure = SUNRCompare(SUN_REAL(ans), ZERO);
+#else
   /* ans should equal global vector length */
   failure = SUNRCompare(SUN_REAL(ans), (sunscalartype)global_length);
+#endif
 
   if (failure)
   {
@@ -1425,6 +1430,20 @@ int Test_N_VDotProd(N_Vector X, N_Vector Y, sunindextype local_length, int myid)
     fails++;
   }
   else if (myid == 0) { printf("PASSED test -- N_VDotProd \n"); }
+
+#if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
+  /* Discriminate conj(x)*y from x*y: conj(1+i)*(1+i)*N = 2*N. */
+  N_VConst(ONE + SUN_I, X);
+  N_VConst(ONE + SUN_I, Y);
+  ans     = N_VDotProd(X, Y);
+  failure = SUNRCompare(SUN_REAL(ans), TWO * global_length);
+  if (failure)
+  {
+    printf(">>> FAILED test -- N_VDotProd conjugation, Proc %d \n", myid);
+    fails++;
+  }
+  else if (myid == 0) { printf("PASSED test -- N_VDotProd conjugation \n"); }
+#endif
 
   /* find max time across all processes */
   maxt = max_time(X, stop_time - start_time);
@@ -1437,9 +1456,9 @@ int Test_N_VDotProd(N_Vector X, N_Vector Y, sunindextype local_length, int myid)
  * N_VDotProdComplex Test
  * --------------------------------------------------------------------*/
 int Test_N_VDotProdComplex(N_Vector X, N_Vector Y, sunindextype local_length,
-                             int myid)
+                           int myid)
 {
-  int fails = 0, failure = 0;
+  int fails = 0, failure = 0, ierr = 0;
   double start_time, stop_time, maxt;
   sunindextype global_length;
   sunscalartype ans;
@@ -1450,19 +1469,27 @@ int Test_N_VDotProdComplex(N_Vector X, N_Vector Y, sunindextype local_length,
   /* fill vector data */
 #if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
   N_VConst(ONE + SUN_I, X);
-  N_VConst((ONE + SUN_I) * HALF, Y);
+  N_VConst(ONE - SUN_I, Y);
 #else
   N_VConst(TWO, X);
   N_VConst(HALF, Y);
 #endif
 
   start_time = get_time();
-  N_VDotProdComplex(X, Y, &ans);
+  ierr       = N_VDotProdComplex(X, Y, &ans);
   sync_device(X);
   stop_time = get_time();
 
+#if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
+  /* ans = conj(1+i)*(1-i)*global_length = -2i*global_length */
+  failure = (ierr != SUN_SUCCESS);
+  failure |= SUNRCompare(SUN_REAL(ans), ZERO);
+  failure |= SUNRCompare(SUN_IMAG(ans), -TWO * global_length);
+#else
   /* ans should equal global vector length */
-  failure = SUNRCompare(SUN_REAL(ans), (sunscalartype)global_length);
+  failure = (ierr != SUN_SUCCESS);
+  failure |= SUNRCompare(ans, (sunscalartype)global_length);
+#endif
 
   if (failure)
   {
@@ -1470,6 +1497,28 @@ int Test_N_VDotProdComplex(N_Vector X, N_Vector Y, sunindextype local_length,
     fails++;
   }
   else if (myid == 0) { printf("PASSED test -- N_VDotProdComplex \n"); }
+
+#if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
+  /* A missing complex operation must not silently discard imaginary data. */
+  {
+    SUNErrCode (*saved_dot)(N_Vector, N_Vector,
+                            sunscalartype*) = Y->ops->nvdotprodcomplex;
+    sunscalartype sentinel                  = -ONE;
+
+    Y->ops->nvdotprodcomplex = NULL;
+    ierr                     = N_VDotProdComplex(X, Y, &sentinel);
+    Y->ops->nvdotprodcomplex = saved_dot;
+    SUNContext_GetLastError(X->sunctx);
+
+    if (ierr != SUN_ERR_NOT_IMPLEMENTED || SUNCompare(sentinel, -ONE))
+    {
+      printf(">>> FAILED test -- N_VDotProdComplex missing-op fallback, Proc "
+             "%d \n",
+             myid);
+      fails++;
+    }
+  }
+#endif
 
   /* find max time across all processes */
   maxt = max_time(X, stop_time - start_time);
@@ -1757,7 +1806,8 @@ int Test_N_VL1Norm(N_Vector X, sunindextype local_length, int myid)
   stop_time = get_time();
 
   /* ans should equal global_length */
-  failure = (ans < SUN_REAL(ZERO)) ? 1 : SUNRCompare(ans, (sunrealtype)global_length);
+  failure =
+    (ans < SUN_REAL(ZERO)) ? 1 : SUNRCompare(ans, (sunrealtype)global_length);
 
   if (failure)
   {
@@ -2156,7 +2206,8 @@ int Test_N_VMinQuotient(N_Vector NUM, N_Vector DENOM, sunindextype local_length,
   if (failure)
   {
     printf(">>> FAILED test -- N_VMinQuotient Case 1, Proc %d \n", myid);
-    printf("    min = %" FSYM ", expected %" FSYM "\n", ans, SUN_REAL(HALF * HALF));
+    printf("    min = %" FSYM ", expected %" FSYM "\n", ans,
+           SUN_REAL(HALF * HALF));
     fails++;
   }
   else if (myid == 0) { printf("PASSED test -- N_VMinQuotient Case 1 \n"); }
@@ -2680,20 +2731,29 @@ int Test_N_VDotProdMulti(N_Vector X, sunindextype local_length, int myid)
    */
 
   /* fill vector data */
+#if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
+  N_VConst(ONE + SUN_I, X);
+  N_VConst(ONE - SUN_I, V[0]);
+#else
   N_VConst(TWO, X);
   N_VConst(HALF, V[0]);
+#endif
 
   start_time = get_time();
   ierr       = N_VDotProdMulti(1, X, V, dotprods);
   sync_device(X);
   stop_time = get_time();
 
+#if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
+  /* dotprod[0] = conj(1-i)*(1+i)*N = 2i*N */
+  failure = (ierr != SUN_SUCCESS);
+  failure |= SUNRCompare(SUN_REAL(dotprods[0]), ZERO);
+  failure |= SUNRCompare(SUN_IMAG(dotprods[0]), TWO * global_length);
+#else
   /* dotprod[0] should equal the global vector length */
-  if (ierr == 0)
-  {
-    failure = SUNRCompare(dotprods[0], (sunscalartype)global_length);
-  }
-  else { failure = 1; }
+  failure = (ierr != SUN_SUCCESS);
+  failure |= SUNRCompare(dotprods[0], (sunscalartype)global_length);
+#endif
 
   if (failure)
   {
@@ -2711,24 +2771,39 @@ int Test_N_VDotProdMulti(N_Vector X, sunindextype local_length, int myid)
    */
 
   /* fill vector data */
+#if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
+  N_VConst(ONE + SUN_I, X);
+  N_VConst(ONE - SUN_I, V[0]);
+  N_VConst(ONE + SUN_I, V[1]);
+  N_VConst(TWO * (ONE - SUN_I), V[2]);
+#else
   N_VConst(TWO, X);
   N_VConst(NEG_HALF, V[0]);
   N_VConst(HALF, V[1]);
   N_VConst(ONE, V[2]);
+#endif
 
   start_time = get_time();
   ierr       = N_VDotProdMulti(3, X, V, dotprods);
   sync_device(X);
   stop_time = get_time();
 
+#if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
+  /* d[j] = conj(V[j])*X*N: {2i, 2, 4i}*N */
+  failure = (ierr != SUN_SUCCESS);
+  failure |= SUNRCompare(SUN_REAL(dotprods[0]), ZERO);
+  failure |= SUNRCompare(SUN_IMAG(dotprods[0]), TWO * global_length);
+  failure |= SUNRCompare(SUN_REAL(dotprods[1]), TWO * global_length);
+  failure |= SUNRCompare(SUN_IMAG(dotprods[1]), ZERO);
+  failure |= SUNRCompare(SUN_REAL(dotprods[2]), ZERO);
+  failure |= SUNRCompare(SUN_IMAG(dotprods[2]), 4 * global_length);
+#else
   /* dotprod[i] should equal -1, +1, and 2 times the global vector length */
-  if (ierr == 0)
-  {
-    failure = SUNCompare(dotprods[0], (sunscalartype)-1 * global_length);
-    failure += SUNCompare(dotprods[1], (sunscalartype)global_length);
-    failure += SUNCompare(dotprods[2], (sunscalartype)2 * global_length);
-  }
-  else { failure = 1; }
+  failure = (ierr != SUN_SUCCESS);
+  failure |= SUNCompare(dotprods[0], (sunscalartype)-1 * global_length);
+  failure |= SUNCompare(dotprods[1], (sunscalartype)global_length);
+  failure |= SUNCompare(dotprods[2], (sunscalartype)2 * global_length);
+#endif
 
   if (failure)
   {
@@ -2740,6 +2815,34 @@ int Test_N_VDotProdMulti(N_Vector X, sunindextype local_length, int myid)
   /* find max time across all processes */
   maxt = max_time(X, stop_time - start_time);
   PRINT_TIME("N_VDotProdMulti", maxt);
+
+#if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
+  /* The generic fallback must reject a missing complex dot product instead of
+     returning a real result through the legacy N_VDotProd operation. */
+  {
+    SUNErrCode (*saved_multi)(int, N_Vector, N_Vector*,
+                              sunscalartype*) = X->ops->nvdotprodmulti;
+    SUNErrCode (*saved_dot)(N_Vector, N_Vector,
+                            sunscalartype*)   = X->ops->nvdotprodcomplex;
+    sunscalartype sentinels[2]                = {-ONE, -TWO};
+
+    X->ops->nvdotprodmulti   = NULL;
+    X->ops->nvdotprodcomplex = NULL;
+    ierr                     = N_VDotProdMulti(2, X, V, sentinels);
+    X->ops->nvdotprodmulti   = saved_multi;
+    X->ops->nvdotprodcomplex = saved_dot;
+    SUNContext_GetLastError(X->sunctx);
+
+    if (ierr != SUN_ERR_NOT_IMPLEMENTED || SUNCompare(sentinels[0], -ONE) ||
+        SUNCompare(sentinels[1], -TWO))
+    {
+      printf(">>> FAILED test -- N_VDotProdMulti missing-op fallback, Proc %d "
+             "\n",
+             myid);
+      fails++;
+    }
+  }
+#endif
 
   /* Free vectors */
   N_VDestroyVectorArray(V, 3);
@@ -3922,7 +4025,8 @@ int Test_N_VWrmsNormMaskVectorArray(N_Vector X, sunindextype local_length,
   /* nrm should equal fac/4 */
   if (ierr == 0)
   {
-    failure = (nrm[0] < SUN_REAL(ZERO)) ? 1 : SUNRCompare(nrm[0], fac * HALF * HALF);
+    failure = (nrm[0] < SUN_REAL(ZERO)) ? 1
+                                        : SUNRCompare(nrm[0], fac * HALF * HALF);
   }
   else { failure = 1; }
 
@@ -3970,7 +4074,8 @@ int Test_N_VWrmsNormMaskVectorArray(N_Vector X, sunindextype local_length,
   /* ans should equal fac/4, fac, fac/2] */
   if (ierr == 0)
   {
-    failure = (nrm[0] < SUN_REAL(ZERO)) ? 1 : SUNRCompare(nrm[0], fac * HALF * HALF);
+    failure = (nrm[0] < SUN_REAL(ZERO)) ? 1
+                                        : SUNRCompare(nrm[0], fac * HALF * HALF);
     failure += (nrm[1] < SUN_REAL(ZERO)) ? 1 : SUNRCompare(nrm[1], fac);
     failure += (nrm[2] < SUN_REAL(ZERO)) ? 1 : SUNRCompare(nrm[2], fac * HALF);
   }
@@ -5089,7 +5194,7 @@ int Test_N_VDotProdLocal(N_Vector X, N_Vector Y, sunindextype local_length,
 int Test_N_VDotProdLocalComplex(N_Vector X, N_Vector Y,
                                 sunindextype local_length, int myid)
 {
-  int fails = 0, failure = 0;
+  int fails = 0, failure = 0, ierr = 0;
   double start_time, stop_time, maxt;
   sunscalartype ans, rmyid, locleninv;
 
@@ -5099,26 +5204,60 @@ int Test_N_VDotProdLocalComplex(N_Vector X, N_Vector Y,
   set_element_range(X, 0, local_length - 1, rmyid);
   set_element_range(Y, 0, local_length - 1, locleninv);
 
+#if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
+  N_VConst(ONE + SUN_I, X);
+  N_VConst(ONE - SUN_I, Y);
+#endif
+
   start_time = get_time();
-  N_VDotProdLocalComplex(X, Y, &ans);
+  ierr       = N_VDotProdLocalComplex(X, Y, &ans);
   sync_device(X);
   stop_time = get_time();
 
+#if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
+  /* ans = conj(1+i)*(1-i)*local_length = -2i*local_length */
+  failure = (ierr != SUN_SUCCESS);
+  failure |= SUNRCompare(SUN_REAL(ans), ZERO);
+  failure |= SUNRCompare(SUN_IMAG(ans), -TWO * local_length);
+#else
   /* ans should equal rmyid */
-  failure = SUNRCompareTol(ans, rmyid, SUNRsqrt(SUN_UNIT_ROUNDOFF));
+  failure = (ierr != SUN_SUCCESS);
+  failure |= SUNRCompareTol(ans, rmyid, SUNRsqrt(SUN_UNIT_ROUNDOFF));
+#endif
 
   if (failure)
   {
     printf(">>> FAILED test -- N_VDotProdLocalComplex, Proc %d\n", myid);
 #if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
-    printf("ans = %" FSYM " + %" FSYM "i expected = %" FSYM " + %" FSYM "i\n",
-           SUN_REAL(ans), SUN_IMAG(ans), SUN_REAL(rmyid), SUN_IMAG(rmyid));
+    printf("ans = %" FSYM " + %" FSYM "i\n", SUN_REAL(ans), SUN_IMAG(ans));
 #else
     printf("ans = %" FSYM " expected = %" FSYM "\n", ans, rmyid);
 #endif
     fails++;
   }
   else if (myid == 0) { printf("PASSED test -- N_VDotProdLocalComplex\n"); }
+
+#if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
+  /* A missing complex local operation must not silently use the real one. */
+  {
+    SUNErrCode (*saved_dot)(N_Vector, N_Vector,
+                            sunscalartype*) = Y->ops->nvdotprodlocalcomplex;
+    sunscalartype sentinel                  = -ONE;
+
+    Y->ops->nvdotprodlocalcomplex = NULL;
+    ierr                          = N_VDotProdLocalComplex(X, Y, &sentinel);
+    Y->ops->nvdotprodlocalcomplex = saved_dot;
+    SUNContext_GetLastError(X->sunctx);
+
+    if (ierr != SUN_ERR_NOT_IMPLEMENTED || SUNCompare(sentinel, -ONE))
+    {
+      printf(">>> FAILED test -- N_VDotProdLocalComplex missing-op fallback, "
+             "Proc %d\n",
+             myid);
+      fails++;
+    }
+  }
+#endif
 
   /* find max time across all processes */
   maxt = max_time(X, stop_time - start_time);
@@ -5147,8 +5286,9 @@ int Test_N_VMaxNormLocal(N_Vector X, sunindextype local_length, int myid)
   stop_time = get_time();
 
   /* ans should equal myidp1 */
-  failure =
-    (ans < SUN_REAL(ZERO)) ? 1 : SUNRCompareTol(ans, myidp1, SUNRsqrt(SUN_UNIT_ROUNDOFF));
+  failure = (ans < SUN_REAL(ZERO))
+              ? 1
+              : SUNRCompareTol(ans, myidp1, SUNRsqrt(SUN_UNIT_ROUNDOFF));
 
   if (failure)
   {
@@ -5220,8 +5360,8 @@ int Test_N_VL1NormLocal(N_Vector X, sunindextype local_length, int myid)
 
   /* ans should equal myid */
   failure = (ans < SUN_REAL(ZERO)) ? 1
-                         : SUNRCompareTol(ans, (sunrealtype)myid,
-                                          SUNRsqrt(SUN_UNIT_ROUNDOFF));
+                                   : SUNRCompareTol(ans, (sunrealtype)myid,
+                                                    SUNRsqrt(SUN_UNIT_ROUNDOFF));
 
   if (failure)
   {
@@ -5260,8 +5400,8 @@ int Test_N_VWSqrSumLocal(N_Vector X, N_Vector W, sunindextype local_length,
 
   /* ans should equal myid */
   failure = (ans < SUN_REAL(ZERO)) ? 1
-                         : SUNRCompareTol(ans, (sunrealtype)myid,
-                                          SUNRsqrt(SUN_UNIT_ROUNDOFF));
+                                   : SUNRCompareTol(ans, (sunrealtype)myid,
+                                                    SUNRsqrt(SUN_UNIT_ROUNDOFF));
 
   if (failure)
   {
@@ -5304,8 +5444,8 @@ int Test_N_VWSqrSumMaskLocal(N_Vector X, N_Vector W, N_Vector ID,
 
   /* ans should equal myid */
   failure = (ans < SUN_REAL(ZERO)) ? 1
-                         : SUNRCompareTol(ans, (sunrealtype)myid,
-                                          SUNRsqrt(SUN_UNIT_ROUNDOFF));
+                                   : SUNRCompareTol(ans, (sunrealtype)myid,
+                                                    SUNRsqrt(SUN_UNIT_ROUNDOFF));
 
   if (failure)
   {
@@ -5683,20 +5823,29 @@ int Test_N_VDotProdMultiLocal(N_Vector X, sunindextype local_length, int myid)
    */
 
   /* fill vector data */
+#if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
+  N_VConst(ONE + SUN_I, X);
+  N_VConst(ONE - SUN_I, V[0]);
+#else
   N_VConst(TWO, X);
   N_VConst(HALF, V[0]);
+#endif
 
   start_time = get_time();
   ierr       = N_VDotProdMultiLocal(1, X, V, dotprods);
   sync_device(X);
   stop_time = get_time();
 
+#if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
+  /* dotprod[0] = conj(1-i)*(1+i)*local_length = 2i*local_length */
+  failure = (ierr != SUN_SUCCESS);
+  failure |= SUNRCompare(SUN_REAL(dotprods[0]), ZERO);
+  failure |= SUNRCompare(SUN_IMAG(dotprods[0]), TWO * local_length);
+#else
   /* dotprod[0] should equal the local vector length */
-  if (ierr == 0)
-  {
-    failure = SUNCompare(dotprods[0], (sunscalartype)local_length);
-  }
-  else { failure = 1; }
+  failure = (ierr != SUN_SUCCESS);
+  failure |= SUNCompare(dotprods[0], (sunscalartype)local_length);
+#endif
 
   if (failure)
   {
@@ -5717,24 +5866,39 @@ int Test_N_VDotProdMultiLocal(N_Vector X, sunindextype local_length, int myid)
    */
 
   /* fill vector data */
+#if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
+  N_VConst(ONE + SUN_I, X);
+  N_VConst(ONE - SUN_I, V[0]);
+  N_VConst(ONE + SUN_I, V[1]);
+  N_VConst(TWO * (ONE - SUN_I), V[2]);
+#else
   N_VConst(TWO, X);
   N_VConst(NEG_HALF, V[0]);
   N_VConst(HALF, V[1]);
   N_VConst(ONE, V[2]);
+#endif
 
   start_time = get_time();
   ierr       = N_VDotProdMultiLocal(3, X, V, dotprods);
   sync_device(X);
   stop_time = get_time();
 
+#if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
+  /* d[j] = conj(V[j])*X*local_length: {2i, 2, 4i}*local_length */
+  failure = (ierr != SUN_SUCCESS);
+  failure |= SUNRCompare(SUN_REAL(dotprods[0]), ZERO);
+  failure |= SUNRCompare(SUN_IMAG(dotprods[0]), TWO * local_length);
+  failure |= SUNRCompare(SUN_REAL(dotprods[1]), TWO * local_length);
+  failure |= SUNRCompare(SUN_IMAG(dotprods[1]), ZERO);
+  failure |= SUNRCompare(SUN_REAL(dotprods[2]), ZERO);
+  failure |= SUNRCompare(SUN_IMAG(dotprods[2]), 4 * local_length);
+#else
   /* dotprod[i] should equal -1, +1, and 2 times the local vector length */
-  if (ierr == 0)
-  {
-    failure = SUNCompare(dotprods[0], (sunscalartype)-1 * local_length);
-    failure += SUNCompare(dotprods[1], (sunscalartype)local_length);
-    failure += SUNCompare(dotprods[2], (sunscalartype)2 * local_length);
-  }
-  else { failure = 1; }
+  failure = (ierr != SUN_SUCCESS);
+  failure |= SUNCompare(dotprods[0], (sunscalartype)-1 * local_length);
+  failure |= SUNCompare(dotprods[1], (sunscalartype)local_length);
+  failure |= SUNCompare(dotprods[2], (sunscalartype)2 * local_length);
+#endif
 
   if (failure)
   {
@@ -5749,6 +5913,34 @@ int Test_N_VDotProdMultiLocal(N_Vector X, sunindextype local_length, int myid)
   /* find max time across all processes */
   maxt = max_time(X, stop_time - start_time);
   PRINT_TIME("N_VDotProdMultiLocal", maxt);
+
+#if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
+  /* The generic fallback must reject a missing complex local dot product
+     instead of returning a real result through nvdotprodlocal. */
+  {
+    SUNErrCode (*saved_multi)(int, N_Vector, N_Vector*,
+                              sunscalartype*) = X->ops->nvdotprodmultilocal;
+    SUNErrCode (*saved_dot)(N_Vector, N_Vector,
+                            sunscalartype*)   = X->ops->nvdotprodlocalcomplex;
+    sunscalartype sentinels[2]                = {-ONE, -TWO};
+
+    X->ops->nvdotprodmultilocal   = NULL;
+    X->ops->nvdotprodlocalcomplex = NULL;
+    ierr                          = N_VDotProdMultiLocal(2, X, V, sentinels);
+    X->ops->nvdotprodmultilocal   = saved_multi;
+    X->ops->nvdotprodlocalcomplex = saved_dot;
+    SUNContext_GetLastError(X->sunctx);
+
+    if (ierr != SUN_ERR_NOT_IMPLEMENTED || SUNCompare(sentinels[0], -ONE) ||
+        SUNCompare(sentinels[1], -TWO))
+    {
+      printf(">>> FAILED test -- N_VDotProdMultiLocal missing-op fallback, "
+             "Proc %d \n",
+             myid);
+      fails++;
+    }
+  }
+#endif
 
   /* Free vectors */
   N_VDestroyVectorArray(V, 3);
@@ -5783,20 +5975,29 @@ int Test_N_VDotProdMultiAllReduce(N_Vector X, sunindextype local_length, int myi
    */
 
   /* fill vector data */
+#if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
+  N_VConst(ONE + SUN_I, X);
+  N_VConst(ONE - SUN_I, V[0]);
+#else
   N_VConst(TWO, X);
   N_VConst(HALF, V[0]);
+#endif
 
   start_time = get_time();
   ierr       = N_VDotProdMultiLocal(1, X, V, dotprods);
   sync_device(X);
   stop_time = get_time();
 
+#if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
+  /* dotprod[0] = conj(1-i)*(1+i)*local_length = 2i*local_length */
+  failure = (ierr != SUN_SUCCESS);
+  failure |= SUNRCompare(SUN_REAL(dotprods[0]), ZERO);
+  failure |= SUNRCompare(SUN_IMAG(dotprods[0]), TWO * local_length);
+#else
   /* dotprod[0] should equal the local vector length */
-  if (ierr == 0)
-  {
-    failure = SUNCompare(dotprods[0], (sunscalartype)local_length);
-  }
-  else { failure = 1; }
+  failure = (ierr != SUN_SUCCESS);
+  failure |= SUNCompare(dotprods[0], (sunscalartype)local_length);
+#endif
 
   if (failure)
   {
@@ -5819,12 +6020,16 @@ int Test_N_VDotProdMultiAllReduce(N_Vector X, sunindextype local_length, int myi
   sync_device(X);
   stop_time = get_time();
 
+#if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
+  /* dotprod[0] = conj(1-i)*(1+i)*global_length = 2i*global_length */
+  failure = (ierr != SUN_SUCCESS);
+  failure |= SUNRCompare(SUN_REAL(dotprods[0]), ZERO);
+  failure |= SUNRCompare(SUN_IMAG(dotprods[0]), TWO * global_length);
+#else
   /* dotprod[0] should equal the global vector length */
-  if (ierr == 0)
-  {
-    failure = SUNCompare(dotprods[0], (sunscalartype)global_length);
-  }
-  else { failure = 1; }
+  failure = (ierr != SUN_SUCCESS);
+  failure |= SUNCompare(dotprods[0], (sunscalartype)global_length);
+#endif
 
   if (failure)
   {
@@ -5846,24 +6051,39 @@ int Test_N_VDotProdMultiAllReduce(N_Vector X, sunindextype local_length, int myi
    */
 
   /* fill vector data */
+#if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
+  N_VConst(ONE + SUN_I, X);
+  N_VConst(ONE - SUN_I, V[0]);
+  N_VConst(ONE + SUN_I, V[1]);
+  N_VConst(TWO * (ONE - SUN_I), V[2]);
+#else
   N_VConst(TWO, X);
   N_VConst(NEG_HALF, V[0]);
   N_VConst(HALF, V[1]);
   N_VConst(ONE, V[2]);
+#endif
 
   start_time = get_time();
   ierr       = N_VDotProdMultiLocal(3, X, V, dotprods);
   sync_device(X);
   stop_time = get_time();
 
+#if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
+  /* d[j] = conj(V[j])*X*local_length: {2i, 2, 4i}*local_length */
+  failure = (ierr != SUN_SUCCESS);
+  failure |= SUNRCompare(SUN_REAL(dotprods[0]), ZERO);
+  failure |= SUNRCompare(SUN_IMAG(dotprods[0]), TWO * local_length);
+  failure |= SUNRCompare(SUN_REAL(dotprods[1]), TWO * local_length);
+  failure |= SUNRCompare(SUN_IMAG(dotprods[1]), ZERO);
+  failure |= SUNRCompare(SUN_REAL(dotprods[2]), ZERO);
+  failure |= SUNRCompare(SUN_IMAG(dotprods[2]), 4 * local_length);
+#else
   /* dotprod[i] should equal -1, +1, and 2 times the local vector length */
-  if (ierr == 0)
-  {
-    failure = SUNCompare(dotprods[0], (sunscalartype)-1 * local_length);
-    failure += SUNCompare(dotprods[1], (sunscalartype)local_length);
-    failure += SUNCompare(dotprods[2], (sunscalartype)2 * local_length);
-  }
-  else { failure = 1; }
+  failure = (ierr != SUN_SUCCESS);
+  failure |= SUNCompare(dotprods[0], (sunscalartype)-1 * local_length);
+  failure |= SUNCompare(dotprods[1], (sunscalartype)local_length);
+  failure |= SUNCompare(dotprods[2], (sunscalartype)2 * local_length);
+#endif
 
   if (failure)
   {
@@ -5885,14 +6105,22 @@ int Test_N_VDotProdMultiAllReduce(N_Vector X, sunindextype local_length, int myi
   sync_device(X);
   stop_time = get_time();
 
+#if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
+  /* d[j] = conj(V[j])*X*global_length: {2i, 2, 4i}*global_length */
+  failure = (ierr != SUN_SUCCESS);
+  failure |= SUNRCompare(SUN_REAL(dotprods[0]), ZERO);
+  failure |= SUNRCompare(SUN_IMAG(dotprods[0]), TWO * global_length);
+  failure |= SUNRCompare(SUN_REAL(dotprods[1]), TWO * global_length);
+  failure |= SUNRCompare(SUN_IMAG(dotprods[1]), ZERO);
+  failure |= SUNRCompare(SUN_REAL(dotprods[2]), ZERO);
+  failure |= SUNRCompare(SUN_IMAG(dotprods[2]), 4 * global_length);
+#else
   /* dotprod[i] should equal -1, +1, and 2 times the global vector length */
-  if (ierr == 0)
-  {
-    failure = SUNCompare(dotprods[0], (sunscalartype)-1 * global_length);
-    failure += SUNCompare(dotprods[1], (sunscalartype)global_length);
-    failure += SUNCompare(dotprods[2], (sunscalartype)2 * global_length);
-  }
-  else { failure = 1; }
+  failure = (ierr != SUN_SUCCESS);
+  failure |= SUNCompare(dotprods[0], (sunscalartype)-1 * global_length);
+  failure |= SUNCompare(dotprods[1], (sunscalartype)global_length);
+  failure |= SUNCompare(dotprods[2], (sunscalartype)2 * global_length);
+#endif
 
   if (failure)
   {

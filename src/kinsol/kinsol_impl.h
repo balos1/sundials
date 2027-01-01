@@ -381,6 +381,8 @@ void KINPrintInfo(KINMem kin_mem, int info_code, const char* module,
 /* Anderson acceleration utilities */
 int KINInitAA(KINMem kin_mem);
 void KINFreeAA(KINMem kin_mem);
+int KINAndersonAccQRDelete(KINMem kin_mem, N_Vector* Q, sunscalartype* R,
+                           int depth);
 
 /* Orthogonalization utilities */
 int KINInitOrth(KINMem kin_mem);

@@ -70,6 +70,7 @@ static int run_all_tests(N_Vector X, N_Vector Y, N_Vector Z, sunindextype length
   fails += Test_N_VConstrMask(X, Y, Z, length, 0);
   fails += Test_N_VDiv(X, Y, Z, length, 0);
   fails += Test_N_VDotProd(X, Y, length, 0);
+  fails += Test_N_VDotProdComplex(X, Y, length, 0);
   fails += Test_N_VInv(X, Z, length, 0);
   fails += Test_N_VInvTest(X, Z, length, 0);
   fails += Test_N_VL1Norm(X, length, 0);
@@ -188,27 +189,6 @@ int main(int argc, char* argv[])
     printf("Vector length %ld\n", (long int)length);
     printf("====================================================\n");
 
-    fails += Test_N_VAbs(X, Z, length, 0);
-    fails += Test_N_VAddConst(X, Z, length, 0);
-    fails += Test_N_VCompare(X, Z, length, 0);
-    fails += Test_N_VConst(X, length, 0);
-    fails += Test_N_VConstrMask(X, Y, Z, length, 0);
-    fails += Test_N_VDiv(X, Y, Z, length, 0);
-    fails += Test_N_VDotProd(X, Y, length, 0);
-    fails += Test_N_VDotProdComplex(X, Y, length, 0);
-    fails += Test_N_VInv(X, Z, length, 0);
-    fails += Test_N_VInvTest(X, Z, length, 0);
-    fails += Test_N_VL1Norm(X, length, 0);
-    fails += Test_N_VLinearSum(X, Y, Z, length, 0);
-    fails += Test_N_VMaxNorm(X, length, 0);
-    fails += Test_N_VMin(X, length, 0);
-    fails += Test_N_VMinQuotient(X, Y, length, 0);
-    fails += Test_N_VProd(X, Y, Z, length, 0);
-    fails += Test_N_VScale(X, Z, length, 0);
-    fails += Test_N_VWL2Norm(X, Y, length, 0);
-    fails += Test_N_VWrmsNorm(X, Y, length, 0);
-    fails += Test_N_VWrmsNormMask(X, Y, Z, length, 0);
-  
     {
       VecType::view_type managed_view("managed_view",
                                       static_cast<SizeType>(length));
@@ -265,10 +245,10 @@ int main(int argc, char* argv[])
     /* Raw pointer allocated in the correct memory space for the execution
      * backend. Lifetime spans the op tests so that it outlives the Vector
      * constructed over it. */
-    sunrealtype* unmanaged_ptr = static_cast<sunrealtype*>(
+    sunscalartype* unmanaged_ptr = static_cast<sunscalartype*>(
       Kokkos::kokkos_malloc<ExecSpace::memory_space>("unmanaged_storage",
                                                      static_cast<size_t>(length) *
-                                                       sizeof(sunrealtype)));
+                                                       sizeof(sunscalartype)));
 
     {
       UnmanagedVecType::view_type unmanaged_view(unmanaged_ptr,
@@ -342,7 +322,7 @@ int main(int argc, char* argv[])
  * Implementation specific utility functions for vector tests
  * --------------------------------------------------------------------*/
 
-int check_ans(sunrealtype ans, N_Vector X, sunindextype local_length)
+int check_ans(sunscalartype ans, N_Vector X, sunindextype local_length)
 {
   int failure{0};
   auto Xvec{static_cast<VecType*>(X->content)};
@@ -354,7 +334,7 @@ int check_ans(sunrealtype ans, N_Vector X, sunindextype local_length)
     failure += SUNCompare(Xdata[i], ans);
   }
 
-  return (failure > ZERO) ? (1) : (0);
+  return (failure > 0) ? (1) : (0);
 }
 
 sunbooleantype has_data(N_Vector X)
@@ -363,14 +343,14 @@ sunbooleantype has_data(N_Vector X)
   return SUNTRUE;
 }
 
-void set_element(N_Vector X, sunindextype i, sunrealtype val)
+void set_element(N_Vector X, sunindextype i, sunscalartype val)
 {
   /* set i-th element of data array */
   set_element_range(X, i, i, val);
 }
 
 void set_element_range(N_Vector X, sunindextype is, sunindextype ie,
-                       sunrealtype val)
+                       sunscalartype val)
 {
   auto Xvec{static_cast<VecType*>(X->content)};
   auto Xdata{Xvec->HostView()};

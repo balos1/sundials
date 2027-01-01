@@ -42,14 +42,22 @@ contains
 
     integer(kind=myindextype) :: ival                   ! integer work value
     real(c_double)            :: rval                   ! real work value
-    real(c_double)            :: x1data(N1), x2data(N2) ! vector data array
-    real(c_double), pointer   :: xptr(:)                ! pointer to vector data array
-    real(c_double)            :: nvarr(nv)              ! array of nv constants to go with vector array
+#if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
+    complex(C_DOUBLE_COMPLEX), target :: x1data(N1), x2data(N2) ! vector data arrays
+    complex(C_DOUBLE_COMPLEX), pointer :: xptr(:) ! pointer to vector data array
+    complex(C_DOUBLE_COMPLEX) :: nvarr(nv) ! scalar constants for vector array
+#else
+    real(c_double), target    :: x1data(N1), x2data(N2) ! vector data arrays
+    real(c_double), pointer   :: xptr(:) ! pointer to vector data array
+    real(c_double)            :: nvarr(nv) ! scalar constants for vector array
+#endif
+    real(c_double)            :: normarr(nv) ! real constants for vector array
     type(N_Vector), pointer   :: x, y, z, tmp           ! N_Vectors
     type(c_ptr)               :: subvecs                ! MPIManyVector subvectors
     type(c_ptr)               :: xvecs, zvecs           ! C pointer to array of MPIManyVectors
 
     !===== Setup ====
+    ret = 0
     subvecs = FN_VNewVectorArray(nsubvecs, sunctx)
     tmp => FN_VMake_Serial(N1, x1data, sunctx)
     call FN_VSetVecAtIndexVectorArray(subvecs, 0, tmp)
@@ -66,6 +74,7 @@ contains
     xvecs = FN_VCloneVectorArray(nv, x)
     zvecs = FN_VCloneVectorArray(nv, z)
     nvarr = (/ONE, ONE, ONE/)
+    normarr = 1.0d0
 
     !===== Test =====
 
@@ -90,7 +99,7 @@ contains
     rval = FN_VMinLocal(x)
     rval = FN_VWL2Norm(x, y)
     rval = FN_VL1NormLocal(x)
-    call FN_VCompare(ONE, x, y)
+    call FN_VCompare(1.0d0, x, y)
     ival = FN_VInvTestLocal(x, y)
     ival = FN_VConstrMaskLocal(z, x, y)
     rval = FN_VMinQuotientLocal(x, y)
@@ -104,15 +113,35 @@ contains
     ival = FN_VLinearSumVectorArray(int(nv, 4), ONE, xvecs, ONE, xvecs, zvecs)
     ival = FN_VScaleVectorArray(int(nv, 4), nvarr, xvecs, zvecs)
     ival = FN_VConstVectorArray(int(nv, 4), ONE, xvecs)
-    ival = FN_VWrmsNormVectorArray(int(nv, 4), xvecs, xvecs, nvarr)
-    ival = FN_VWrmsNormMaskVectorArray(int(nv, 4), xvecs, xvecs, x, nvarr)
+    ival = FN_VWrmsNormVectorArray(int(nv, 4), xvecs, xvecs, normarr)
+    ival = FN_VWrmsNormMaskVectorArray(int(nv, 4), xvecs, xvecs, x, normarr)
 
     ! test the MPIManyVector specific operations
+    call FN_VConst(ONE, x)
     ival = FN_VGetNumSubvectors_MPIManyVector(x)
-    xptr => FN_VGetSubvectorArrayPointer_MPIManyVector(x, ival - 1)
-    ival = FN_VSetSubvectorArrayPointer_MPIManyVector(xptr, x, ival - 1)
+    if (ival /= nsubvecs) ret = ret + 1
+    xptr => FN_VGetSubvectorArrayPointer_MPIManyVector(x, &
+                                                         int(ival - 1, myindextype))
+    if (.not. associated(xptr)) then
+      ret = ret + 1
+    else
+      if (size(xptr) /= N2) ret = ret + 1
+      if (FNEQ(xptr(1), ONE) > 0) ret = ret + 1
+#if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
+      xptr(1) = dcmplx(2.0d0, -3.0d0)
+      if (FNEQ(x2data(1), dcmplx(2.0d0, -3.0d0)) > 0) ret = ret + 1
+#else
+      xptr(1) = TWO
+      if (FNEQ(x2data(1), TWO) > 0) ret = ret + 1
+#endif
+      xptr(1) = ONE
+    end if
+    ival = FN_VSetSubvectorArrayPointer_MPIManyVector(xptr, x, &
+                                                        int(ival - 1, myindextype))
+    if (ival /= 0) ret = ret + 1
     ival = FN_VGetNumSubvectors_MPIManyVector(x)
-    tmp => FN_VGetSubvector_MPIManyVector(x, ival - 1)
+    tmp => FN_VGetSubvector_MPIManyVector(x, int(ival - 1, myindextype))
+    if (.not. associated(tmp)) ret = ret + 1
 
     !==== Cleanup =====
     tmp => FN_VGetVecAtIndexVectorArray(subvecs, 0)
@@ -125,8 +154,6 @@ contains
     call FN_VDestroyVectorArray(xvecs, nv)
     call FN_VDestroyVectorArray(zvecs, nv)
 
-    ret = 0
-
   end function smoke_tests
 
   integer function unit_tests() result(fails)
@@ -134,8 +161,13 @@ contains
     implicit none
 
     integer(c_int)           :: myid         ! the MPI rank
+#if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
+    complex(C_DOUBLE_COMPLEX) :: x1data(N1) ! vector data array
+    complex(C_DOUBLE_COMPLEX) :: x2data(N2) ! vector data array
+#else
     real(c_double)           :: x1data(N1)   ! vector data array
     real(c_double)           :: x2data(N2)   ! vector data array
+#endif
     type(N_Vector), pointer  :: x, tmp       ! N_Vectors
     type(c_ptr)              :: subvecs      ! subvectors of the MPIManyVector
 
@@ -158,9 +190,9 @@ contains
     call FN_VConst(ONE, x)
 
     !==== tests ====
-    fails = Test_FN_VMake(x, N, myid)
-    fails = Test_FN_VGetArrayPointer(x, N, myid)
-    fails = Test_FN_VLinearCombination(x, N, myid)
+    fails = fails + Test_FN_VMake(x, N, myid)
+    fails = fails + Test_FN_VGetArrayPointer(x, N, myid)
+    fails = fails + Test_FN_VLinearCombination(x, N, myid)
 
     !=== cleanup ====
     tmp => FN_VGetVecAtIndexVectorArray(subvecs, 0)
@@ -179,11 +211,19 @@ integer(C_INT) function check_ans(ans, X, local_length) result(failure)
   use test_utilities
   implicit none
 
+#if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
+  complex(C_DOUBLE_COMPLEX) :: ans
+#else
   real(C_DOUBLE)            :: ans
+#endif
   type(N_Vector)            :: X
   type(N_Vector), pointer   :: X0, X1
   integer(kind=myindextype) :: local_length, i, x0len, x1len
+#if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
+  complex(C_DOUBLE_COMPLEX), pointer :: x0data(:), x1data(:)
+#else
   real(C_DOUBLE), pointer   :: x0data(:), x1data(:)
+#endif
 
   failure = 0
 
@@ -260,6 +300,7 @@ program main
   fails = smoke_tests()
   if (fails /= 0) then
     print *, 'FAILURE: smoke tests failed, proc', myid
+    stop 1
   else
     if (myid == 0) &
       print *, 'SUCCESS: all smoke tests passed'

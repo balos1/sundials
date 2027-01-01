@@ -49,7 +49,9 @@ endif()
 # Options for Fortran Examples
 # -----------------------------------------------------------------------------
 
-if(SUNDIALS_ENABLE_FORTRAN)
+# Complex builds only provide the complex-specific Fortran examples. Keep
+# them opt-in until the remaining real-valued examples have complex variants.
+if(SUNDIALS_ENABLE_FORTRAN AND NOT SUNDIALS_SCALAR_TYPE MATCHES "COMPLEX")
   sundials_option(
     SUNDIALS_ENABLE_FORTRAN_EXAMPLES BOOL "Build SUNDIALS Fortran examples" ON
     DEPENDS_ON SUNDIALS_ENABLE_FORTRAN DEPRECATED_NAMES EXAMPLES_ENABLE_F2003)

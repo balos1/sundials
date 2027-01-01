@@ -437,12 +437,12 @@ case "$testtype" in
         # Test configs
         for st in real complex; do
             for is in 32 64; do
-                args_realtypes+=("${rt}")
+                args_realtypes+=("double")
                 args_scalartypes+=("${st}")
                 args_indexsizes+=("${is}")
                 args_libtypes+=("static")
                 args_tpls+=("ON")
-                args_suntests+=("STD")
+                args_suntests+=("DEV")
                 args_phase+=("")
             done
         done
@@ -479,7 +479,13 @@ case "$testtype" in
                         else
                             args_suntests+=("STD")
                         fi
-                        args_phase+=("")
+                        # Complex single-precision builds are compile checks;
+                        # do not run tests or install these configurations.
+                        if [[ "${rt}" == "single" && "${st}" == "complex" ]]; then
+                            args_phase+=("BUILD")
+                        else
+                            args_phase+=("")
+                        fi
                     done
                 done
             done

@@ -164,35 +164,48 @@ extern "C" {
 #include <complex.h>
 
 #if defined(SUNDIALS_SINGLE_PRECISION)
-#if defined(WIN32) || defined(_WIN32)
+#if defined(_MSC_VER)
 typedef _Fcomplex suncomplextype;
 #else
 typedef float _Complex suncomplextype;
 #endif
 #elif defined(SUNDIALS_DOUBLE_PRECISION)
-#if defined(WIN32) || defined(_WIN32)
+#if defined(_MSC_VER)
 typedef _Dcomplex suncomplextype;
 #else
 typedef double _Complex suncomplextype;
 #endif
 #elif defined(SUNDIALS_EXTENDED_PRECISION)
-#if defined(WIN32) || defined(_WIN32)
+#if defined(_MSC_VER)
 typedef _Lcomplex suncomplextype;
 #else
 typedef long double _Complex suncomplextype;
 #endif
 #endif
 
-#if defined(WIN32) || defined(_WIN32)
+#if defined(_MSC_VER)
 typedef _Fcomplex suncomplexfloat;
 typedef _Dcomplex suncomplexdouble;
+
+/* MSVC does not support C99 complex arithmetic on its structure-based
+ * complex types. Use the precision-specific constructors instead. */
+#if defined(SUNDIALS_SINGLE_PRECISION)
+#define SUN_I            (_FCbuild(0.0F, 1.0F))
+#define SUN_CCONST(x, y) (_FCbuild((float)(x), (float)(y)))
+#elif defined(SUNDIALS_DOUBLE_PRECISION)
+#define SUN_I            (_Cbuild(0.0, 1.0))
+#define SUN_CCONST(x, y) (_Cbuild((double)(x), (double)(y)))
+#elif defined(SUNDIALS_EXTENDED_PRECISION)
+#define SUN_I            (_LCbuild(0.0L, 1.0L))
+#define SUN_CCONST(x, y) (_LCbuild((long double)(x), (long double)(y)))
+#endif
 #else
 typedef float _Complex suncomplexfloat;
 typedef double _Complex suncomplexdouble;
-#endif
 
 #define SUN_I            (_Complex_I)
-#define SUN_CCONST(x, y) (SUN_RCONST(x) + SUN_RCONST(y) * SUN_I)
+#define SUN_CCONST(x, y) ((sunrealtype)(x) + (sunrealtype)(y) * SUN_I)
+#endif
 
 #endif /* !__cplusplus */
 
@@ -204,8 +217,10 @@ typedef double _Complex suncomplexdouble;
 
 #if defined(SUNDIALS_SCALAR_TYPE_REAL)
 typedef sunrealtype sunscalartype;
+#define SUN_SCONST(x, y) SUN_RCONST(x)
 #elif defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
 typedef suncomplextype sunscalartype;
+#define SUN_SCONST(x, y) SUN_CCONST((x), (y))
 #else
 #error \
   "SUNDIALS scalar type not defined, report to github.com/LLNL/sundials/issues"

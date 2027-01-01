@@ -15,8 +15,8 @@ Nonlinear iters               = 4
 Nonlinear fn evals            = 5
 Beta condition fails          = 0
 Backtrack operations          = 0
-Nonlinear fn norm             = 7.57280439298813e-07
-Step length                   = 0.00527524315251535
+Nonlinear fn norm             = 7.5725195391407e-07
+Step length                   = 0.0052752432274026
 Jac fn evals                  = 0
 LS Nonlinear fn evals         = 11
 Prec setup evals              = 0
@@ -32,7 +32,7 @@ Computed solution (first cell):
     y = 0.161171 + 0.426222I
     z = 0.647715 + 0.037549I
 Solution error (first cell):
-    ex = 1.054478e-08 + 4.434435e-09I
-    ey = 1.186424e-08 + 4.862932e-09I
-    ez = 1.306307e-09 + 2.742748e-09I
+    ex = 1.054456e-08 + 4.433389e-09I
+    ey = 1.186419e-08 + 4.862530e-09I
+    ez = 1.307892e-09 + 2.742296e-09I
 PASS

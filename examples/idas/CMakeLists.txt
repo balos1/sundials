@@ -21,7 +21,9 @@ set(IDAS_C_LIBS sundials_idas)
 
 # Examples are grouped by problem. Each problem directory contains variants
 # grouped by implementation language and optional TPLs.
-if(SUNDIALS_SCALAR_TYPE STREQUAL "REAL")
+if(SUNDIALS_SCALAR_TYPE STREQUAL "COMPLEX")
+  add_subdirectory(idas_krylov_demo)
+else()
   add_subdirectory(idas_akzo_nobel)
   add_subdirectory(idas_analytic)
   add_subdirectory(idas_brusselator)
@@ -53,6 +55,9 @@ if(SUNDIALS_ENABLE_EXAMPLES_INSTALL)
     if(_example_rel_dir STREQUAL "idas_roberts/c")
       sundials_add_test_install(idas ${_example_rel_dir}
                                 EXECUTABLE idas_roberts_dns)
+    elseif(_example_rel_dir STREQUAL "idas_krylov_demo/c_complex")
+      sundials_add_test_install(idas ${_example_rel_dir}
+                                EXECUTABLE idasComplex_implicit)
     else()
       sundials_add_test_install(idas ${_example_rel_dir})
     endif()

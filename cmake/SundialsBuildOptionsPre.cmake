@@ -51,6 +51,15 @@ set(SUNDIALS_SCALAR_TYPE
     "${_upper_SUNDIALS_SCALAR_TYPE}"
     CACHE STRING "${DOCSTR}" FORCE)
 
+# The SUNDIALS C sources use C99 complex arithmetic, which MSVC does not
+# provide for its structure-based complex types.
+if(SUNDIALS_SCALAR_TYPE MATCHES "COMPLEX" AND MSVC)
+  message(
+    FATAL_ERROR
+      "Complex sunscalartype is not supported by the MSVC C compiler; use a C99-compatible compiler"
+  )
+endif()
+
 # ---------------------------------------------------------------
 # Option to specify index type
 # ---------------------------------------------------------------
@@ -264,6 +273,18 @@ sundials_option(
   "${DOCSTR}"
   OFF
   ADVANCED)
+
+# The checked-in Fortran interfaces are generated for real scalars. Complex
+# interfaces must be generated into the build tree with SWIG so the two scalar
+# types cannot overwrite each other in the source tree.
+if(SUNDIALS_ENABLE_FORTRAN
+   AND SUNDIALS_SCALAR_TYPE MATCHES "COMPLEX"
+   AND NOT SUNDIALS_ENABLE_SWIG)
+  message(
+    FATAL_ERROR
+      "Complex Fortran interfaces require SWIG regeneration; set SUNDIALS_ENABLE_SWIG=ON or SUNDIALS_ENABLE_FORTRAN=OFF"
+  )
+endif()
 
 # ---------------------------------------------------------------
 # Options to enable Python interfaces.

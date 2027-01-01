@@ -17,13 +17,16 @@
 # ------------------------------------------------------------------------------
 # SUNDIALS test environment setup script
 #
-# Usage: ./setup_env.sh <real type> <index size> <library type> <TPL status>
-#                       <test type> [EXTRA ARGS]
+# Usage: ./setup_env.sh <real type> <scalar type> <index size> <library type>
+#                       <TPL status> <test type> [EXTRA ARGS]
 #
 # real type  = SUNDIALS real type to build/test with:
 #                single   : single (32-bit) precision
 #                double   : double (64-bit) precision
 #                extended : extended (80-bit) precision
+# scalar type = SUNDIALS scalar type to build/test with:
+#                real     : real-valued scalars
+#                complex  : complex-valued scalars
 # index size = SUNDIALS index size to build/test with:
 #                32       : 32-bit indices
 #                64       : 64-bit indices
@@ -43,7 +46,7 @@
 echo "./setup_env.sh $*" | tee -a setup_env.log
 
 # Check number of inputs
-if [ "$#" -lt 5 ]; then
+if [ "$#" -lt 6 ]; then
     echo "ERROR: missing required inputs"
     echo "  1) real type    : [single|double|extended]"
     echo "  2) scalar type  : [real|complex]"
@@ -63,8 +66,18 @@ export SUNDIALS_LIBRARY_TYPE="$4"
 export SUNDIALS_TPLS="$5"
 export SUNDIALS_TEST_TYPE="$6"
 
+# Check the scalar type
+case "${SUNDIALS_SCALAR_TYPE}" in
+    real|complex)
+        ;;
+    *)
+        echo "ERROR: Unknown scalar type option: $SUNDIALS_SCALAR_TYPE"
+        return 1
+        ;;
+esac
+
 # Remove parsed inputs, the remainder are passed to the environment script
-shift 5
+shift 6
 
 # Enable all SUNDIALS examples (the environment script may disable, CMake will
 # disable if necessary depending on the configuration)

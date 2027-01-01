@@ -745,8 +745,9 @@ Example Programs
 
    Build the SUNDIALS Fortran 2003 examples
 
-   Default: ``ON`` when :cmakeop:`SUNDIALS_ENABLE_FORTRAN` is ``ON``,
-   otherwise ``OFF``
+   Default: ``ON`` when :cmakeop:`SUNDIALS_ENABLE_FORTRAN` is ``ON`` and
+   :cmakeop:`SUNDIALS_SCALAR_TYPE` is ``REAL``, otherwise ``OFF``. The Fortran
+   examples do not support complex scalars.
 
    .. versionadded:: 7.7.0
 

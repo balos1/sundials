@@ -271,7 +271,7 @@ sunrealtype N_VDotProd_Kokkos(N_Vector x, N_Vector y)
   Kokkos::parallel_reduce(
     "N_VDotProd", typename VectorType::range_policy(0, xvec->Length()),
     KOKKOS_LAMBDA(const size_type i, sunrealtype& update) {
-      update += SUN_REAL(xdata(i) * ydata(i));
+      update += SUN_REAL(SUNCONJ(xdata(i)) * ydata(i));
     },
     gpu_result);
 
@@ -288,15 +288,33 @@ SUNErrCode N_VDotProdComplex_Kokkos(N_Vector x, N_Vector y, sunscalartype* resul
 
   using size_type = typename VectorType::size_type;
 
-  sunscalartype gpu_result{0.0};
+#if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
+  /* Kokkos provides a reduction identity for Kokkos::complex, but not for
+   * std::complex. Reduce the real and imaginary components separately. */
+  sunrealtype real_result{0.0};
+  sunrealtype imag_result{0.0};
   Kokkos::parallel_reduce(
     "N_VDotProdComplex", typename VectorType::range_policy(0, xvec->Length()),
-    KOKKOS_LAMBDA(const size_type i, sunscalartype& update) {
-      update += SUNCONJ(xdata(i)) * ydata(i);
+    KOKKOS_LAMBDA(const size_type i, sunrealtype& real_update,
+                  sunrealtype& imag_update) {
+      const sunscalartype product = SUNCONJ(xdata(i)) * ydata(i);
+      real_update += SUN_REAL(product);
+      imag_update += SUN_IMAG(product);
+    },
+    real_result, imag_result);
+
+  *result = SUN_CCONST(real_result, imag_result);
+#else
+  sunrealtype gpu_result{0.0};
+  Kokkos::parallel_reduce(
+    "N_VDotProdComplex", typename VectorType::range_policy(0, xvec->Length()),
+    KOKKOS_LAMBDA(const size_type i, sunrealtype& update) {
+      update += xdata(i) * ydata(i);
     },
     gpu_result);
 
   *result = gpu_result;
+#endif
   return SUN_SUCCESS;
 }
 

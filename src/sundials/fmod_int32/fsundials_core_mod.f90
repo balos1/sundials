@@ -1255,9 +1255,9 @@ end function
 subroutine swigc_FN_VLinearSum(farg1, farg2, farg3, farg4, farg5) &
 bind(C, name="_wrap_FN_VLinearSum")
 use, intrinsic :: ISO_C_BINDING
-complex(C_DOUBLE_COMPLEX), intent(in) :: farg1
+real(C_DOUBLE), intent(in) :: farg1
 type(C_PTR), value :: farg2
-complex(C_DOUBLE_COMPLEX), intent(in) :: farg3
+real(C_DOUBLE), intent(in) :: farg3
 type(C_PTR), value :: farg4
 type(C_PTR), value :: farg5
 end subroutine
@@ -1265,7 +1265,7 @@ end subroutine
 subroutine swigc_FN_VConst(farg1, farg2) &
 bind(C, name="_wrap_FN_VConst")
 use, intrinsic :: ISO_C_BINDING
-complex(C_DOUBLE_COMPLEX), intent(in) :: farg1
+real(C_DOUBLE), intent(in) :: farg1
 type(C_PTR), value :: farg2
 end subroutine
 
@@ -1288,7 +1288,7 @@ end subroutine
 subroutine swigc_FN_VScale(farg1, farg2, farg3) &
 bind(C, name="_wrap_FN_VScale")
 use, intrinsic :: ISO_C_BINDING
-complex(C_DOUBLE_COMPLEX), intent(in) :: farg1
+real(C_DOUBLE), intent(in) :: farg1
 type(C_PTR), value :: farg2
 type(C_PTR), value :: farg3
 end subroutine
@@ -1311,7 +1311,7 @@ subroutine swigc_FN_VAddConst(farg1, farg2, farg3) &
 bind(C, name="_wrap_FN_VAddConst")
 use, intrinsic :: ISO_C_BINDING
 type(C_PTR), value :: farg1
-complex(C_DOUBLE_COMPLEX), intent(in) :: farg2
+real(C_DOUBLE), intent(in) :: farg2
 type(C_PTR), value :: farg3
 end subroutine
 
@@ -1461,9 +1461,9 @@ bind(C, name="_wrap_FN_VLinearSumVectorArray") &
 result(fresult)
 use, intrinsic :: ISO_C_BINDING
 integer(C_INT), intent(in) :: farg1
-complex(C_DOUBLE_COMPLEX), intent(in) :: farg2
+real(C_DOUBLE), intent(in) :: farg2
 type(C_PTR), value :: farg3
-complex(C_DOUBLE_COMPLEX), intent(in) :: farg4
+real(C_DOUBLE), intent(in) :: farg4
 type(C_PTR), value :: farg5
 type(C_PTR), value :: farg6
 integer(C_INT) :: fresult
@@ -1485,7 +1485,7 @@ bind(C, name="_wrap_FN_VConstVectorArray") &
 result(fresult)
 use, intrinsic :: ISO_C_BINDING
 integer(C_INT), intent(in) :: farg1
-complex(C_DOUBLE_COMPLEX), intent(in) :: farg2
+real(C_DOUBLE), intent(in) :: farg2
 type(C_PTR), value :: farg3
 integer(C_INT) :: fresult
 end function
@@ -1798,7 +1798,7 @@ function swigc_FSUNMatScaleAdd(farg1, farg2, farg3) &
 bind(C, name="_wrap_FSUNMatScaleAdd") &
 result(fresult)
 use, intrinsic :: ISO_C_BINDING
-complex(C_DOUBLE_COMPLEX), intent(in) :: farg1
+real(C_DOUBLE), intent(in) :: farg1
 type(C_PTR), value :: farg2
 type(C_PTR), value :: farg3
 integer(C_INT) :: fresult
@@ -1808,7 +1808,7 @@ function swigc_FSUNMatScaleAddI(farg1, farg2) &
 bind(C, name="_wrap_FSUNMatScaleAddI") &
 result(fresult)
 use, intrinsic :: ISO_C_BINDING
-complex(C_DOUBLE_COMPLEX), intent(in) :: farg1
+real(C_DOUBLE), intent(in) :: farg1
 type(C_PTR), value :: farg2
 integer(C_INT) :: fresult
 end function
@@ -4050,12 +4050,12 @@ end subroutine
 
 subroutine FN_VSetArrayPointer(v_data_1d, v)
 use, intrinsic :: ISO_C_BINDING
-complex(C_DOUBLE_COMPLEX), target, intent(inout) :: v_data_1d
+real(C_DOUBLE), dimension(*), target, intent(inout) :: v_data_1d
 type(N_Vector), target, intent(inout) :: v
 type(C_PTR) :: farg1 
 type(C_PTR) :: farg2 
 
-farg1 = c_loc(v_data_1d)
+farg1 = c_loc(v_data_1d(1))
 farg2 = c_loc(v)
 call swigc_FN_VSetArrayPointer(farg1, farg2)
 end subroutine
@@ -4113,14 +4113,14 @@ end function
 
 subroutine FN_VLinearSum(a, x, b, y, z)
 use, intrinsic :: ISO_C_BINDING
-complex(C_DOUBLE_COMPLEX), intent(in) :: a
+real(C_DOUBLE), intent(in) :: a
 type(N_Vector), target, intent(inout) :: x
-complex(C_DOUBLE_COMPLEX), intent(in) :: b
+real(C_DOUBLE), intent(in) :: b
 type(N_Vector), target, intent(inout) :: y
 type(N_Vector), target, intent(inout) :: z
-complex(C_DOUBLE_COMPLEX) :: farg1 
+real(C_DOUBLE) :: farg1 
 type(C_PTR) :: farg2 
-complex(C_DOUBLE_COMPLEX) :: farg3 
+real(C_DOUBLE) :: farg3 
 type(C_PTR) :: farg4 
 type(C_PTR) :: farg5 
 
@@ -4134,9 +4134,9 @@ end subroutine
 
 subroutine FN_VConst(c, z)
 use, intrinsic :: ISO_C_BINDING
-complex(C_DOUBLE_COMPLEX), intent(in) :: c
+real(C_DOUBLE), intent(in) :: c
 type(N_Vector), target, intent(inout) :: z
-complex(C_DOUBLE_COMPLEX) :: farg1 
+real(C_DOUBLE) :: farg1 
 type(C_PTR) :: farg2 
 
 farg1 = c
@@ -4176,10 +4176,10 @@ end subroutine
 
 subroutine FN_VScale(c, x, z)
 use, intrinsic :: ISO_C_BINDING
-complex(C_DOUBLE_COMPLEX), intent(in) :: c
+real(C_DOUBLE), intent(in) :: c
 type(N_Vector), target, intent(inout) :: x
 type(N_Vector), target, intent(inout) :: z
-complex(C_DOUBLE_COMPLEX) :: farg1 
+real(C_DOUBLE) :: farg1 
 type(C_PTR) :: farg2 
 type(C_PTR) :: farg3 
 
@@ -4216,10 +4216,10 @@ end subroutine
 subroutine FN_VAddConst(x, b, z)
 use, intrinsic :: ISO_C_BINDING
 type(N_Vector), target, intent(inout) :: x
-complex(C_DOUBLE_COMPLEX), intent(in) :: b
+real(C_DOUBLE), intent(in) :: b
 type(N_Vector), target, intent(inout) :: z
 type(C_PTR) :: farg1 
-complex(C_DOUBLE_COMPLEX) :: farg2 
+real(C_DOUBLE) :: farg2 
 type(C_PTR) :: farg3 
 
 farg1 = c_loc(x)
@@ -4250,7 +4250,7 @@ use, intrinsic :: ISO_C_BINDING
 integer(C_INT) :: swig_result
 type(N_Vector), target, intent(inout) :: x
 type(N_Vector), target, intent(inout) :: y
-complex(C_DOUBLE_COMPLEX), target, intent(inout) :: result
+real(C_DOUBLE), dimension(*), target, intent(inout) :: result
 integer(C_INT) :: fresult 
 type(C_PTR) :: farg1 
 type(C_PTR) :: farg2 
@@ -4258,7 +4258,7 @@ type(C_PTR) :: farg3
 
 farg1 = c_loc(x)
 farg2 = c_loc(y)
-farg3 = c_loc(result)
+farg3 = c_loc(result(1))
 fresult = swigc_FN_VDotProdComplex(farg1, farg2, farg3)
 swig_result = fresult
 end function
@@ -4424,7 +4424,7 @@ result(swig_result)
 use, intrinsic :: ISO_C_BINDING
 integer(C_INT) :: swig_result
 integer(C_INT), intent(in) :: nvec
-complex(C_DOUBLE_COMPLEX), target, intent(inout) :: c_1d
+real(C_DOUBLE), dimension(*), target, intent(inout) :: c_1d
 type(C_PTR) :: x_1d
 type(N_Vector), target, intent(inout) :: z
 integer(C_INT) :: fresult 
@@ -4434,7 +4434,7 @@ type(C_PTR) :: farg3
 type(C_PTR) :: farg4 
 
 farg1 = nvec
-farg2 = c_loc(c_1d)
+farg2 = c_loc(c_1d(1))
 farg3 = x_1d
 farg4 = c_loc(z)
 fresult = swigc_FN_VLinearCombination(farg1, farg2, farg3, farg4)
@@ -4446,7 +4446,7 @@ result(swig_result)
 use, intrinsic :: ISO_C_BINDING
 integer(C_INT) :: swig_result
 integer(C_INT), intent(in) :: nvec
-complex(C_DOUBLE_COMPLEX), target, intent(inout) :: a_1d
+real(C_DOUBLE), dimension(*), target, intent(inout) :: a_1d
 type(N_Vector), target, intent(inout) :: x
 type(C_PTR) :: y_1d
 type(C_PTR) :: z_1d
@@ -4458,7 +4458,7 @@ type(C_PTR) :: farg4
 type(C_PTR) :: farg5 
 
 farg1 = nvec
-farg2 = c_loc(a_1d)
+farg2 = c_loc(a_1d(1))
 farg3 = c_loc(x)
 farg4 = y_1d
 farg5 = z_1d
@@ -4473,7 +4473,7 @@ integer(C_INT) :: swig_result
 integer(C_INT), intent(in) :: nvec
 type(N_Vector), target, intent(inout) :: x
 type(C_PTR) :: y_1d
-complex(C_DOUBLE_COMPLEX), target, intent(inout) :: dotprods_1d
+real(C_DOUBLE), dimension(*), target, intent(inout) :: dotprods_1d
 integer(C_INT) :: fresult 
 integer(C_INT) :: farg1 
 type(C_PTR) :: farg2 
@@ -4483,7 +4483,7 @@ type(C_PTR) :: farg4
 farg1 = nvec
 farg2 = c_loc(x)
 farg3 = y_1d
-farg4 = c_loc(dotprods_1d)
+farg4 = c_loc(dotprods_1d(1))
 fresult = swigc_FN_VDotProdMulti(farg1, farg2, farg3, farg4)
 swig_result = fresult
 end function
@@ -4493,16 +4493,16 @@ result(swig_result)
 use, intrinsic :: ISO_C_BINDING
 integer(C_INT) :: swig_result
 integer(C_INT), intent(in) :: nvec
-complex(C_DOUBLE_COMPLEX), intent(in) :: a
+real(C_DOUBLE), intent(in) :: a
 type(C_PTR) :: x_1d
-complex(C_DOUBLE_COMPLEX), intent(in) :: b
+real(C_DOUBLE), intent(in) :: b
 type(C_PTR) :: y_1d
 type(C_PTR) :: z_1d
 integer(C_INT) :: fresult 
 integer(C_INT) :: farg1 
-complex(C_DOUBLE_COMPLEX) :: farg2 
+real(C_DOUBLE) :: farg2 
 type(C_PTR) :: farg3 
-complex(C_DOUBLE_COMPLEX) :: farg4 
+real(C_DOUBLE) :: farg4 
 type(C_PTR) :: farg5 
 type(C_PTR) :: farg6 
 
@@ -4521,7 +4521,7 @@ result(swig_result)
 use, intrinsic :: ISO_C_BINDING
 integer(C_INT) :: swig_result
 integer(C_INT), intent(in) :: nvec
-complex(C_DOUBLE_COMPLEX), target, intent(inout) :: c_1d
+real(C_DOUBLE), dimension(*), target, intent(inout) :: c_1d
 type(C_PTR) :: x_1d
 type(C_PTR) :: z_1d
 integer(C_INT) :: fresult 
@@ -4531,7 +4531,7 @@ type(C_PTR) :: farg3
 type(C_PTR) :: farg4 
 
 farg1 = nvec
-farg2 = c_loc(c_1d)
+farg2 = c_loc(c_1d(1))
 farg3 = x_1d
 farg4 = z_1d
 fresult = swigc_FN_VScaleVectorArray(farg1, farg2, farg3, farg4)
@@ -4543,11 +4543,11 @@ result(swig_result)
 use, intrinsic :: ISO_C_BINDING
 integer(C_INT) :: swig_result
 integer(C_INT), intent(in) :: nvec
-complex(C_DOUBLE_COMPLEX), intent(in) :: c
+real(C_DOUBLE), intent(in) :: c
 type(C_PTR) :: z_1d
 integer(C_INT) :: fresult 
 integer(C_INT) :: farg1 
-complex(C_DOUBLE_COMPLEX) :: farg2 
+real(C_DOUBLE) :: farg2 
 type(C_PTR) :: farg3 
 
 farg1 = nvec
@@ -4626,7 +4626,7 @@ use, intrinsic :: ISO_C_BINDING
 integer(C_INT) :: swig_result
 type(N_Vector), target, intent(inout) :: x
 type(N_Vector), target, intent(inout) :: y
-complex(C_DOUBLE_COMPLEX), target, intent(inout) :: result
+real(C_DOUBLE), dimension(*), target, intent(inout) :: result
 integer(C_INT) :: fresult 
 type(C_PTR) :: farg1 
 type(C_PTR) :: farg2 
@@ -4634,7 +4634,7 @@ type(C_PTR) :: farg3
 
 farg1 = c_loc(x)
 farg2 = c_loc(y)
-farg3 = c_loc(result)
+farg3 = c_loc(result(1))
 fresult = swigc_FN_VDotProdLocalComplex(farg1, farg2, farg3)
 swig_result = fresult
 end function
@@ -4771,7 +4771,7 @@ integer(C_INT) :: swig_result
 integer(C_INT), intent(in) :: nvec
 type(N_Vector), target, intent(inout) :: x
 type(C_PTR) :: y_1d
-complex(C_DOUBLE_COMPLEX), target, intent(inout) :: dotprods_1d
+real(C_DOUBLE), dimension(*), target, intent(inout) :: dotprods_1d
 integer(C_INT) :: fresult 
 integer(C_INT) :: farg1 
 type(C_PTR) :: farg2 
@@ -4781,7 +4781,7 @@ type(C_PTR) :: farg4
 farg1 = nvec
 farg2 = c_loc(x)
 farg3 = y_1d
-farg4 = c_loc(dotprods_1d)
+farg4 = c_loc(dotprods_1d(1))
 fresult = swigc_FN_VDotProdMultiLocal(farg1, farg2, farg3, farg4)
 swig_result = fresult
 end function
@@ -4792,7 +4792,7 @@ use, intrinsic :: ISO_C_BINDING
 integer(C_INT) :: swig_result
 integer(C_INT), intent(in) :: nvec_total
 type(N_Vector), target, intent(inout) :: x
-complex(C_DOUBLE_COMPLEX), target, intent(inout) :: sum_1d
+real(C_DOUBLE), dimension(*), target, intent(inout) :: sum_1d
 integer(C_INT) :: fresult 
 integer(C_INT) :: farg1 
 type(C_PTR) :: farg2 
@@ -4800,7 +4800,7 @@ type(C_PTR) :: farg3
 
 farg1 = nvec_total
 farg2 = c_loc(x)
-farg3 = c_loc(sum_1d)
+farg3 = c_loc(sum_1d(1))
 fresult = swigc_FN_VDotProdMultiAllReduce(farg1, farg2, farg3)
 swig_result = fresult
 end function
@@ -5106,11 +5106,11 @@ function FSUNMatScaleAdd(c, a, b) &
 result(swig_result)
 use, intrinsic :: ISO_C_BINDING
 integer(C_INT) :: swig_result
-complex(C_DOUBLE_COMPLEX), intent(in) :: c
+real(C_DOUBLE), intent(in) :: c
 type(SUNMatrix), target, intent(inout) :: a
 type(SUNMatrix), target, intent(inout) :: b
 integer(C_INT) :: fresult 
-complex(C_DOUBLE_COMPLEX) :: farg1 
+real(C_DOUBLE) :: farg1 
 type(C_PTR) :: farg2 
 type(C_PTR) :: farg3 
 
@@ -5125,10 +5125,10 @@ function FSUNMatScaleAddI(c, a) &
 result(swig_result)
 use, intrinsic :: ISO_C_BINDING
 integer(C_INT) :: swig_result
-complex(C_DOUBLE_COMPLEX), intent(in) :: c
+real(C_DOUBLE), intent(in) :: c
 type(SUNMatrix), target, intent(inout) :: a
 integer(C_INT) :: fresult 
-complex(C_DOUBLE_COMPLEX) :: farg1 
+real(C_DOUBLE) :: farg1 
 type(C_PTR) :: farg2 
 
 farg1 = c
@@ -5222,7 +5222,7 @@ type(C_PTR), target, intent(inout) :: h_2d
 integer(C_INT), intent(in) :: k
 integer(C_INT), intent(in) :: p
 real(C_DOUBLE), dimension(*), target, intent(inout) :: new_vk_norm
-complex(C_DOUBLE_COMPLEX), target, intent(inout) :: stemp_1d
+real(C_DOUBLE), dimension(*), target, intent(inout) :: stemp_1d
 type(C_PTR) :: vtemp_1d
 integer(C_INT) :: fresult 
 type(C_PTR) :: farg1 
@@ -5238,7 +5238,7 @@ farg2 = c_loc(h_2d)
 farg3 = k
 farg4 = p
 farg5 = c_loc(new_vk_norm(1))
-farg6 = c_loc(stemp_1d)
+farg6 = c_loc(stemp_1d(1))
 farg7 = vtemp_1d
 fresult = swigc_FSUNClassicalGS(farg1, farg2, farg3, farg4, farg5, farg6, farg7)
 swig_result = fresult
@@ -5250,7 +5250,7 @@ use, intrinsic :: ISO_C_BINDING
 integer(C_INT) :: swig_result
 integer(C_INT), intent(in) :: n
 type(C_PTR), target, intent(inout) :: h_2d
-complex(C_DOUBLE_COMPLEX), target, intent(inout) :: q_1d
+real(C_DOUBLE), dimension(*), target, intent(inout) :: q_1d
 integer(C_INT), intent(in) :: job
 integer(C_INT) :: fresult 
 integer(C_INT) :: farg1 
@@ -5260,7 +5260,7 @@ integer(C_INT) :: farg4
 
 farg1 = n
 farg2 = c_loc(h_2d)
-farg3 = c_loc(q_1d)
+farg3 = c_loc(q_1d(1))
 farg4 = job
 fresult = swigc_FSUNQRfact(farg1, farg2, farg3, farg4)
 swig_result = fresult
@@ -5272,8 +5272,8 @@ use, intrinsic :: ISO_C_BINDING
 integer(C_INT) :: swig_result
 integer(C_INT), intent(in) :: n
 type(C_PTR), target, intent(inout) :: h_2d
-complex(C_DOUBLE_COMPLEX), target, intent(inout) :: q_1d
-complex(C_DOUBLE_COMPLEX), target, intent(inout) :: b_1d
+real(C_DOUBLE), dimension(*), target, intent(inout) :: q_1d
+real(C_DOUBLE), dimension(*), target, intent(inout) :: b_1d
 integer(C_INT) :: fresult 
 integer(C_INT) :: farg1 
 type(C_PTR) :: farg2 
@@ -5282,8 +5282,8 @@ type(C_PTR) :: farg4
 
 farg1 = n
 farg2 = c_loc(h_2d)
-farg3 = c_loc(q_1d)
-farg4 = c_loc(b_1d)
+farg3 = c_loc(q_1d(1))
+farg4 = c_loc(b_1d(1))
 fresult = swigc_FSUNQRsol(farg1, farg2, farg3, farg4)
 swig_result = fresult
 end function
@@ -5293,7 +5293,7 @@ result(swig_result)
 use, intrinsic :: ISO_C_BINDING
 integer(C_INT) :: swig_result
 type(C_PTR) :: q_1d
-complex(C_DOUBLE_COMPLEX), target, intent(inout) :: r_1d
+real(C_DOUBLE), dimension(*), target, intent(inout) :: r_1d
 type(N_Vector), target, intent(inout) :: df
 integer(C_INT), intent(in) :: m
 integer(C_INT), intent(in) :: mmax
@@ -5307,7 +5307,7 @@ integer(C_INT) :: farg5
 type(C_PTR) :: farg6 
 
 farg1 = q_1d
-farg2 = c_loc(r_1d)
+farg2 = c_loc(r_1d(1))
 farg3 = c_loc(df)
 farg4 = m
 farg5 = mmax
@@ -5321,7 +5321,7 @@ result(swig_result)
 use, intrinsic :: ISO_C_BINDING
 integer(C_INT) :: swig_result
 type(C_PTR) :: q_1d
-complex(C_DOUBLE_COMPLEX), target, intent(inout) :: r_1d
+real(C_DOUBLE), dimension(*), target, intent(inout) :: r_1d
 type(N_Vector), target, intent(inout) :: df
 integer(C_INT), intent(in) :: m
 integer(C_INT), intent(in) :: mmax
@@ -5335,7 +5335,7 @@ integer(C_INT) :: farg5
 type(C_PTR) :: farg6 
 
 farg1 = q_1d
-farg2 = c_loc(r_1d)
+farg2 = c_loc(r_1d(1))
 farg3 = c_loc(df)
 farg4 = m
 farg5 = mmax
@@ -5349,7 +5349,7 @@ result(swig_result)
 use, intrinsic :: ISO_C_BINDING
 integer(C_INT) :: swig_result
 type(C_PTR) :: q_1d
-complex(C_DOUBLE_COMPLEX), target, intent(inout) :: r_1d
+real(C_DOUBLE), dimension(*), target, intent(inout) :: r_1d
 type(N_Vector), target, intent(inout) :: df
 integer(C_INT), intent(in) :: m
 integer(C_INT), intent(in) :: mmax
@@ -5363,7 +5363,7 @@ integer(C_INT) :: farg5
 type(C_PTR) :: farg6 
 
 farg1 = q_1d
-farg2 = c_loc(r_1d)
+farg2 = c_loc(r_1d(1))
 farg3 = c_loc(df)
 farg4 = m
 farg5 = mmax
@@ -5377,7 +5377,7 @@ result(swig_result)
 use, intrinsic :: ISO_C_BINDING
 integer(C_INT) :: swig_result
 type(C_PTR) :: q_1d
-complex(C_DOUBLE_COMPLEX), target, intent(inout) :: r_1d
+real(C_DOUBLE), dimension(*), target, intent(inout) :: r_1d
 type(N_Vector), target, intent(inout) :: df
 integer(C_INT), intent(in) :: m
 integer(C_INT), intent(in) :: mmax
@@ -5391,7 +5391,7 @@ integer(C_INT) :: farg5
 type(C_PTR) :: farg6 
 
 farg1 = q_1d
-farg2 = c_loc(r_1d)
+farg2 = c_loc(r_1d(1))
 farg3 = c_loc(df)
 farg4 = m
 farg5 = mmax
@@ -5405,7 +5405,7 @@ result(swig_result)
 use, intrinsic :: ISO_C_BINDING
 integer(C_INT) :: swig_result
 type(C_PTR) :: q_1d
-complex(C_DOUBLE_COMPLEX), target, intent(inout) :: r_1d
+real(C_DOUBLE), dimension(*), target, intent(inout) :: r_1d
 type(N_Vector), target, intent(inout) :: df
 integer(C_INT), intent(in) :: m
 integer(C_INT), intent(in) :: mmax
@@ -5419,7 +5419,7 @@ integer(C_INT) :: farg5
 type(C_PTR) :: farg6 
 
 farg1 = q_1d
-farg2 = c_loc(r_1d)
+farg2 = c_loc(r_1d(1))
 farg3 = c_loc(df)
 farg4 = m
 farg5 = mmax
@@ -5433,7 +5433,7 @@ result(swig_result)
 use, intrinsic :: ISO_C_BINDING
 integer(C_INT) :: swig_result
 type(C_PTR) :: q_1d
-complex(C_DOUBLE_COMPLEX), target, intent(inout) :: r_1d
+real(C_DOUBLE), dimension(*), target, intent(inout) :: r_1d
 type(N_Vector), target, intent(inout) :: df
 integer(C_INT), intent(in) :: m
 integer(C_INT), intent(in) :: mmax
@@ -5447,7 +5447,7 @@ integer(C_INT) :: farg5
 type(C_PTR) :: farg6 
 
 farg1 = q_1d
-farg2 = c_loc(r_1d)
+farg2 = c_loc(r_1d(1))
 farg3 = c_loc(df)
 farg4 = m
 farg5 = mmax

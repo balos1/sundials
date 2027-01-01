@@ -32,6 +32,44 @@
 #define ZERO   SUN_RCONST(0.0)
 #define ONE    SUN_RCONST(1.0)
 
+/* Complete a QR column update while handling rank-deficient columns. */
+static SUNErrCode sunQRAddFinalize(N_Vector vtemp, N_Vector q, sunscalartype* R,
+                                   int m, int mMax)
+{
+  SUNFunctionBegin(vtemp->sunctx);
+
+  sunscalartype dot = ZERO;
+  SUNCheckCall(N_VDotProdComplex(vtemp, vtemp, &dot));
+  R[m * mMax + m] = SUNRsqrt(SUN_REAL(dot));
+
+  /* ||df||^2 = sum_j |R(j,m)|^2 + |R(m,m)|^2. Use this to detect when
+     orthogonalization has removed the new direction to roundoff. */
+  sunrealtype norm2   = SUNSQR(R[m * mMax + m]);
+  sunrealtype maxdiag = ZERO;
+  for (int j = 0; j < m; j++)
+  {
+    norm2 += SUNSQR(R[m * mMax + j]);
+    maxdiag = SUNMAX(maxdiag, SUNabs(R[j * mMax + j]));
+  }
+
+  sunrealtype rank_tol = SUN_RCONST(10.0) * (sunrealtype)SUNMAX(m, 1) *
+                         SUN_UNIT_ROUNDOFF * SUNMAX(SUNRsqrt(norm2), maxdiag);
+
+  if (SUNabs(R[m * mMax + m]) <= rank_tol)
+  {
+    R[m * mMax + m] = ZERO;
+    N_VScale(ZERO, vtemp, q);
+    SUNCheckLastErr();
+  }
+  else
+  {
+    N_VScale(ONE / R[m * mMax + m], vtemp, q);
+    SUNCheckLastErr();
+  }
+
+  return SUN_SUCCESS;
+}
+
 /*
  * -----------------------------------------------------------------
  * Function : SUNModifiedGS
@@ -129,13 +167,13 @@ SUNErrCode SUNClassicalGS(N_Vector* v, sunscalartype** h, int k, int p,
 
   /* Perform Classical Gram-Schmidt */
 
-  N_VDotProdMulti(k - i0 + 1, v[k], v + i0, stemp);
-  vk_norm = SUNabs(stemp[k - i0]);
+  SUNCheckCall(N_VDotProdMulti(k - i0 + 1, v[k], v + i0, stemp));
+  vk_norm = SUNRsqrt(SUN_REAL(stemp[k - i0]));
   for (i = k - i0 - 1; i >= 0; i--)
   {
-    h[i][k_minus_1] = stemp[i];
-    stemp[i + 1]    = -stemp[i];
-    vtemp[i + 1]    = v[i];
+    h[i0 + i][k_minus_1] = stemp[i];
+    stemp[i + 1]         = -stemp[i];
+    vtemp[i + 1]         = v[i0 + i];
   }
   stemp[0] = ONE;
   vtemp[0] = v[k];
@@ -159,10 +197,10 @@ SUNErrCode SUNClassicalGS(N_Vector* v, sunscalartype** h, int k, int p,
     {
       h[i][k_minus_1] += stemp[i - i0 + 1];
       stemp[i - i0 + 1] = -stemp[i - i0 + 1];
-      vtemp[i - i0 + 1] = v[i - i0];
+      vtemp[i - i0 + 1] = v[i];
     }
 
-    SUNCheckCall(N_VLinearCombination(k + 1, stemp, vtemp, v[k]));
+    SUNCheckCall(N_VLinearCombination(k - i0 + 1, stemp, vtemp, v[k]));
 
     SUNCheckCall(N_VDotProdComplex(v[k], v[k], &temp));
     *new_vk_norm = SUNRsqrt(SUN_REAL(temp));
@@ -363,20 +401,7 @@ SUNErrCode SUNQRAdd_MGS(N_Vector* Q, sunscalartype* R, N_Vector df, int m,
     SUNCheckLastErr();
   }
 
-  SUNCheckCall(
-    N_VDotProdComplex(qrdata->vtemp, qrdata->vtemp, &(R[m * mMax + m])));
-  R[m * mMax + m] = SUNRsqrt(SUN_REAL(R[m * mMax + m]));
-
-  if (R[m * mMax + m] == ZERO)
-  {
-    N_VScale(ZERO, qrdata->vtemp, Q[m]);
-    SUNCheckLastErr();
-  }
-  else
-  {
-    N_VScale((ONE / R[m * mMax + m]), qrdata->vtemp, Q[m]);
-    SUNCheckLastErr();
-  }
+  SUNCheckCall(sunQRAddFinalize(qrdata->vtemp, Q[m], R, m, mMax));
 
   return SUN_SUCCESS;
 }
@@ -429,13 +454,8 @@ SUNErrCode SUNQRAdd_ICWY(N_Vector* Q, sunscalartype* R, N_Vector df, int m,
     SUNCheckLastErr();
   }
 
-  /* R(k,k) = \| df \| */
-  SUNCheckCall(
-    N_VDotProdComplex(qrdata->vtemp, qrdata->vtemp, &(R[m * mMax + m])));
-  R[m * mMax + m] = SUNRsqrt(SUN_REAL(R[m * mMax + m]));
-  /* Q(:,k) = df / \| df \| */
-  N_VScale((ONE / R[m * mMax + m]), qrdata->vtemp, Q[m]);
-  SUNCheckLastErr();
+  /* R(k,k) = \| df \| and Q(:,k) = df / R(k,k) */
+  SUNCheckCall(sunQRAddFinalize(qrdata->vtemp, Q[m], R, m, mMax));
 
   return SUN_SUCCESS;
 }
@@ -499,13 +519,8 @@ SUNErrCode SUNQRAdd_ICWY_SB(N_Vector* Q, sunscalartype* R, N_Vector df, int m,
     SUNCheckLastErr();
   }
 
-  /* R(k,k) = \| df \| */
-  SUNCheckCall(
-    N_VDotProdComplex(qrdata->vtemp, qrdata->vtemp, &(R[m * mMax + m])));
-  R[m * mMax + m] = SUNRsqrt(SUN_REAL(R[m * mMax + m]));
-  /* Q(:,k) = df / \| df \| */
-  N_VScale((ONE / R[m * mMax + m]), qrdata->vtemp, Q[m]);
-  SUNCheckLastErr();
+  /* R(k,k) = \| df \| and Q(:,k) = df / R(k,k) */
+  SUNCheckCall(sunQRAddFinalize(qrdata->vtemp, Q[m], R, m, mMax));
 
   return SUN_SUCCESS;
 }
@@ -554,13 +569,8 @@ SUNErrCode SUNQRAdd_CGS2(N_Vector* Q, sunscalartype* R, N_Vector df, int m,
     }
   }
 
-  /* R(k,k) = \| df \| */
-  SUNCheckCall(
-    N_VDotProdComplex(qrdata->vtemp, qrdata->vtemp, &(R[m * mMax + m])));
-  R[m * mMax + m] = SUNRsqrt(SUN_REAL(R[m * mMax + m]));
-  /* Q(:,k) = df / R(k,k) */
-  N_VScale((ONE / R[m * mMax + m]), qrdata->vtemp, Q[m]);
-  SUNCheckLastErr();
+  /* R(k,k) = \| df \| and Q(:,k) = df / R(k,k) */
+  SUNCheckCall(sunQRAddFinalize(qrdata->vtemp, Q[m], R, m, mMax));
 
   return SUN_SUCCESS;
 }
@@ -600,10 +610,11 @@ SUNErrCode SUNQRAdd_DCGS2(N_Vector* Q, sunscalartype* R, N_Vector df, int m,
       N_VLinearSum(ONE, Q[m - 1], -ONE, qrdata->vtemp2, Q[m - 1]);
       SUNCheckLastErr();
 
-      /* R(1:k-2,k-1) = R(1:k-2,k-1) + s */
+      /* R(1:k-2,k-1) = R(1:k-2,k-1) + s*R(k-1,k-1) */
       for (j = 0; j < m - 1; j++)
       {
-        R[(m - 1) * mMax + j] = R[(m - 1) * mMax + j] + qrdata->temp_array[j];
+        R[(m - 1) * mMax + j] += qrdata->temp_array[j] *
+                                 R[(m - 1) * mMax + (m - 1)];
       }
     }
 
@@ -613,13 +624,8 @@ SUNErrCode SUNQRAdd_DCGS2(N_Vector* Q, sunscalartype* R, N_Vector df, int m,
     SUNCheckLastErr();
   }
 
-  /* R(k,k) = \| df \| */
-  SUNCheckCall(
-    N_VDotProdComplex(qrdata->vtemp, qrdata->vtemp, &(R[m * mMax + m])));
-  R[m * mMax + m] = SUNRsqrt(SUN_REAL(R[m * mMax + m]));
-  /* Q(:,k) = df / R(k,k) */
-  N_VScale((ONE / R[m * mMax + m]), qrdata->vtemp, Q[m]);
-  SUNCheckLastErr();
+  /* R(k,k) = \| df \| and Q(:,k) = df / R(k,k) */
+  SUNCheckCall(sunQRAddFinalize(qrdata->vtemp, Q[m], R, m, mMax));
 
   return SUN_SUCCESS;
 }
@@ -672,10 +678,11 @@ SUNErrCode SUNQRAdd_DCGS2_SB(N_Vector* Q, sunscalartype* R, N_Vector df, int m,
       N_VLinearSum(ONE, Q[m - 1], -ONE, qrdata->vtemp2, Q[m - 1]);
       SUNCheckLastErr();
 
-      /* R(1:k-2,k-1) = R(1:k-2,k-1) + s */
+      /* R(1:k-2,k-1) = R(1:k-2,k-1) + s*R(k-1,k-1) */
       for (j = 0; j < m - 1; j++)
       {
-        R[(m - 1) * mMax + j] = R[(m - 1) * mMax + j] + qrdata->temp_array[m + j];
+        R[(m - 1) * mMax + j] += qrdata->temp_array[m + j] *
+                                 R[(m - 1) * mMax + (m - 1)];
       }
     }
 
@@ -685,13 +692,8 @@ SUNErrCode SUNQRAdd_DCGS2_SB(N_Vector* Q, sunscalartype* R, N_Vector df, int m,
     SUNCheckLastErr();
   }
 
-  /* R(k,k) = \| df \| */
-  SUNCheckCall(
-    N_VDotProdComplex(qrdata->vtemp, qrdata->vtemp, &(R[m * mMax + m])));
-  R[m * mMax + m] = SUNRsqrt(SUN_REAL(R[m * mMax + m]));
-  /* Q(:,k) = df / R(k,k) */
-  N_VScale((ONE / R[m * mMax + m]), qrdata->vtemp, Q[m]);
-  SUNCheckLastErr();
+  /* R(k,k) = \| df \| and Q(:,k) = df / R(k,k) */
+  SUNCheckCall(sunQRAddFinalize(qrdata->vtemp, Q[m], R, m, mMax));
 
   return SUN_SUCCESS;
 }

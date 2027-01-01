@@ -884,7 +884,7 @@ static SUNErrCode MVAPPEND(VdotProdLocalComplex)(N_Vector x, N_Vector y,
     N_Vector subx = MANYVECTOR_SUBVEC(x, i);
     N_Vector suby = MANYVECTOR_SUBVEC(y, i);
 
-    if (subx->ops->nvdotprodlocalcomplex)
+    if (suby->ops->nvdotprodlocalcomplex)
     {
       SUNCheckCall(N_VDotProdLocalComplex(subx, suby, &contrib));
       sum += contrib;
@@ -1680,10 +1680,10 @@ SUNErrCode MVAPPEND(nvDotProdMulti)(int nvec, N_Vector x, N_Vector* Y,
   SUNFunctionBegin(x->sunctx);
   sunindextype i;
 
-  /* call N_VDotProdLocalComplex for each <x,Y[i]> pair */
+  /* N_VDotProdMulti conjugates Y, unlike N_VDotProd. */
   for (i = 0; i < nvec; i++)
   {
-    SUNCheckCall(N_VDotProdLocalComplex(x, Y[i], &dotprods[i]));
+    SUNCheckCall(N_VDotProdLocalComplex(Y[i], x, &dotprods[i]));
   }
 
 #ifdef MANYVECTOR_BUILD_WITH_MPI

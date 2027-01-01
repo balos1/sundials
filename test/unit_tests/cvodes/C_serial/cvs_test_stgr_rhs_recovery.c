@@ -253,8 +253,8 @@ static int run_integration(UserData udata, SUNContext sunctx, int ism,
 
   y_exact = SUNRexp(-udata->p * tret);
   s_exact = -tret * y_exact;
-  y_err   = SUNRabs(NV_Ith_S(r->y, 0) - y_exact) / SUNRabs(y_exact);
-  s_err   = SUNRabs(NV_Ith_S(r->yS[0], 0) - s_exact) / SUNRabs(s_exact);
+  y_err   = SUNabs(NV_Ith_S(r->y, 0) - y_exact) / SUNRabs(y_exact);
+  s_err   = SUNabs(NV_Ith_S(r->yS[0], 0) - s_exact) / SUNRabs(s_exact);
   if (y_err > SUN_RCONST(1.0e-4) || s_err > SUN_RCONST(1.0e-4))
   {
     fprintf(stderr,

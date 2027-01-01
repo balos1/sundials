@@ -142,7 +142,7 @@ function swigc_FSUNMatScaleAdd_Dense(farg1, farg2, farg3) &
 bind(C, name="_wrap_FSUNMatScaleAdd_Dense") &
 result(fresult)
 use, intrinsic :: ISO_C_BINDING
-complex(C_DOUBLE_COMPLEX), intent(in) :: farg1
+real(C_DOUBLE), intent(in) :: farg1
 type(C_PTR), value :: farg2
 type(C_PTR), value :: farg3
 integer(C_INT) :: fresult
@@ -152,7 +152,7 @@ function swigc_FSUNMatScaleAddI_Dense(farg1, farg2) &
 bind(C, name="_wrap_FSUNMatScaleAddI_Dense") &
 result(fresult)
 use, intrinsic :: ISO_C_BINDING
-complex(C_DOUBLE_COMPLEX), intent(in) :: farg1
+real(C_DOUBLE), intent(in) :: farg1
 type(C_PTR), value :: farg2
 integer(C_INT) :: fresult
 end function
@@ -355,11 +355,11 @@ function FSUNMatScaleAdd_Dense(c, a, b) &
 result(swig_result)
 use, intrinsic :: ISO_C_BINDING
 integer(C_INT) :: swig_result
-complex(C_DOUBLE_COMPLEX), intent(in) :: c
+real(C_DOUBLE), intent(in) :: c
 type(SUNMatrix), target, intent(inout) :: a
 type(SUNMatrix), target, intent(inout) :: b
 integer(C_INT) :: fresult 
-complex(C_DOUBLE_COMPLEX) :: farg1 
+real(C_DOUBLE) :: farg1 
 type(C_PTR) :: farg2 
 type(C_PTR) :: farg3 
 
@@ -374,10 +374,10 @@ function FSUNMatScaleAddI_Dense(c, a) &
 result(swig_result)
 use, intrinsic :: ISO_C_BINDING
 integer(C_INT) :: swig_result
-complex(C_DOUBLE_COMPLEX), intent(in) :: c
+real(C_DOUBLE), intent(in) :: c
 type(SUNMatrix), target, intent(inout) :: a
 integer(C_INT) :: fresult 
-complex(C_DOUBLE_COMPLEX) :: farg1 
+real(C_DOUBLE) :: farg1 
 type(C_PTR) :: farg2 
 
 farg1 = c

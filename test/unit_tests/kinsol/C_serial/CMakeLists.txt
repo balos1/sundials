@@ -18,7 +18,8 @@
 # ---------------------------------------------------------------
 
 # List of test tuples of the form "name\;args"
-set(unit_tests "kin_test_getuserdata\;" "kin_test_reuse_fp\;0"
+set(unit_tests "kin_test_getuserdata\;" "kin_test_anderson_qr\;"
+               "kin_test_anderson_aa\;" "kin_test_reuse_fp\;0"
                "kin_test_reuse_fp\;1" "kin_test_sparse_dq_jac\;")
 
 # Add the build and install targets for each test

@@ -13,6 +13,11 @@
 # SUNDIALS Copyright End
 # -----------------------------------------------------------------
 if(SUNDIALS_ENABLE_FORTRAN_EXAMPLES AND SUNDIALS_INDEX_SIZE MATCHES "64")
-  add_subdirectory(fortran_complex)
-  add_subdirectory(fortran_brusselator_1d)
+  if(SUNDIALS_SCALAR_TYPE STREQUAL "COMPLEX")
+    if(SUNDIALS_PRECISION MATCHES "DOUBLE")
+      add_subdirectory(fortran_complex)
+    endif()
+  else()
+    add_subdirectory(fortran_brusselator_1d)
+  endif()
 endif()

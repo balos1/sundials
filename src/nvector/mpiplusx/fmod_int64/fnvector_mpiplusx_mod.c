@@ -195,30 +195,15 @@
  * the fortran.cxx file.
  */
 #define SWIG_contract_assert(RETURNNULL, EXPR, MSG) \
- if (!(EXPR)) { SWIG_exception_impl("$decl", SWIG_ValueError, MSG, RETURNNULL); }
+ if (!(EXPR)) { SWIG_exception_impl("$decl", SWIG_ValueError, MSG, RETURNNULL); } 
 
 
-#define SWIGVERSION 0x040000
+#define SWIGVERSION 0x040000 
 #define SWIG_VERSION SWIGVERSION
 
 
-#define SWIG_as_voidptr(a) (void *)((const void *)(a))
-#define SWIG_as_voidptrptr(a) ((void)SWIG_as_voidptr(*a),(void**)(a))
-
-
-#ifdef __STDC_NO_COMPLEX__
-#error "This generated file requires C complex number support"
-#endif
-
-
-#include <complex.h>
-
-#define SWIG_ccomplex_construct(REAL, IMAG) ((REAL) + I * (IMAG))
-
-
-#include <complex.h>
-
-#define SWIG_ccomplex_construct(REAL, IMAG) ((REAL) + I * (IMAG))
+#define SWIG_as_voidptr(a) (void *)((const void *)(a)) 
+#define SWIG_as_voidptrptr(a) ((void)SWIG_as_voidptr(*a),(void**)(a)) 
 
 
 #include "sundials/sundials_nvector.h"
@@ -232,7 +217,7 @@ SWIGEXPORT N_Vector _wrap_FN_VMake_MPIPlusX(int const *farg1, N_Vector farg2, vo
   N_Vector arg2 = (N_Vector) 0 ;
   SUNContext arg3 = (SUNContext) 0 ;
   N_Vector result;
-
+  
 #if SUNDIALS_MPI_ENABLED
   int flag = 0;
   MPI_Initialized(&flag);
@@ -256,7 +241,7 @@ SWIGEXPORT N_Vector _wrap_FN_VGetLocalVector_MPIPlusX(N_Vector farg1) {
   N_Vector fresult ;
   N_Vector arg1 = (N_Vector) 0 ;
   N_Vector result;
-
+  
   arg1 = (N_Vector)(farg1);
   result = (N_Vector)N_VGetLocalVector_MPIPlusX(arg1);
   fresult = result;
@@ -269,7 +254,7 @@ SWIGEXPORT int _wrap_FN_VEnableFusedOps_MPIPlusX(N_Vector farg1, int const *farg
   N_Vector arg1 = (N_Vector) 0 ;
   int arg2 ;
   SUNErrCode result;
-
+  
   arg1 = (N_Vector)(farg1);
   arg2 = (int)(*farg2);
   result = (SUNErrCode)N_VEnableFusedOps_MPIPlusX(arg1,arg2);

@@ -937,7 +937,8 @@ int kinLsSparseDQJac(N_Vector u, N_Vector fu, SUNMatrix Jac, KINMem kin_mem,
 {
   N_Vector futemp, utemp;
   sunrealtype inc, inc_inv;
-  sunrealtype *data, *fu_data, *futemp_data, *u_data, *utemp_data, *uscale_data;
+  sunscalartype *data, *fu_data, *futemp_data, *u_data, *utemp_data;
+  sunscalartype* uscale_data;
   sunindextype *colptrs, *rowvals, *groupptr, *groupcols;
   sunindextype group, j, k, p, M, N, nnz, ngroups;
   SUNErrCode err;
@@ -1048,7 +1049,7 @@ int kinLsSparseDQJac(N_Vector u, N_Vector fu, SUNMatrix Jac, KINMem kin_mem,
       j = groupcols[p];
 
       inc = kin_mem->kin_sqrt_relfunc *
-            SUNMAX(SUNRabs(u_data[j]), ONE / SUNRabs(uscale_data[j]));
+            SUNMAX(SUNabs(u_data[j]), ONE / SUNabs(uscale_data[j]));
       utemp_data[j] += inc;
     }
 
@@ -1071,7 +1072,7 @@ int kinLsSparseDQJac(N_Vector u, N_Vector fu, SUNMatrix Jac, KINMem kin_mem,
 
       utemp_data[j] = u_data[j];
       inc           = kin_mem->kin_sqrt_relfunc *
-            SUNMAX(SUNRabs(u_data[j]), ONE / SUNRabs(uscale_data[j]));
+            SUNMAX(SUNabs(u_data[j]), ONE / SUNabs(uscale_data[j]));
       inc_inv = ONE / inc;
 
       for (k = colptrs[j]; k < colptrs[j + 1]; k++)

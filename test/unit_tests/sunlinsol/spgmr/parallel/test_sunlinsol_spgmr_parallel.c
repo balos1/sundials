@@ -104,7 +104,7 @@ int main(int argc, char* argv[])
   UserData ProbData;   /* problem data structure    */
   int gstype, pretype, maxl, print_timing;
   sunindextype i;
-  sunrealtype* vecdata;
+  sunscalartype* vecdata;
   sunrealtype tol;
   SUNContext sunctx;
 
@@ -468,7 +468,7 @@ int main(int argc, char* argv[])
 int ATimes(void* Data, N_Vector v_vec, N_Vector z_vec)
 {
   /* local variables */
-  sunrealtype *v, *z, *s1, *s2, vL, vR, vsL, vsR;
+  sunscalartype *v, *z, *s1, *s2, vL, vR, vsL, vsR;
   sunindextype i, Nloc;
   int ierr;
   UserData* ProbData;
@@ -493,19 +493,19 @@ int ATimes(void* Data, N_Vector v_vec, N_Vector z_vec)
   vsR     = v[Nloc - 1] * s2[Nloc - 1];
   if (ProbData->myid > 0)
   { /* left neighbor exists */
-    ierr = MPI_Irecv(&vL, 1, MPI_SUNREALTYPE, ProbData->myid - 1, MPI_ANY_TAG,
+    ierr = MPI_Irecv(&vL, 1, MPI_SUNSCALARTYPE, ProbData->myid - 1, MPI_ANY_TAG,
                      ProbData->comm, &RecvReqL);
     if (ierr != MPI_SUCCESS) { return 1; }
-    ierr = MPI_Isend(&vsL, 1, MPI_SUNREALTYPE, ProbData->myid - 1, 0,
+    ierr = MPI_Isend(&vsL, 1, MPI_SUNSCALARTYPE, ProbData->myid - 1, 0,
                      ProbData->comm, &SendReqL);
     if (ierr != MPI_SUCCESS) { return 1; }
   }
   if (ProbData->myid < ProbData->nprocs - 1)
   { /* right neighbor exists */
-    ierr = MPI_Irecv(&vR, 1, MPI_SUNREALTYPE, ProbData->myid + 1, MPI_ANY_TAG,
+    ierr = MPI_Irecv(&vR, 1, MPI_SUNSCALARTYPE, ProbData->myid + 1, MPI_ANY_TAG,
                      ProbData->comm, &RecvReqR);
     if (ierr != MPI_SUCCESS) { return 1; }
-    ierr = MPI_Isend(&vsR, 1, MPI_SUNREALTYPE, ProbData->myid + 1, 1,
+    ierr = MPI_Isend(&vsR, 1, MPI_SUNSCALARTYPE, ProbData->myid + 1, 1,
                      ProbData->comm, &SendReqR);
     if (ierr != MPI_SUCCESS) { return 1; }
   }
@@ -546,7 +546,7 @@ int PSetup(void* Data) { return 0; }
 int PSolve(void* Data, N_Vector r_vec, N_Vector z_vec, sunrealtype tol, int lr)
 {
   /* local variables */
-  sunrealtype *r, *z, *d;
+  sunscalartype *r, *z, *d;
   sunindextype i;
   UserData* ProbData;
 
@@ -608,7 +608,8 @@ int check_vector(N_Vector X, N_Vector Y, sunrealtype tol)
 {
   int failure = 0;
   sunindextype i;
-  sunrealtype *Xdata, *Ydata, maxerr;
+  sunscalartype *Xdata, *Ydata;
+  sunrealtype maxerr;
 
   Xdata = N_VGetArrayPointer(X);
   Ydata = N_VGetArrayPointer(Y);
@@ -616,7 +617,7 @@ int check_vector(N_Vector X, N_Vector Y, sunrealtype tol)
   /* check vector data */
   for (i = 0; i < local_problem_size; i++)
   {
-    failure += SUNRCompareTol(Xdata[i], Ydata[i], tol);
+    failure += SUNCompareTol(Xdata[i], Ydata[i], tol);
   }
 
   if (failure > ZERO)
@@ -624,7 +625,7 @@ int check_vector(N_Vector X, N_Vector Y, sunrealtype tol)
     maxerr = ZERO;
     for (i = 0; i < local_problem_size; i++)
     {
-      maxerr = SUNMAX(SUNRabs(Xdata[i] - Ydata[i]) / SUNRabs(Xdata[i]), maxerr);
+      maxerr = SUNMAX(SUNabs(Xdata[i] - Ydata[i]) / SUNabs(Xdata[i]), maxerr);
     }
     printf("check err failure: maxerr = %" GSYM " (tol = %" GSYM ")\n", maxerr,
            tol);

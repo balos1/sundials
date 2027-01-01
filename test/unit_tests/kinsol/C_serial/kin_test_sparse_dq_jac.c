@@ -17,6 +17,7 @@
  * Unit test for KINSOL's internal sparse difference-quotient Jacobian routine.
  * ---------------------------------------------------------------------------*/
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -37,18 +38,26 @@
 #define ZERO SUN_RCONST(0.0)
 #define ONE  SUN_RCONST(1.0)
 
+#if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
+#define SCALAR_FMT     SUN_FORMAT_G " + " SUN_FORMAT_G "i"
+#define SCALAR_ARGS(x) SUN_REAL(x), SUN_IMAG(x)
+#else
+#define SCALAR_FMT     SUN_FORMAT_G
+#define SCALAR_ARGS(x) (x)
+#endif
+
 typedef struct UserData_
 {
   sunindextype colptrs[NEQ + 1];
   sunindextype rowvals[NNZ];
-  sunrealtype data[NNZ];
+  sunscalartype data[NNZ];
 }* UserData;
 
 static int check_retval(void* flagvalue, const char* funcname, int opt);
 static int test_bad_sparse_template(SUNContext sunctx, UserData udata);
 static int sysfn(N_Vector u, N_Vector f, void* user_data);
 static int fill_matrix(SUNMatrix A, UserData udata, sunbooleantype copy_data);
-static sunrealtype matrix_value(sunindextype row, sunindextype col);
+static sunscalartype matrix_value(sunindextype row, sunindextype col);
 static SUNLinearSolver test_linsol(SUNContext sunctx);
 static SUNLinearSolver_Type test_linsol_gettype(SUNLinearSolver S);
 static int test_linsol_solve(SUNLinearSolver S, SUNMatrix A, N_Vector x,
@@ -92,6 +101,9 @@ int main(void)
   for (sunindextype i = 0; i < NEQ; i++)
   {
     NV_Ith_S(u, i) = SUN_RCONST(1.0) + SUN_RCONST(0.1) * i;
+#if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
+    NV_Ith_S(u, i) += SUN_I * (SUN_RCONST(0.05) * i - SUN_RCONST(0.2));
+#endif
   }
   N_VConst(ONE, scale);
 
@@ -148,17 +160,23 @@ int main(void)
   {
     for (sunindextype p = udata.colptrs[j]; p < udata.colptrs[j + 1]; p++)
     {
-      sunrealtype exact = udata.data[p];
-      sunrealtype error = SUNRabs(SM_DATA_S(Jac)[p] - exact);
-      max_error         = SUNMAX(max_error, error);
-      if (error > SUN_RCONST(10.0) * SUNRsqrt(SUN_UNIT_ROUNDOFF))
+      sunscalartype computed = SM_DATA_S(Jac)[p];
+      sunscalartype exact    = udata.data[p];
+      sunrealtype real_error = SUNRabs(SUN_REAL(computed) - SUN_REAL(exact));
+      sunrealtype imag_error = SUNRabs(SUN_IMAG(computed) - SUN_IMAG(exact));
+      sunrealtype error      = SUNabs(computed - exact);
+      max_error              = SUNMAX(max_error, error);
+      if (!isfinite(real_error) || !isfinite(imag_error) || !isfinite(error) ||
+          real_error > SUN_RCONST(10.0) * SUNRsqrt(SUN_UNIT_ROUNDOFF) ||
+          imag_error > SUN_RCONST(10.0) * SUNRsqrt(SUN_UNIT_ROUNDOFF) ||
+          error > SUN_RCONST(10.0) * SUNRsqrt(SUN_UNIT_ROUNDOFF))
       {
         fprintf(stderr,
                 "Jacobian mismatch at row %lld, column %lld: computed "
-                "= " SUN_FORMAT_G ", expected = " SUN_FORMAT_G
+                "= " SCALAR_FMT ", expected = " SCALAR_FMT
                 ", error = " SUN_FORMAT_G "\n",
-                (long long)udata.rowvals[p], (long long)j, SM_DATA_S(Jac)[p],
-                exact, error);
+                (long long)udata.rowvals[p], (long long)j,
+                SCALAR_ARGS(computed), SCALAR_ARGS(exact), error);
         fails++;
       }
     }
@@ -266,11 +284,11 @@ static int test_bad_sparse_template(SUNContext sunctx, UserData udata)
 
 static int sysfn(N_Vector u, N_Vector f, void* user_data)
 {
-  UserData udata         = (UserData)user_data;
-  sunrealtype* udata_arr = N_VGetArrayPointer(u);
-  sunrealtype* fdata     = N_VGetArrayPointer(f);
-  sunindextype j         = 0;
-  sunindextype p         = 0;
+  UserData udata           = (UserData)user_data;
+  sunscalartype* udata_arr = N_VGetArrayPointer(u);
+  sunscalartype* fdata     = N_VGetArrayPointer(f);
+  sunindextype j           = 0;
+  sunindextype p           = 0;
 
   N_VConst(ZERO, f);
 
@@ -319,10 +337,19 @@ static int fill_matrix(SUNMatrix A, UserData udata, sunbooleantype copy_data)
   return (p == NNZ) ? 0 : -1;
 }
 
-static sunrealtype matrix_value(sunindextype row, sunindextype col)
+static sunscalartype matrix_value(sunindextype row, sunindextype col)
 {
-  if (row == col) { return -SUN_RCONST(2.0) - SUN_RCONST(0.25) * (col + 1); }
-  return SUN_RCONST(0.125) * (row + 1) + SUN_RCONST(0.25) * (col + 1);
+  sunscalartype value;
+
+  if (row == col) { value = -SUN_RCONST(2.0) - SUN_RCONST(0.25) * (col + 1); }
+  else { value = SUN_RCONST(0.125) * (row + 1) + SUN_RCONST(0.25) * (col + 1); }
+
+#if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
+  value += SUN_I *
+           (SUN_RCONST(0.0625) * (row + 1) - SUN_RCONST(0.125) * (col + 1));
+#endif
+
+  return value;
 }
 
 static SUNLinearSolver test_linsol(SUNContext sunctx)

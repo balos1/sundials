@@ -27,6 +27,11 @@ include_guard(GLOBAL)
 # Section 2: Check to make sure options are compatible
 # -----------------------------------------------------------------------------
 
+if(SUNDIALS_SCALAR_TYPE MATCHES "COMPLEX")
+  message(
+    FATAL_ERROR "MAGMA is not compatible with complex sunscalartype")
+endif()
+
 if(SUNDIALS_PRECISION MATCHES "extended")
   message(
     FATAL_ERROR

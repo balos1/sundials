@@ -127,6 +127,21 @@ sundials_option(
   DEPENDS_ON SUNDIALS_ENABLE_SYCL
   ADVANCED)
 
+# Complex scalars are not supported by the CUDA, HIP, or SYCL backends. Reject
+# the backend itself, even if its NVECTOR module has been disabled, because the
+# backend also enables device memory and policy code.
+if(SUNDIALS_SCALAR_TYPE MATCHES "COMPLEX")
+  foreach(_sundials_device_backend IN ITEMS CUDA HIP SYCL)
+    if(SUNDIALS_ENABLE_${_sundials_device_backend})
+      message(
+        FATAL_ERROR
+          "${_sundials_device_backend} is not compatible with complex sunscalartype; set SUNDIALS_ENABLE_${_sundials_device_backend}=OFF"
+      )
+    endif()
+  endforeach()
+  unset(_sundials_device_backend)
+endif()
+
 # ---------------------------------------------------------------
 # Enable LAPACK support?
 # ---------------------------------------------------------------

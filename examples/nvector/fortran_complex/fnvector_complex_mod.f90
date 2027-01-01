@@ -210,14 +210,14 @@ contains
 
     implicit none
     type(N_Vector)          :: sunvec_y
-    real(c_double), value   :: const
+    complex(c_double_complex), value :: const
     type(FVec), pointer :: y
 
     ! extract Fortran vector structure to work with
     y => FN_VGetFVec(sunvec_y)
 
     ! set all entries to const (whole array operation)
-    y%data = dcmplx(const, 0.d0)
+    y%data = const
     return
 
   end subroutine FN_VConst_Complex
@@ -264,8 +264,8 @@ contains
     type(N_Vector)          :: sunvec_x
     type(N_Vector)          :: sunvec_y
     type(N_Vector)          :: sunvec_z
-    real(c_double), value   :: a
-    real(c_double), value   :: b
+    complex(c_double_complex), value :: a
+    complex(c_double_complex), value :: b
     type(FVec), pointer :: x, y, z
 
     ! extract Fortran vector structures to work with
@@ -323,7 +323,7 @@ contains
   subroutine FN_VScale_Complex(c, sunvec_x, sunvec_z) bind(C)
 
     implicit none
-    real(c_double), value   :: c
+    complex(c_double_complex), value :: c
     type(N_Vector)          :: sunvec_x
     type(N_Vector)          :: sunvec_z
     type(FVec), pointer :: x, z
@@ -379,7 +379,7 @@ contains
 
     implicit none
     type(N_Vector)          :: sunvec_x
-    real(c_double), value   :: b
+    complex(c_double_complex), value :: b
     type(N_Vector)          :: sunvec_z
     type(FVec), pointer :: x, z
 
@@ -388,7 +388,7 @@ contains
     z => FN_VGetFVec(sunvec_z)
 
     ! perform computation (via whole array ops) and return
-    z%data = x%data + dcmplx(b, 0.d0)
+    z%data = x%data + b
     return
 
   end subroutine FN_VAddConst_Complex

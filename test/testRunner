@@ -347,10 +347,17 @@ def intCompare(answer, value, percentage):
     return False
 
 def isFloat(value):
-    # Check if string can be converted to float
+    # Check if string can be converted to float. Complex answer files often
+    # append "i" (or "I") to the imaginary component, so accept that suffix
+    # and compare the numeric value. This also treats signed zeros as equal.
     try:
         return True, float(value)
     except ValueError:
+        if value.endswith(("i", "I")):
+            try:
+                return True, float(value[:-1])
+            except ValueError:
+                pass
         return False, 0
 
 def floatCompare(answer, value, precision):

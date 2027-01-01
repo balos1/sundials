@@ -135,8 +135,8 @@ int main(int argc, char* argv[])
 
   sunscalartype* y_data = N_VGetArrayPointer(y);
 
-  cout << setw(width) << tret << setw(width) << y_data[0] << setw(width)
-       << abs(y_data[0] - true_solution(tret)) << endl;
+  cout << setw(width) << tret << setw(width) << SUN_REAL(y_data[0])
+       << setw(width) << abs(y_data[0] - true_solution(tret)) << endl;
 
   // Advance in time
   for (int i = 0; i < nout; i++)
@@ -144,8 +144,8 @@ int main(int argc, char* argv[])
     flag = ARKodeEvolve(arkode_mem, tout, y, &tret, ARK_ONE_STEP);
     if (check_flag(flag, "ARKodeEvolve")) { return 1; }
 
-    cout << setw(width) << tret << setw(width) << y_data[0] << setw(width)
-         << abs(y_data[0] - true_solution(tret)) << endl;
+    cout << setw(width) << tret << setw(width) << SUN_REAL(y_data[0])
+         << setw(width) << abs(y_data[0] - true_solution(tret)) << endl;
 
     // update output time
     tout += dtout;

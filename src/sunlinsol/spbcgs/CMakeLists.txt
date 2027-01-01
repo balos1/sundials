@@ -37,5 +37,5 @@ message(STATUS "Added SUNLINSOL_SPBCGS module")
 
 # Add F2003 module if the interface is enabled
 if(SUNDIALS_ENABLE_FORTRAN)
-  add_subdirectory("fmod_int${SUNDIALS_INDEX_SIZE}")
+  sundials_add_fortran_interface("fmod_int${SUNDIALS_INDEX_SIZE}")
 endif()

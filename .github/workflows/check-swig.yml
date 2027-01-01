@@ -14,6 +14,13 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  # The backport branch is required for both real and complex generation: the
+  # C parser must understand the _Complex declarations in sundials_types.h even
+  # when generating the real interfaces. Pin the commit so the checked-in
+  # bindings and this check always use the same generator.
+  SWIG_COMMIT: 043ca1f2dbbfd037088e7da2c9d95cc1580c2716
+
 jobs:
   swig_check:
     runs-on: ubuntu-latest
@@ -22,9 +29,10 @@ jobs:
         run: |
           git clone https://github.com/sundials-codes/swig
           cd swig
+          git checkout "$SWIG_COMMIT"
           ./autogen.sh
           ./configure --prefix=/usr/ --without-pcre
-          make
+          make -j"$(nproc)"
           sudo make install
           swig -version
 
@@ -34,19 +42,39 @@ jobs:
       - name: Add safe directory
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
-      - name: Run swig on code
+      - name: Install MPI
         run: |
-          cmake -S swig -B build-swig-32 -DSUNDIALS_INDEX_SIZE=32
-          cmake --build build-swig-32 --parallel
-          cmake -S swig -B build-swig-64 -DSUNDIALS_INDEX_SIZE=64
-          cmake --build build-swig-64 --parallel
+          sudo apt-get update
+          sudo apt-get install -y openmpi-bin libopenmpi-dev
 
-      - name: Run git diff to see if anything changed
-        run: /usr/bin/git diff --exit-code
+      - name: Regenerate the checked-in real interfaces
+        run: |
+          cmake -S swig -B build-swig-real-32 \
+            -DSUNDIALS_INDEX_SIZE=32 \
+            -DSUNDIALS_SCALAR_TYPE=REAL \
+            -DSUNDIALS_SWIG_OUTPUT_ROOT="$GITHUB_WORKSPACE"
+          cmake --build build-swig-real-32 --parallel
+          cmake -S swig -B build-swig-real-64 \
+            -DSUNDIALS_INDEX_SIZE=64 \
+            -DSUNDIALS_SCALAR_TYPE=REAL \
+            -DSUNDIALS_SWIG_OUTPUT_ROOT="$GITHUB_WORKSPACE"
+          cmake --build build-swig-real-64 --parallel
 
-      - name: Run git diff if we failed
+      - name: Check for changed or new generated interfaces
+        run: |
+          /usr/bin/git diff --exit-code
+          status=$(/usr/bin/git status --porcelain --untracked-files=all)
+          if [ -n "$status" ]; then
+            printf '%s\n' "$status"
+            exit 1
+          fi
+
+      - name: Save generated interface changes if we failed
         if: failure()
-        run:  /usr/bin/git diff > swig.patch
+        run: |
+          /usr/bin/git diff > swig.patch
+          /usr/bin/git status --porcelain --untracked-files=all \
+            > swig-status.txt
 
       - name: Archive diff as a patch if we failed
         uses: actions/upload-artifact@v7
@@ -55,3 +83,50 @@ jobs:
           name: swig.patch
           path: |
             ${{ github.workspace }}/swig.patch
+            ${{ github.workspace }}/swig-status.txt
+
+      # Build the checked-in real interfaces (SWIG off) and the generated
+      # complex interfaces (SWIG on) for both index sizes. Building only the
+      # Fortran interface targets keeps this check independent of the C/C++
+      # unit-test matrix.
+      - name: Build and test Fortran interfaces
+        run: |
+          set -e
+          for scalar in REAL COMPLEX; do
+            if [ "$scalar" = REAL ]; then
+              enable_swig=OFF
+            else
+              enable_swig=ON
+            fi
+            for index in 32 64; do
+              build="build-fortran-${scalar}-${index}"
+              cmake -S . -B "$build" \
+                -DCMAKE_BUILD_TYPE=Release \
+                -DSUNDIALS_INDEX_SIZE="$index" \
+                -DSUNDIALS_SCALAR_TYPE="$scalar" \
+                -DSUNDIALS_ENABLE_FORTRAN=ON \
+                -DSUNDIALS_ENABLE_SWIG="$enable_swig" \
+                -DSWIG_EXECUTABLE=/usr/bin/swig \
+                -DSUNDIALS_ENABLE_MPI=ON \
+                -DSUNDIALS_ENABLE_C_EXAMPLES=OFF \
+                -DSUNDIALS_ENABLE_CXX_EXAMPLES=OFF \
+                -DSUNDIALS_ENABLE_FORTRAN_EXAMPLES=OFF \
+                -DSUNDIALS_ENABLE_EXAMPLES_INSTALL=OFF \
+                -DSUNDIALS_TEST_ENABLE_UNIT_TESTS=ON \
+                -DSUNDIALS_TEST_ENABLE_GTEST=OFF
+              test_targets="test_fnvector_serial_mod test_fnvector_manyvector_mod"
+              test_regex='^test_fnvector_(serial|manyvector)_mod$'
+              if [ "$scalar" = REAL ]; then
+                test_targets="$test_targets test_fnvector_mpimanyvector_mod"
+                test_regex='^test_fnvector_(serial|manyvector|mpimanyvector)_mod'
+              fi
+              fmod_targets=$(
+                cmake --build "$build" --target help |
+                  sed -n 's/^\.\.\. \(sundials_f[a-z0-9_]*_static\)$/\1/p' |
+                  sort -u)
+              cmake --build "$build" --parallel \
+                --target $fmod_targets $test_targets
+              ctest --test-dir "$build" --output-on-failure \
+                -R "$test_regex"
+            done
+          done

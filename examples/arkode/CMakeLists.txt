@@ -21,6 +21,7 @@
 # grouped by implementation language and optional third-party libraries.
 if(SUNDIALS_SCALAR_TYPE STREQUAL "COMPLEX")
   add_subdirectory(ark_complex)
+  add_subdirectory(ark_fortran_custom)
   add_subdirectory(ark_schrodinger)
 else()
   # Existing examples, including custom Fortran vectors, require real scalars.

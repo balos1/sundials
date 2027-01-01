@@ -31,8 +31,8 @@
 #define MAX_DQITERS 3
 #endif
 
-#define ZERO  SUN_CCONST(0.0, 0.0)
-#define ONE   SUN_CCONST(1.0, 0.0)
+#define ZERO  SUN_SCONST(0.0, 0.0)
+#define ONE   SUN_SCONST(1.0, 0.0)
 #define RZERO SUN_RCONST(0.0)
 #define RONE  SUN_RCONST(1.0)
 
@@ -796,7 +796,7 @@ int dee_DQJtimes_Power(void* voidstarDEE, N_Vector v, N_Vector Jv)
   sunrealtype sq1norm = N_VL1Norm(v);
   sunrealtype sign    = (SUN_REAL(ydotv) >= RZERO) ? RONE : -RONE;
   sunrealtype sqrteps = SUNRsqrt(SUN_UNIT_ROUNDOFF);
-  sig = sign * sqrteps * SUNMAX(SUNabs(ydotv), sq1norm) / vdotv;
+  sig                 = sign * sqrteps * SUNMAX(SUNabs(ydotv), sq1norm) / vdotv;
 
   for (iter = 0; iter < MAX_DQITERS; iter++)
   {

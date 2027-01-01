@@ -469,7 +469,18 @@ SUNErrCode N_VDotProdComplex(N_Vector x, N_Vector y, sunscalartype* result)
   {
     err = y->ops->nvdotprodcomplex(x, y, result);
   }
-  else { *result = (sunscalartype)N_VDotProd(x, y); }
+  else
+  {
+#if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
+    /* A real dot product cannot represent a complex result. */
+    err = SUN_ERR_NOT_IMPLEMENTED;
+    SUNHandleErrWithMsg(__LINE__, __func__,
+                        __FILE__, "Complex dot product is not implemented for this vector",
+                        err, x->sunctx);
+#else
+    *result = (sunscalartype)N_VDotProd(x, y);
+#endif
+  }
   SUNDIALS_MARK_FUNCTION_END(getSUNProfiler(x));
   return err;
 }
@@ -632,8 +643,12 @@ SUNErrCode N_VDotProdMulti(int nvec, N_Vector x, N_Vector* Y,
   }
   else
   {
-    for (i = 0; i < nvec; i++) { N_VDotProdComplex(Y[i], x, &dotprods[i]); }
     ier = SUN_SUCCESS;
+    for (i = 0; i < nvec; i++)
+    {
+      ier = N_VDotProdComplex(Y[i], x, &dotprods[i]);
+      if (ier != SUN_SUCCESS) { break; }
+    }
   }
 
   SUNDIALS_MARK_FUNCTION_END(getSUNProfiler(x));
@@ -870,7 +885,32 @@ SUNErrCode N_VDotProdLocalComplex(N_Vector x, N_Vector y, sunscalartype* result)
 {
   SUNErrCode err = SUN_SUCCESS;
   SUNDIALS_MARK_FUNCTION_BEGIN(getSUNProfiler(x));
-  err = y->ops->nvdotprodlocalcomplex(x, y, result);
+  if (y->ops->nvdotprodlocalcomplex)
+  {
+    err = y->ops->nvdotprodlocalcomplex(x, y, result);
+  }
+  else
+  {
+#if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
+    /* A real dot product cannot represent a complex result. */
+    err = SUN_ERR_NOT_IMPLEMENTED;
+    SUNHandleErrWithMsg(__LINE__, __func__,
+                        __FILE__, "Complex local dot product is not implemented for this vector",
+                        err, x->sunctx);
+#else
+    if (y->ops->nvdotprodlocal)
+    {
+      *result = (sunscalartype)N_VDotProdLocal(x, y);
+    }
+    else
+    {
+      err = SUN_ERR_NOT_IMPLEMENTED;
+      SUNHandleErrWithMsg(__LINE__, __func__,
+                          __FILE__, "Local dot product is not implemented for this vector",
+                          err, x->sunctx);
+    }
+#endif
+  }
   SUNDIALS_MARK_FUNCTION_END(getSUNProfiler(x));
   return (err);
 }
@@ -960,20 +1000,18 @@ SUNErrCode N_VDotProdMultiLocal(int nvec, N_Vector x, N_Vector* Y,
 
   SUNDIALS_MARK_FUNCTION_BEGIN(getSUNProfiler(x));
 
-  SUNAssert(x->ops->nvdotprodmultilocal || x->ops->nvdotprodlocal,
-            SUN_ERR_NOT_IMPLEMENTED);
-
   if (x->ops->nvdotprodmultilocal)
   {
     ier = x->ops->nvdotprodmultilocal(nvec, x, Y, dotprods);
   }
-  else if (x->ops->nvdotprodlocal)
+  else
   {
     for (i = 0; i < nvec; i++)
     {
-      dotprods[i] = x->ops->nvdotprodlocal(x, Y[i]);
+      /* N_VDotProdMultiLocal conjugates Y, unlike N_VDotProdLocal. */
+      ier = N_VDotProdLocalComplex(Y[i], x, &dotprods[i]);
+      if (ier != SUN_SUCCESS) { break; }
     }
-    ier = SUN_SUCCESS;
   }
 
   SUNDIALS_MARK_FUNCTION_END(getSUNProfiler(x));

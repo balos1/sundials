@@ -2543,17 +2543,16 @@ static int KINFP(KINMem kin_mem)
  * ========================================================================
  */
 
-static int AndersonAccQRDelete(KINMem kin_mem, N_Vector* Q, sunscalartype* R,
-                               int depth)
+int KINAndersonAccQRDelete(KINMem kin_mem, N_Vector* Q, sunscalartype* R,
+                           int depth)
 {
   /* Delete left-most column vector from QR factorization */
   sunscalartype a, b, temp, temp3, absTemp2, absTemp1, c, s;
 
   for (int i = 0; i < depth - 1; i++)
   {
-    a    = R[(i + 1) * depth + i];
-    b    = R[(i + 1) * depth + i + 1];
-    temp = SUNsqrt(a * a + b * b);
+    a = R[(i + 1) * depth + i];
+    b = R[(i + 1) * depth + i + 1];
 
     if (b == ZERO)
     {
@@ -2574,6 +2573,7 @@ static int AndersonAccQRDelete(KINMem kin_mem, N_Vector* Q, sunscalartype* R,
       c        = ONE / ((a / absTemp1) * SUNRsqrt(ONE + SUN_REAL(temp3)));
       s        = -c * (SUNCONJ(b) / SUNCONJ(a));
     }
+    temp                       = c * a - s * b;
     R[(i + 1) * depth + i]     = temp;
     R[(i + 1) * depth + i + 1] = ZERO;
     /* OK to reuse temp */
@@ -2588,8 +2588,8 @@ static int AndersonAccQRDelete(KINMem kin_mem, N_Vector* Q, sunscalartype* R,
         R[j * depth + i]     = temp;
       }
     }
-    N_VLinearSum(c, Q[i], -s, Q[i + 1], kin_mem->kin_vtemp2);
-    N_VLinearSum(SUNCONJ(s), Q[i], SUNCONJ(c), Q[i + 1], Q[i + 1]);
+    N_VLinearSum(SUNCONJ(c), Q[i], -SUNCONJ(s), Q[i + 1], kin_mem->kin_vtemp2);
+    N_VLinearSum(s, Q[i], c, Q[i + 1], Q[i + 1]);
     N_VScale(ONE, kin_mem->kin_vtemp2, Q[i]);
   }
 
@@ -2670,8 +2670,8 @@ static int AndersonAcc(KINMem kin_mem, N_Vector gval, N_Vector fv, N_Vector x,
       kin_mem->kin_df_aa[kin_mem->kin_m_aa - 1] = tmp_df;
 
       /* Delete left-most column vector from QR factorization */
-      retval = AndersonAccQRDelete(kin_mem, kin_mem->kin_q_aa, R,
-                                   (int)kin_mem->kin_m_aa);
+      retval = KINAndersonAccQRDelete(kin_mem, kin_mem->kin_q_aa, R,
+                                      (int)kin_mem->kin_m_aa);
       if (retval) { return retval; }
 
       kin_mem->kin_current_depth--;
@@ -2837,8 +2837,8 @@ static int AndersonAcc(KINMem kin_mem, N_Vector gval, N_Vector fv, N_Vector x,
         kin_mem->kin_dg_aa[kin_mem->kin_current_depth - 1] = tmp_dg;
         kin_mem->kin_df_aa[kin_mem->kin_current_depth - 1] = tmp_df;
 
-        retval = AndersonAccQRDelete(kin_mem, kin_mem->kin_q_aa, R,
-                                     (int)kin_mem->kin_current_depth);
+        retval = KINAndersonAccQRDelete(kin_mem, kin_mem->kin_q_aa, R,
+                                        (int)kin_mem->kin_current_depth);
         if (retval) { return retval; }
 
         kin_mem->kin_current_depth--;
@@ -2887,7 +2887,8 @@ static int AndersonAcc(KINMem kin_mem, N_Vector gval, N_Vector fv, N_Vector x,
     {
       gamma[i] = gamma[i] - R[j * kin_mem->kin_m_aa + i] * gamma[j];
     }
-    gamma[i] = gamma[i] / R[i * kin_mem->kin_m_aa + i];
+    if (R[i * kin_mem->kin_m_aa + i] == ZERO) { gamma[i] = ZERO; }
+    else { gamma[i] = gamma[i] / R[i * kin_mem->kin_m_aa + i]; }
 
     cv[nvec] = -gamma[i];
     Xv[nvec] = kin_mem->kin_dg_aa[i];

@@ -66,14 +66,14 @@
 /* precision specific math function macros */
 #if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
 #if defined(SUNDIALS_DOUBLE_PRECISION)
-#define SUNsin(x)  (csin((x)))
-#define SUNcos(x)  (ccos((x)))
+#define SUNsin(x) (csin((x)))
+#define SUNcos(x) (ccos((x)))
 #elif defined(SUNDIALS_SINGLE_PRECISION)
-#define SUNsin(x)  (csinf((x)))
-#define SUNcos(x)  (ccosf((x)))
+#define SUNsin(x) (csinf((x)))
+#define SUNcos(x) (ccosf((x)))
 #elif defined(SUNDIALS_EXTENDED_PRECISION)
-#define SUNsin(x)  (csinl((x)))
-#define SUNcos(x)  (ccosl((x)))
+#define SUNsin(x) (csinl((x)))
+#define SUNcos(x) (ccosl((x)))
 #endif
 #else
 #if defined(SUNDIALS_DOUBLE_PRECISION)
@@ -400,9 +400,12 @@ static int check_ans(N_Vector ycur, sunrealtype tol)
   /* print the solution */
   printf("Computed solution:\n");
 #if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
-  printf("    y1 = %" GSYM " + %" GSYM "i\n", SUN_REAL(data[0]), SUN_IMAG(data[0]));
-  printf("    y2 = %" GSYM " + %" GSYM "i\n", SUN_REAL(data[1]), SUN_IMAG(data[1]));
-  printf("    y3 = %" GSYM " + %" GSYM "i\n", SUN_REAL(data[2]), SUN_IMAG(data[2]));
+  printf("    y1 = %" GSYM " + %" GSYM "i\n", SUN_REAL(data[0]),
+         SUN_IMAG(data[0]));
+  printf("    y2 = %" GSYM " + %" GSYM "i\n", SUN_REAL(data[1]),
+         SUN_IMAG(data[1]));
+  printf("    y3 = %" GSYM " + %" GSYM "i\n", SUN_REAL(data[2]),
+         SUN_IMAG(data[2]));
 #else
   printf("    y1 = %" GSYM "\n", data[0]);
   printf("    y2 = %" GSYM "\n", data[1]);
@@ -421,7 +424,8 @@ static int check_ans(N_Vector ycur, sunrealtype tol)
   printf("    ez = %" GSYM "\n", ez);
 
   tol *= TEN;
-  if (ex > tol || ey > tol || ez > tol)
+  if (!isfinite(ex) || !isfinite(ey) || !isfinite(ez) || ex > tol || ey > tol ||
+      ez > tol)
   {
     printf("FAIL\n");
     return (1);

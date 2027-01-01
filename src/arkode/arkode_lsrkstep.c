@@ -3440,7 +3440,8 @@ int lsrkStep_SetInnerForcing(ARKodeMem ark_mem, sunrealtype tshift,
 
       /* allocate reusable arrays for fused vector operations */
       int nfusedopvecs = nvecs + 1;
-      step_mem->cvals = (sunrealtype*)calloc(nfusedopvecs, sizeof(sunrealtype));
+      step_mem->cvals  = (sunscalartype*)calloc(nfusedopvecs,
+                                                sizeof(*step_mem->cvals));
       if (step_mem->cvals == NULL) { return (ARK_MEM_FAIL); }
       step_mem->Xvecs = (N_Vector*)calloc(nfusedopvecs, sizeof(N_Vector));
       if (step_mem->Xvecs == NULL)

@@ -13,19 +13,19 @@ Analytic ODE test in complex arithmetic with GMRES iterative linear solver:
     4.000 | -2.61457 + -3.02721i  |  2.37357 + -3.37138i  |  3.02721 + -2.61457i  |  3.37137 +  2.37357i  |  4.75680 + -0.65364i  |  1.65364 +  0.75680i  
     5.000 |  1.41831 + -4.79462i  |  5.07828 +  0.45939i  |  4.79462 +  1.41831i  | -0.45939 +  5.07828i  |  5.95892 +  0.28366i  |  0.71634 +  0.95892i  
    -----------------------------------------------------------------------------------------------------------------------------------------------------------
-    Max-norm of the error is 5.80296e-06
-    Max-norm of the derivative error is 6.47670e-06
+    Max-norm of the error is 5.80294e-06
+    Max-norm of the derivative error is 6.47666e-06
 
 Final Solver Statistics:
-Current time                  = 5.00773004054855
+Current time                  = 5.0077285014358
 Steps                         = 230
 Error test fails              = 1
 NLS step fails                = 0
 Constraint fails              = 0
 Constraint corrections        = 0
 Initial step size             = 8.66011613252536e-11
-Last step size                = 0.0648821718143096
-Current step size             = 0.0648821718143096
+Last step size                = 0.0648821515831607
+Current step size             = 0.0648821515831607
 Last method order             = 5
 Current method order          = 5
 Residual fn evals             = 252
@@ -35,14 +35,14 @@ NLS fails                     = 0
 NLS iters per step            = 1.09565217391304
 LS setups                     = 30
 Jac fn evals                  = 0
-LS residual fn evals          = 304
+LS residual fn evals          = 305
 Prec setup evals              = 30
-Prec solves                   = 534
-LS iters                      = 304
+Prec solves                   = 536
+LS iters                      = 305
 LS fails                      = 0
 Jac-times setups              = 0
-Jac-times evals               = 304
-LS iters per NLS iter         = 1.20634920634921
+Jac-times evals               = 305
+LS iters per NLS iter         = 1.21031746031746
 Jac evals per NLS iter        = 0
 Prec evals per NLS iter       = 0.119047619047619
 Root fn evals                 = 0

@@ -62,10 +62,23 @@ $ cmake -S swig -B build-swig
 $ cmake --build build-swig
 ```
 
+By default the generated files are written below `build-swig/swig-generated`,
+not into the source tree. This keeps real and complex generation from
+overwriting each other. To regenerate the checked-in bindings, point
+`SUNDIALS_SWIG_OUTPUT_ROOT` at the source tree explicitly:
+
+```bash
+$ cmake -S swig -B build-swig-real-64 \
+    -DSUNDIALS_INDEX_SIZE=64 \
+    -DSUNDIALS_SCALAR_TYPE=REAL \
+    -DSUNDIALS_SWIG_OUTPUT_ROOT=/path/to/sundials
+$ cmake --build build-swig-real-64
+```
+
 The standalone project defaults to `SUNDIALS_INDEX_SIZE=64` and
-`SUNDIALS_SCALAR_TYPE=REAL`. To regenerate a different variant, configure those
+`SUNDIALS_SCALAR_TYPE=REAL`. To generate a different variant, configure those
 cache variables explicitly. For example, to generate the complex 32-bit
-wrappers:
+wrappers in the build tree:
 
 ```bash
 $ cmake -S swig -B build-swig-c32 \
@@ -73,6 +86,11 @@ $ cmake -S swig -B build-swig-c32 \
     -DSUNDIALS_SCALAR_TYPE=COMPLEX
 $ cmake --build build-swig-c32
 ```
+
+Complex generation requires the `backport-complex-support` branch of
+[sundials-codes/swig](https://github.com/sundials-codes/swig). The same branch
+must be used for real generation because the C parser needs to understand the
+`_Complex` declarations in `sundials_types.h`.
 
 If SWIG-Fortran is not on `PATH`, set `SWIG_EXECUTABLE` when configuring:
 
@@ -98,7 +116,10 @@ In that mode `sundials_swig` follows the configured `SUNDIALS_INDEX_SIZE` and
 integration now follow the configured cache variables rather than exposing
 separate per-variant build targets.
 
-**This will replace all the generated files in `sundials/src`.**
+In both modes the generated files are written below
+`${CMAKE_BINARY_DIR}/swig-generated` by default. Set
+`SUNDIALS_SWIG_OUTPUT_ROOT` to the source tree only when intentionally
+replacing the checked-in bindings in `sundials/src`.
 
 
 ## Creating a new interface

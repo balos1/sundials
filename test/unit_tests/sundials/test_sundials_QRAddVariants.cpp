@@ -61,6 +61,37 @@ SUNErrCode SUNQRAdd_CGS2(N_Vector* Q, sunscalartype* R, N_Vector df, int m,
 SUNErrCode SUNQRAdd_DCGS2(N_Vector* Q, sunscalartype* R, N_Vector df, int m,
                           int mMax, void* QRdata);
 
+#if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
+static int orthonormalize_columns(N_Vector* Q, int n)
+{
+  for (int i = 0; i < n; i++)
+  {
+    /* Reorthogonalize once so the tabulated input vectors are orthonormal to
+       the working precision, including extended precision. */
+    for (int pass = 0; pass < 2; pass++)
+    {
+      for (int j = 0; j < i; j++)
+      {
+        sunscalartype dot;
+        if (N_VDotProdComplex(Q[j], Q[i], &dot) != SUN_SUCCESS) { return 1; }
+        N_VLinearSum(SUN_RCONST(1.0), Q[i], -dot, Q[j], Q[i]);
+      }
+    }
+
+    sunscalartype norm;
+    if (N_VDotProdComplex(Q[i], Q[i], &norm) != SUN_SUCCESS ||
+        !isfinite(SUN_REAL(norm)) || !isfinite(SUN_IMAG(norm)) ||
+        SUN_REAL(norm) <= SUN_RCONST(0.0))
+    {
+      return 1;
+    }
+    N_VScale(SUN_RCONST(1.0) / SUNRsqrt(SUN_REAL(norm)), Q[i], Q[i]);
+  }
+
+  return 0;
+}
+#endif
+
 int main(int argc, char* argv[])
 {
   N_Vector* Q;
@@ -70,6 +101,7 @@ int main(int argc, char* argv[])
   sunrealtype vnorm;
   sunscalartype* temp_array;
   sunscalartype dprodNorm;
+  SUNErrCode qrerr;
 
   if (SUNContext_Create(SUN_COMM_NULL, &sunctx))
   {
@@ -136,25 +168,25 @@ int main(int argc, char* argv[])
 
   if (strcmp(functionName, "sunqradd_mgs") == 0)
   {
-    SUNQRAdd_MGS(Q, R, df_True, m, mMax, qrdata);
+    qrerr = SUNQRAdd_MGS(Q, R, df_True, m, mMax, qrdata);
     std::cout << "Using SUNQRAdd_MGS!"
               << "\n";
   }
   else if (strcmp(functionName, "sunqradd_icwy") == 0)
   {
-    SUNQRAdd_ICWY(Q, R, df_True, m, mMax, qrdata);
+    qrerr = SUNQRAdd_ICWY(Q, R, df_True, m, mMax, qrdata);
     std::cout << "Using SUNQRAdd_ICWY!"
               << "\n";
   }
   else if (strcmp(functionName, "sunqradd_cgs2") == 0)
   {
-    SUNQRAdd_CGS2(Q, R, df_True, m, mMax, qrdata);
+    qrerr = SUNQRAdd_CGS2(Q, R, df_True, m, mMax, qrdata);
     std::cout << "Using SUNQRAdd_CGS2!"
               << "\n";
   }
   else if (strcmp(functionName, "sunqradd_dcgs2") == 0)
   {
-    SUNQRAdd_DCGS2(Q, R, df_True, m, mMax, qrdata);
+    qrerr = SUNQRAdd_DCGS2(Q, R, df_True, m, mMax, qrdata);
     std::cout << "Using SUNQRAdd_DCGS2!"
               << "\n";
   }
@@ -164,7 +196,13 @@ int main(int argc, char* argv[])
                  "or sunqradd_cgs2 or sunqradd_dcgs2"
               << std::endl;
     std::cout << "Using default: sunqradd_mgs!" << std::endl;
-    SUNQRAdd_MGS(Q, R, df_True, m, mMax, qrdata); // Default function
+    qrerr = SUNQRAdd_MGS(Q, R, df_True, m, mMax, qrdata); // Default function
+  }
+
+  if (qrerr != SUN_SUCCESS)
+  {
+    std::cerr << "ERROR: SUNQRAdd failed with error code " << qrerr << "\n";
+    return 1;
   }
 
   /* Threshold for orthogonal vectors in matrix Q and imaginary component for the norm of a column vector in Q */
@@ -182,7 +220,15 @@ int main(int argc, char* argv[])
   {
     for (l = 0; l < 3; l++)
     {
-      N_VDotProdComplex(Q[k], Q[l], &dprodNorm);
+      if (N_VDotProdComplex(Q[k], Q[l], &dprodNorm) != SUN_SUCCESS)
+      {
+        std::cerr << "ERROR: N_VDotProdComplex failed\n";
+        return 1;
+      }
+      if (!isfinite(SUN_REAL(dprodNorm)) || !isfinite(SUN_IMAG(dprodNorm)))
+      {
+        unit_vectorsReal = unit_vectorsImag = 1;
+      }
       //unit vectors
       if ((k == l) &&
           (SUNabs(SUNabs(SUN_REAL(dprodNorm)) - SUN_RCONST(1.0))) > tolerance)
@@ -218,9 +264,17 @@ int main(int argc, char* argv[])
   finalR[2]             = SUN_RCONST(0.0);
 
   /* multiply Q by the last column of R (the result) and the final answer should be df */
-  N_VLinearCombination(3, Rdata, Q, df_Approx);
+  if (N_VLinearCombination(3, Rdata, Q, df_Approx) != SUN_SUCCESS)
+  {
+    std::cerr << "ERROR: N_VLinearCombination failed\n";
+    return 1;
+  }
   for (l = 0; l < 3; l++)
   {
+    if (!isfinite(SUN_REAL(finalR[l])) || !isfinite(SUN_IMAG(finalR[l])))
+    {
+      solnCheckReal = solnCheckImag = 1;
+    }
     if (SUNabs(SUN_REAL(dfdata[l]) - SUN_REAL(finalR[l])) > tolerance)
     {
       solnCheckReal = 1;
@@ -245,11 +299,13 @@ int main(int argc, char* argv[])
   qrdata->vtemp2 =
     vtemp2; //together with temp_array, they are used in all the other QRAdd variants except QRAdd_MGS
 
-  /* this stores the elements of the correction matrix (square matrix) as a one column vector by stacking the columns together starting with the first column */
-  qrdata->temp_array = (sunscalartype*)malloc((16) * sizeof(sunscalartype));
-
   m    = 4; //number of vectors already orthogonalised (and are othornormal)
   mMax = 5; //number of rows = number of columns of the matrix Q
+
+  /* Storage for the correction matrix used by the low-synchronization QRAdd
+     variants. */
+  qrdata->temp_array =
+    (sunscalartype*)malloc((mMax * mMax) * sizeof(sunscalartype));
 
   /* the vector to orthogonalise */
   sunscalartype* dfdata = N_VGetArrayPointer(df_True);
@@ -295,6 +351,14 @@ int main(int argc, char* argv[])
   vdata[3] = SUN_CCONST(0.0, 0.0);
   vdata[4] = SUN_CCONST(0.0, 0.0);
 
+  /* The tabulated columns above carry only double-precision digits. Restore
+     their orthonormality at the working precision before testing the update. */
+  if (orthonormalize_columns(Q, m))
+  {
+    std::cerr << "ERROR: Failed to orthonormalize the initial Q vectors\n";
+    return 1;
+  }
+
   /* upper triangular matrix R (stored column-wise), the last column is obtained from any of the QRAdd functions */
   sunscalartype R[25] = {SUN_CCONST(8.831760866327848, 0.0),
                          SUN_RCONST(0.0),
@@ -335,25 +399,25 @@ int main(int argc, char* argv[])
   {
     std::cout << "Using SUNQRAdd_MGS!"
               << "\n";
-    SUNQRAdd_MGS(Q, R, df_True, m, mMax, qrdata);
+    qrerr = SUNQRAdd_MGS(Q, R, df_True, m, mMax, qrdata);
   }
   else if (strcmp(functionName, "sunqradd_icwy") == 0)
   {
     std::cout << "Using SUNQRAdd_ICWY!"
               << "\n";
-    SUNQRAdd_ICWY(Q, R, df_True, m, mMax, qrdata);
+    qrerr = SUNQRAdd_ICWY(Q, R, df_True, m, mMax, qrdata);
   }
   else if (strcmp(functionName, "sunqradd_cgs2") == 0)
   {
     std::cout << "Using SUNQRAdd_CGS2!"
               << "\n";
-    SUNQRAdd_CGS2(Q, R, df_True, m, mMax, qrdata);
+    qrerr = SUNQRAdd_CGS2(Q, R, df_True, m, mMax, qrdata);
   }
   else if (strcmp(functionName, "sunqradd_dcgs2") == 0)
   {
     std::cout << "Using SUNQRAdd_DCGS2!"
               << "\n";
-    SUNQRAdd_DCGS2(Q, R, df_True, m, mMax, qrdata);
+    qrerr = SUNQRAdd_DCGS2(Q, R, df_True, m, mMax, qrdata);
   }
   else
   {
@@ -361,7 +425,13 @@ int main(int argc, char* argv[])
                  "or sunqradd_cgs2 or sunqradd_dcgs2"
               << std::endl;
     std::cout << "Using default: sunqradd_mgs!" << std::endl;
-    SUNQRAdd_MGS(Q, R, df_True, m, mMax, qrdata); // Default function
+    qrerr = SUNQRAdd_MGS(Q, R, df_True, m, mMax, qrdata); // Default function
+  }
+
+  if (qrerr != SUN_SUCCESS)
+  {
+    std::cerr << "ERROR: SUNQRAdd failed with error code " << qrerr << "\n";
+    return 1;
   }
 
   /* Threshold for orthogonal vectors in matrix Q and imaginary component for the norm of a column vector in Q */
@@ -379,7 +449,15 @@ int main(int argc, char* argv[])
   {
     for (l = 0; l < 5; l++)
     {
-      N_VDotProdComplex(Q[k], Q[l], &dprodNorm);
+      if (N_VDotProdComplex(Q[k], Q[l], &dprodNorm) != SUN_SUCCESS)
+      {
+        std::cerr << "ERROR: N_VDotProdComplex failed\n";
+        return 1;
+      }
+      if (!isfinite(SUN_REAL(dprodNorm)) || !isfinite(SUN_IMAG(dprodNorm)))
+      {
+        unit_vectorsReal = unit_vectorsImag = 1;
+      }
       //unit vectors
       if ((k == l) &&
           (SUNabs(SUNabs(SUN_REAL(dprodNorm)) - SUN_RCONST(1.0))) > tolerance)
@@ -419,9 +497,17 @@ int main(int argc, char* argv[])
   finalR[4]             = SUN_RCONST(0.0);
 
   /* multiply Q by the last column of R (the result) and the final answer should be df */
-  N_VLinearCombination(5, Rdata, Q, df_Approx);
+  if (N_VLinearCombination(5, Rdata, Q, df_Approx) != SUN_SUCCESS)
+  {
+    std::cerr << "ERROR: N_VLinearCombination failed\n";
+    return 1;
+  }
   for (l = 0; l < 5; l++)
   {
+    if (!isfinite(SUN_REAL(finalR[l])) || !isfinite(SUN_IMAG(finalR[l])))
+    {
+      solnCheckReal = solnCheckImag = 1;
+    }
     if (SUNabs(SUN_REAL(dfdata[l]) - SUN_REAL(finalR[l])) > tolerance)
     {
       solnCheckReal = 1;

@@ -19,6 +19,51 @@
 # ---------------------------------------------------------------
 
 # ---------------------------------------------------------------
+# Reject explicitly requested unsupported modules before sundials_option can
+# unset them because their dependencies are not met. Defaults are checked
+# below after the module options are defined.
+# ---------------------------------------------------------------
+
+if(SUNDIALS_SCALAR_TYPE MATCHES "COMPLEX"
+   AND SUNDIALS_ENABLE_SUNMATRIX_CUSPARSE)
+  message(
+    FATAL_ERROR
+      "SUNMATRIX_CUSPARSE is not compatible with complex sunscalartype; set SUNDIALS_ENABLE_SUNMATRIX_CUSPARSE=OFF"
+  )
+endif()
+
+# ---------------------------------------------------------------
+# Reject KokkosKernels matrix and linear solver modules for complex scalars.
+# ---------------------------------------------------------------
+
+if(SUNDIALS_SCALAR_TYPE MATCHES "COMPLEX")
+  set(_unsupported_kokkos_modules)
+  if(SUNDIALS_ENABLE_SUNMATRIX_KOKKOSDENSE)
+    list(APPEND _unsupported_kokkos_modules "SUNMATRIX_KOKKOSDENSE")
+  endif()
+  if(SUNDIALS_ENABLE_SUNLINSOL_KOKKOSDENSE)
+    list(APPEND _unsupported_kokkos_modules "SUNLINSOL_KOKKOSDENSE")
+  endif()
+  if(_unsupported_kokkos_modules)
+    list(JOIN _unsupported_kokkos_modules " and " _unsupported_kokkos_modules_msg)
+    list(LENGTH _unsupported_kokkos_modules _num_unsupported_kokkos_modules)
+    if(_num_unsupported_kokkos_modules EQUAL 1)
+      set(_kokkos_modules_verb "is")
+    else()
+      set(_kokkos_modules_verb "are")
+    endif()
+    message(
+      FATAL_ERROR
+        "${_unsupported_kokkos_modules_msg} ${_kokkos_modules_verb} not compatible with complex sunscalartype"
+    )
+  endif()
+  unset(_unsupported_kokkos_modules)
+  unset(_unsupported_kokkos_modules_msg)
+  unset(_num_unsupported_kokkos_modules)
+  unset(_kokkos_modules_verb)
+endif()
+
+# ---------------------------------------------------------------
 # Option to use specialized fused kernels in the packages. Currently only
 # available in CVODE.
 # ---------------------------------------------------------------
@@ -50,6 +95,13 @@ sundials_option(
   ADVANCED DEPRECATED_NAMES BUILD_NVECTOR_CUDA)
 list(APPEND SUNDIALS_BUILD_LIST "SUNDIALS_ENABLE_NVECTOR_CUDA")
 
+if(SUNDIALS_SCALAR_TYPE MATCHES "COMPLEX" AND SUNDIALS_ENABLE_NVECTOR_CUDA)
+  message(
+    FATAL_ERROR
+      "NVECTOR_CUDA is not compatible with complex sunscalartype; set SUNDIALS_ENABLE_NVECTOR_CUDA=OFF"
+  )
+endif()
+
 sundials_option(
   SUNDIALS_ENABLE_NVECTOR_HIP BOOL
   "Enable the NVECTOR_HIP module (requires HIP)" ON
@@ -57,12 +109,26 @@ sundials_option(
   ADVANCED DEPRECATED_NAMES BUILD_NVECTOR_HIP)
 list(APPEND SUNDIALS_BUILD_LIST "SUNDIALS_ENABLE_NVECTOR_HIP")
 
+if(SUNDIALS_SCALAR_TYPE MATCHES "COMPLEX" AND SUNDIALS_ENABLE_NVECTOR_HIP)
+  message(
+    FATAL_ERROR
+      "NVECTOR_HIP is not compatible with complex sunscalartype; set SUNDIALS_ENABLE_NVECTOR_HIP=OFF"
+  )
+endif()
+
 sundials_option(
   SUNDIALS_ENABLE_NVECTOR_SYCL BOOL
   "Enable the NVECTOR_SYCL module (requires SYCL)" ON
   DEPENDS_ON SUNDIALS_ENABLE_SYCL
   ADVANCED DEPRECATED_NAMES BUILD_NVECTOR_SYCL)
 list(APPEND SUNDIALS_BUILD_LIST "SUNDIALS_ENABLE_NVECTOR_SYCL")
+
+if(SUNDIALS_SCALAR_TYPE MATCHES "COMPLEX" AND SUNDIALS_ENABLE_NVECTOR_SYCL)
+  message(
+    FATAL_ERROR
+      "NVECTOR_SYCL is not compatible with complex sunscalartype; set SUNDIALS_ENABLE_NVECTOR_SYCL=OFF"
+  )
+endif()
 
 sundials_option(
   SUNDIALS_ENABLE_NVECTOR_MANYVECTOR
@@ -136,6 +202,23 @@ sundials_option(
   ADVANCED DEPRECATED_NAMES BUILD_NVECTOR_KOKKOS)
 list(APPEND SUNDIALS_BUILD_LIST "SUNDIALS_ENABLE_NVECTOR_KOKKOS")
 
+# Complex Kokkos vectors store std::complex values, which cannot be used in
+# device lambdas. Permit host-only Kokkos builds and reject device backends
+# even when the Kokkos NVECTOR itself is disabled.
+if(SUNDIALS_SCALAR_TYPE MATCHES "COMPLEX"
+   AND SUNDIALS_ENABLE_KOKKOS
+   AND (Kokkos_ENABLE_CUDA
+        OR Kokkos_ENABLE_HIP
+        OR Kokkos_ENABLE_SYCL
+        OR "CUDA" IN_LIST Kokkos_DEVICES
+        OR "HIP" IN_LIST Kokkos_DEVICES
+        OR "SYCL" IN_LIST Kokkos_DEVICES))
+  message(
+    FATAL_ERROR
+      "Kokkos device backends are not compatible with complex sunscalartype; use a host-only Kokkos build or set SUNDIALS_ENABLE_KOKKOS=OFF"
+  )
+endif()
+
 # ---------------------------------------------------------------
 # Options to enable/disable build for SUNMATRIX modules.
 # ---------------------------------------------------------------
@@ -159,6 +242,13 @@ sundials_option(
              SUNDIALS_ENABLE_NVECTOR_CUDA
   ADVANCED DEPRECATED_NAMES BUILD_SUNMATRIX_CUSPARSE)
 list(APPEND SUNDIALS_BUILD_LIST "SUNDIALS_ENABLE_SUNMATRIX_CUSPARSE")
+
+if(SUNDIALS_SCALAR_TYPE MATCHES "COMPLEX" AND SUNDIALS_ENABLE_SUNMATRIX_CUSPARSE)
+  message(
+    FATAL_ERROR
+      "SUNMATRIX_CUSPARSE is not compatible with complex sunscalartype; set SUNDIALS_ENABLE_SUNMATRIX_CUSPARSE=OFF"
+  )
+endif()
 
 sundials_option(
   SUNDIALS_ENABLE_SUNMATRIX_GINKGO BOOL
@@ -235,6 +325,33 @@ sundials_option(
   DEPENDS_ON SUNDIALS_ENABLE_KOKKOS SUNDIALS_ENABLE_KOKKOS_KERNELS
   ADVANCED DEPRECATED_NAMES BUILD_SUNLINSOL_KOKKOSDENSE)
 list(APPEND SUNDIALS_BUILD_LIST "SUNDIALS_ENABLE_SUNLINSOL_KOKKOSDENSE")
+
+if(SUNDIALS_SCALAR_TYPE MATCHES "COMPLEX")
+  set(_unsupported_kokkos_modules)
+  if(SUNDIALS_ENABLE_SUNMATRIX_KOKKOSDENSE)
+    list(APPEND _unsupported_kokkos_modules "SUNMATRIX_KOKKOSDENSE")
+  endif()
+  if(SUNDIALS_ENABLE_SUNLINSOL_KOKKOSDENSE)
+    list(APPEND _unsupported_kokkos_modules "SUNLINSOL_KOKKOSDENSE")
+  endif()
+  if(_unsupported_kokkos_modules)
+    list(JOIN _unsupported_kokkos_modules " and " _unsupported_kokkos_modules_msg)
+    list(LENGTH _unsupported_kokkos_modules _num_unsupported_kokkos_modules)
+    if(_num_unsupported_kokkos_modules EQUAL 1)
+      set(_kokkos_modules_verb "is")
+    else()
+      set(_kokkos_modules_verb "are")
+    endif()
+    message(
+      FATAL_ERROR
+        "${_unsupported_kokkos_modules_msg} ${_kokkos_modules_verb} not compatible with complex sunscalartype"
+    )
+  endif()
+  unset(_unsupported_kokkos_modules)
+  unset(_unsupported_kokkos_modules_msg)
+  unset(_num_unsupported_kokkos_modules)
+  unset(_kokkos_modules_verb)
+endif()
 
 sundials_option(
   SUNDIALS_ENABLE_SUNLINSOL_LAPACKBAND BOOL

@@ -40,15 +40,17 @@ set(ARKODE_unit_tests
     "ark_test_interp\;-1000000\;\;"
     "ark_test_lsrkstep_resize_domeig\;\;"
     "ark_test_lsrkstep_domeig_warmups\;\;real"
+    "ark_test_lsrksetforcing\;\;"
     "ark_test_mass\;\;"
     "ark_test_reset\;\;"
+    "ark_test_sparse_dq_jac\;\;"
     "ark_test_splittingstep_coefficients\;\;"
     "ark_test_tstop\;\;")
 
 # High-order truncation errors reach roundoff too early in single precision.
 if(NOT SUNDIALS_PRECISION MATCHES "SINGLE")
-  list(APPEND ARKODE_unit_tests "ark_test_sprkstep_timedep\;0"
-       "ark_test_sprkstep_timedep\;1")
+  list(APPEND ARKODE_unit_tests "ark_test_sprkstep_timedep\;0\;real"
+       "ark_test_sprkstep_timedep\;1\;real")
 endif()
 
 # Add the build and install targets for each test
@@ -57,7 +59,11 @@ foreach(test_tuple ${ARKODE_unit_tests})
   # parse the test tuple
   list(GET test_tuple 0 test)
   list(GET test_tuple 1 test_args)
-  list(GET test_tuple 2 test_scalartype)
+  list(LENGTH test_tuple test_tuple_len)
+  set(test_scalartype "")
+  if(test_tuple_len GREATER 2)
+    list(GET test_tuple 2 test_scalartype)
+  endif()
 
   # check if this test has already been added, only need to add test source
   # files once for testing with different inputs

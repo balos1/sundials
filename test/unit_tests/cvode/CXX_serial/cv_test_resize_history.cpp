@@ -110,7 +110,7 @@ static int PrintNordsieckArray(void* cvode_mem, bool print_all)
     vdata = N_VGetArrayPointer(cv_mem->cv_zn[i]);
     for (sunindextype j = 0; j < N; j++)
     {
-      cout << setw(4) << i << setw(25) << vdata[j] << endl;
+      cout << setw(4) << i << setw(25) << SUN_REAL(vdata[j]) << endl;
     }
   }
   cout << endl;
@@ -275,10 +275,10 @@ int main(int argc, char* argv[])
 
   // Output initial data
   cout << "t:      " << t_hist[0] << endl;
-  cout << "y:      " << N_VGetArrayPointer(y_hist[0])[0] << endl;
-  cout << "y_true: " << N_VGetArrayPointer(y)[0] << endl;
+  cout << "y:      " << SUN_REAL(N_VGetArrayPointer(y_hist[0])[0]) << endl;
+  cout << "y_true: " << SUN_REAL(N_VGetArrayPointer(y)[0]) << endl;
   cout << "Error:  " << zero << endl;
-  cout << "f:      " << N_VGetArrayPointer(f_hist[0])[0] << endl;
+  cout << "f:      " << SUN_REAL(N_VGetArrayPointer(f_hist[0])[0]) << endl;
 
   // ---------------
   // Advance in time
@@ -319,18 +319,18 @@ int main(int argc, char* argv[])
     if (check_flag(flag, "PrintNordsieckArray")) { return 1; }
 
     cout << "t:      " << t_ret << endl;
-    cout << "y:      " << N_VGetArrayPointer(y)[0] << endl;
+    cout << "y:      " << SUN_REAL(N_VGetArrayPointer(y)[0]) << endl;
 
     flag = true_solution(t_ret, tmp);
     if (check_flag(flag, "true_solution")) { return 1; }
-    cout << "y_true: " << N_VGetArrayPointer(tmp)[0] << endl;
+    cout << "y_true: " << SUN_REAL(N_VGetArrayPointer(tmp)[0]) << endl;
 
     N_VLinearSum(one, y, -one, tmp, tmp);
     cout << "Error:  " << N_VMaxNorm(tmp) << endl;
 
     flag = ode_rhs(t_ret, y, tmp, &lambda);
     if (check_flag(flag, "ode_rhs")) { return 1; }
-    cout << "f:      " << N_VGetArrayPointer(tmp)[0] << endl;
+    cout << "f:      " << SUN_REAL(N_VGetArrayPointer(tmp)[0]) << endl;
 
     cout << "========== End Step " << i << " ==========\n";
 

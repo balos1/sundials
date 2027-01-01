@@ -1209,9 +1209,10 @@ int idaLsSparseDQJac(sunrealtype tt, sunrealtype c_j, N_Vector yy, N_Vector yp,
                      N_Vector tmp2, N_Vector tmp3)
 {
   N_Vector rtemp, ytemp, yptemp;
-  sunrealtype inc, inc_inv, yj, ypj, srur, conj, ewtj;
-  sunrealtype *data, *ewt_data, *r_data, *rtemp_data, *y_data, *yp_data;
-  sunrealtype *ytemp_data, *yptemp_data, *cns_data;
+  sunrealtype inc, inc_inv, srur, conj, ewtj;
+  sunscalartype yj, ypj;
+  sunscalartype *data, *ewt_data, *r_data, *rtemp_data, *y_data, *yp_data;
+  sunscalartype *ytemp_data, *yptemp_data, *cns_data;
   sunindextype *colptrs, *rowvals, *groupptr, *groupcols;
   sunindextype group, j, k, p, N, M, nnz, ngroups;
   SUNErrCode err;
@@ -1340,27 +1341,28 @@ int idaLsSparseDQJac(sunrealtype tt, sunrealtype c_j, N_Vector yy, N_Vector yp,
 
       yj   = y_data[j];
       ypj  = yp_data[j];
-      ewtj = ewt_data[j];
+      ewtj = SUN_REAL(ewt_data[j]);
 
       /* Set increment using the same formula as the dense/band DQ routines.
          This computation is duplicated in the restore loop below -- the two
          must be kept in sync. */
-      inc = SUNMAX(srur * SUNMAX(SUNRabs(yj), SUNRabs(IDA_mem->ida_hh * ypj)),
+      inc = SUNMAX(srur * SUNMAX(SUNabs(yj),
+                                 SUNRabs(IDA_mem->ida_hh * SUN_REAL(ypj))),
                    ONE / ewtj);
-      if (IDA_mem->ida_hh * ypj < ZERO) { inc = -inc; }
-      inc = (yj + inc) - yj;
+      if (IDA_mem->ida_hh * SUN_REAL(ypj) < ZERO) { inc = -inc; }
+      inc = (SUN_REAL(yj) + inc) - SUN_REAL(yj);
 
       /* Adjust sign(inc) again if yj has an inequality constraint. */
       if (IDA_mem->ida_constraints)
       {
-        conj = cns_data[j];
+        conj = SUN_REAL(cns_data[j]);
         if (SUNRabs(conj) == ONE)
         {
-          if ((yj + inc) * conj < ZERO) { inc = -inc; }
+          if ((SUN_REAL(yj) + inc) * conj < ZERO) { inc = -inc; }
         }
         else if (SUNRabs(conj) == TWO)
         {
-          if ((yj + inc) * conj <= ZERO) { inc = -inc; }
+          if ((SUN_REAL(yj) + inc) * conj <= ZERO) { inc = -inc; }
         }
       }
 
@@ -1383,27 +1385,28 @@ int idaLsSparseDQJac(sunrealtype tt, sunrealtype c_j, N_Vector yy, N_Vector yp,
 
       yj = ytemp_data[j] = y_data[j];
       ypj = yptemp_data[j] = yp_data[j];
-      ewtj                 = ewt_data[j];
+      ewtj                 = SUN_REAL(ewt_data[j]);
 
       /* Recompute inc exactly as in the perturbation loop above. It depends
          only on yj, ypj and ewtj, all of which have just been restored to
          their original values, so this reproduces the increment that was
          actually applied. The increment is recomputed rather than cached
          because tmp3 is already in use as yptemp. */
-      inc = SUNMAX(srur * SUNMAX(SUNRabs(yj), SUNRabs(IDA_mem->ida_hh * ypj)),
+      inc = SUNMAX(srur * SUNMAX(SUNabs(yj),
+                                 SUNRabs(IDA_mem->ida_hh * SUN_REAL(ypj))),
                    ONE / ewtj);
-      if (IDA_mem->ida_hh * ypj < ZERO) { inc = -inc; }
-      inc = (yj + inc) - yj;
+      if (IDA_mem->ida_hh * SUN_REAL(ypj) < ZERO) { inc = -inc; }
+      inc = (SUN_REAL(yj) + inc) - SUN_REAL(yj);
       if (IDA_mem->ida_constraints)
       {
-        conj = cns_data[j];
+        conj = SUN_REAL(cns_data[j]);
         if (SUNRabs(conj) == ONE)
         {
-          if ((yj + inc) * conj < ZERO) { inc = -inc; }
+          if ((SUN_REAL(yj) + inc) * conj < ZERO) { inc = -inc; }
         }
         else if (SUNRabs(conj) == TWO)
         {
-          if ((yj + inc) * conj <= ZERO) { inc = -inc; }
+          if ((SUN_REAL(yj) + inc) * conj <= ZERO) { inc = -inc; }
         }
       }
 

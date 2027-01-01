@@ -21,7 +21,9 @@ set(CVODES_C_LIBS sundials_cvodes)
 
 # Examples are grouped by problem. Each problem directory contains variants
 # grouped by implementation language and optional TPLs.
-if(SUNDIALS_SCALAR_TYPE STREQUAL "REAL")
+if(SUNDIALS_SCALAR_TYPE STREQUAL "COMPLEX")
+  add_subdirectory(cvs_krylov_demo)
+else()
   add_subdirectory(cvs_adv_diff)
   add_subdirectory(cvs_analytic)
   add_subdirectory(cvs_atmospheric_dispersion)
@@ -56,6 +58,9 @@ if(SUNDIALS_ENABLE_EXAMPLES_INSTALL)
     if(_example_rel_dir STREQUAL "cvs_roberts/c")
       sundials_add_test_install(cvodes ${_example_rel_dir}
                                 EXECUTABLE cvs_roberts_dns)
+    elseif(_example_rel_dir STREQUAL "cvs_krylov_demo/c_complex")
+      sundials_add_test_install(cvodes ${_example_rel_dir}
+                                EXECUTABLE cvsComplex_implicit)
     else()
       sundials_add_test_install(cvodes ${_example_rel_dir})
     endif()

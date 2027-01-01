@@ -22,10 +22,10 @@ Number of nonlinear iterations:     11
 Number of function evaluations:     11
 Computed solution:
     x = 0.284432 + 0.270317I
-    y = 0.161172 + 0.426223I
-    z = 0.647716 + 0.037547I
+    y = 0.161172 + 0.426222I
+    z = 0.647715 + 0.037548I
 Solution error:
-    ex = 8.971755e-07 + 5.261052e-07I
-    ey = 9.546082e-07 + 5.686317e-07I
-    ez = 9.352494e-07 + 1.278224e-06I
+    ex = 7.025871e-07 + 6.487057e-08I
+    ey = 7.684457e-07 + 1.449137e-07I
+    ez = 5.069889e-07 + 1.198811e-06I
 PASS

@@ -45,7 +45,7 @@ extern "C" {
  */
 
 #ifndef SUN_COMPLEX
-#define SUN_COMPLEX(real, imag) ((real) + (imag) * SUN_I)
+#define SUN_COMPLEX(real, imag) SUN_CCONST((real), (imag))
 #endif
 
 /*
@@ -235,7 +235,9 @@ extern "C" {
 #endif
 
 #ifndef SUNCSQR
-#define SUNCSQR(A) SUN_REAL((A) * SUNCCONJ(A))
+/* Write this component-wise so it is also valid for MSVC's structure-based
+ * C complex types, which do not support arithmetic operators. */
+#define SUNCSQR(A) (SUN_CREAL(A) * SUN_CREAL(A) + SUN_CIMAG(A) * SUN_CIMAG(A))
 #endif
 
 #ifndef SUNSQR

@@ -27,6 +27,12 @@ include_guard(GLOBAL)
 # Section 2: Check to make sure options are compatible
 # -----------------------------------------------------------------------------
 
+# KLU does not support complex arithmetic
+if(SUNDIALS_SCALAR_TYPE MATCHES "COMPLEX")
+  message(
+    FATAL_ERROR "KLU is not compatible with complex sunscalartype")
+endif()
+
 # KLU does not support single or extended precision
 if(SUNDIALS_PRECISION MATCHES "SINGLE" OR SUNDIALS_PRECISION MATCHES "EXTENDED")
   message(

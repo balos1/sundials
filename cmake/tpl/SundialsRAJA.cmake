@@ -27,6 +27,11 @@ include_guard(GLOBAL)
 # Section 2: Check to make sure options are compatible
 # -----------------------------------------------------------------------------
 
+if(SUNDIALS_SCALAR_TYPE MATCHES "COMPLEX")
+  message(
+    FATAL_ERROR "RAJA is not compatible with complex sunscalartype")
+endif()
+
 if((SUNDIALS_RAJA_BACKENDS MATCHES "CUDA") AND (NOT SUNDIALS_ENABLE_CUDA))
   message(
     FATAL_ERROR "RAJA with a CUDA backend requires SUNDIALS_ENABLE_CUDA = ON")

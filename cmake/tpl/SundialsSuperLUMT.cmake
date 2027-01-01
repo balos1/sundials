@@ -27,6 +27,12 @@ include_guard(GLOBAL)
 # Section 2: Check to make sure options are compatible
 # -----------------------------------------------------------------------------
 
+# SUPERLUMT does not support complex arithmetic
+if(SUNDIALS_SCALAR_TYPE MATCHES "COMPLEX")
+  message(
+    FATAL_ERROR "SUPERLUMT is not compatible with complex sunscalartype")
+endif()
+
 # SUPERLUMT does not support extended precision
 if(SUNDIALS_PRECISION MATCHES "EXTENDED")
   message(

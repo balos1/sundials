@@ -27,6 +27,12 @@ include_guard(GLOBAL)
 # Section 2: Check to make sure options are compatible
 # -----------------------------------------------------------------------------
 
+# hypre does not support complex arithmetic
+if(SUNDIALS_SCALAR_TYPE MATCHES "COMPLEX")
+  message(
+    FATAL_ERROR "hypre is not compatible with complex sunscalartype")
+endif()
+
 # Using hypre requires building with MPI enabled
 if(NOT SUNDIALS_ENABLE_MPI)
   message(

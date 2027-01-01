@@ -13,6 +13,10 @@
 # SUNDIALS Copyright End
 # -----------------------------------------------------------------
 if(SUNDIALS_ENABLE_C_EXAMPLES)
-  add_subdirectory(c_ls)
-  add_subdirectory(c_prec)
+  if(SUNDIALS_SCALAR_TYPE STREQUAL "COMPLEX")
+    add_subdirectory(c_complex)
+  else()
+    add_subdirectory(c_ls)
+    add_subdirectory(c_prec)
+  endif()
 endif()

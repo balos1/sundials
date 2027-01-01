@@ -99,3 +99,50 @@ endif()
 
 # Put all F2003 modules into one build directory
 set(CMAKE_Fortran_MODULE_DIRECTORY "${CMAKE_BINARY_DIR}/fortran")
+
+# Add a generated Fortran interface directory. When SWIG is enabled, the
+# interfaces live in a scalar/index-specific build-tree directory so that real
+# and complex builds do not overwrite each other in the source tree.
+function(sundials_add_fortran_interface fmod_dir)
+  if(NOT SUNDIALS_ENABLE_SWIG)
+    add_subdirectory("${fmod_dir}")
+    return()
+  endif()
+
+  if(NOT DEFINED SUNDIALS_SWIG_GENERATED_ROOT)
+    message(FATAL_ERROR
+            "SUNDIALS_SWIG_GENERATED_ROOT must be set when SWIG is enabled")
+  endif()
+
+  get_filename_component(_sundials_source_dir "${SUNDIALS_SOURCE_DIR}"
+                       REALPATH)
+  get_filename_component(_sundials_current_source_dir
+                         "${CMAKE_CURRENT_SOURCE_DIR}" REALPATH)
+  file(RELATIVE_PATH module_rel "${_sundials_source_dir}"
+       "${_sundials_current_source_dir}")
+  get_filename_component(
+    generated_dir
+    "${SUNDIALS_SWIG_GENERATED_ROOT}/${module_rel}/${fmod_dir}" REALPATH)
+  get_filename_component(source_dir "${CMAKE_CURRENT_SOURCE_DIR}/${fmod_dir}"
+                         REALPATH)
+
+  if("${generated_dir}" STREQUAL "${source_dir}")
+    set(binary_dir "${CMAKE_CURRENT_BINARY_DIR}/${fmod_dir}")
+    add_subdirectory("${fmod_dir}")
+  else()
+    if(NOT EXISTS "${generated_dir}/CMakeLists.txt")
+      message(FATAL_ERROR
+              "Generated Fortran interface is missing: ${generated_dir}")
+    endif()
+    set(binary_dir "${CMAKE_CURRENT_BINARY_DIR}/${fmod_dir}-swig")
+    add_subdirectory("${generated_dir}" "${binary_dir}")
+  endif()
+
+  if(TARGET sundials_swig)
+    get_property(fmod_targets DIRECTORY "${binary_dir}"
+                 PROPERTY BUILDSYSTEM_TARGETS)
+    foreach(fmod_target IN LISTS fmod_targets)
+      add_dependencies(${fmod_target} sundials_swig)
+    endforeach()
+  endif()
+endfunction()

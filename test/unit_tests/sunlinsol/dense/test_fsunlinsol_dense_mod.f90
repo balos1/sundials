@@ -47,9 +47,11 @@ contains
     real(c_double), pointer :: colj(:), colIj(:) ! matrix column data
     real(c_double), pointer :: xdata(:)          ! x vector data
 #endif
-    real(c_double)            :: tmpr            ! temporary real value
-    integer(kind=myindextype) :: j, k
-    integer(c_int)            :: tmp
+    real(c_double)              :: tmpr          ! temporary real value
+    integer(kind=myindextype)   :: j, k
+    integer(c_int)              :: tmp
+    integer                     :: seed_size
+    integer, allocatable        :: seed(:)
 
     fails = 0
 
@@ -62,8 +64,18 @@ contains
     print *, 'Testing with complex-valued data'
 #endif
 
-    ! fill A matrix with uniform random data in [0, 1/N)
-    ! (if complex-valued, then add [0, 1]*i)
+    ! Use a fixed seed so failures are reproducible.
+    call random_seed(size=seed_size)
+    allocate (seed(seed_size))
+    do j = 1, seed_size
+      seed(j) = 42 + j
+    end do
+    call random_seed(put=seed)
+    deallocate (seed)
+
+    ! Fill A with uniform random data whose real and imaginary parts are in
+    ! [0, 1/N). The anti-identity below then makes A strictly diagonally
+    ! dominant in both scalar modes.
     do j = 1, N
       colj => FSUNDenseMatrix_Column(A, j - 1)
       do k = 1, N
@@ -71,16 +83,17 @@ contains
         colj(k) = tmpr/N
 #if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
         call random_number(tmpr)
-        colj(k) = colj(k) + tmpr*SUN_I
+        colj(k) = colj(k) + (tmpr/N)*SUN_I
 #endif
       end do
     end do
 
-    ! create anti-identity matrix
+    ! Create an anti-identity matrix, scaled so it dominates the random
+    ! off-diagonal entries while still requiring row swaps in the solve.
     j = N
     do k = 1, N
       colj => FSUNDenseMatrix_Column(I, j - 1)
-      colj(k) = ONE
+      colj(k) = 2.0d0
       j = j - 1
     end do
 
@@ -142,7 +155,7 @@ integer(c_int) function check_vector(X, Y, tol) result(failure)
   implicit none
 
   type(N_Vector) :: x, y
-  real(c_double) :: tol, maxerr
+  real(c_double) :: tol, maxerr, xmax
   integer(kind=myindextype) :: i, xlen, ylen
 #if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
   complex(c_double_complex), pointer :: xdata(:), ydata(:)
@@ -164,20 +177,22 @@ integer(c_int) function check_vector(X, Y, tol) result(failure)
     return
   end if
 
+  ! Compare against a norm-wise relative error. Component-wise relative
+  ! errors are unreliable here because the random exact solution can have
+  ! components arbitrarily close to zero.
+  maxerr = ZERO
+  xmax = ZERO
   do i = 1, xlen
-    failure = failure + FNEQTOL(xdata(i), ydata(i), tol)
+    maxerr = max(abs(xdata(i) - ydata(i)), maxerr)
+    xmax = max(abs(xdata(i)), xmax)
   end do
 
-  if (failure > 0) then
-    maxerr = ZERO
-    do i = 1, xlen
-#if defined(SUNDIALS_SCALAR_TYPE_COMPLEX)
-      maxerr = max(abs(real(xdata(i))-real(ydata(i)))/abs(real(xdata(i))), maxerr)
-      maxerr = max(abs(aimag(xdata(i))-aimag(ydata(i)))/abs(aimag(xdata(i))), maxerr)
-#else
-      maxerr = max(abs(xdata(i) - ydata(i))/abs(xdata(i)), maxerr)
-#endif
-    end do
+  if (xmax > 0.0d0) then
+    maxerr = maxerr/xmax
+  end if
+
+  if (maxerr > tol) then
+    failure = 1
     write (*, '(A,E14.7,A,E14.7,A)') &
       "FAIL: check_vector failure: maxerr = ", maxerr, "  (tol = ", tol, ")"
   end if

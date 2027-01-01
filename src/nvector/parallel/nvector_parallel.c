@@ -1209,10 +1209,10 @@ SUNErrCode nvDotProdMulti_Parallel(int nvec, N_Vector x, N_Vector* Y,
 
   SUNAssert(nvec >= 1, SUN_ERR_ARG_OUTOFRANGE);
 
-  /* should have called N_VDotProd */
+  /* N_VDotProdMulti conjugates Y, unlike N_VDotProd. */
   if (nvec == 1)
   {
-    SUNCheckCall(nvDotProdComplex_Parallel(x, Y[0], &dotprods[0]));
+    SUNCheckCall(nvDotProdComplex_Parallel(Y[0], x, &dotprods[0]));
     return SUN_SUCCESS;
   }
 
@@ -1226,7 +1226,7 @@ SUNErrCode nvDotProdMulti_Parallel(int nvec, N_Vector x, N_Vector* Y,
   {
     yd          = NV_DATA_P(Y[i]);
     dotprods[i] = ZERO;
-    for (j = 0; j < N; j++) { dotprods[i] += SUNCONJ(xd[j]) * yd[j]; }
+    for (j = 0; j < N; j++) { dotprods[i] += SUNCONJ(yd[j]) * xd[j]; }
   }
 
   SUNCheckMPICall(MPI_Allreduce(MPI_IN_PLACE, dotprods, nvec, MPI_SUNSCALARTYPE,
@@ -1262,7 +1262,7 @@ SUNErrCode nvDotProdMultiLocal_Parallel(int nvec, N_Vector x, N_Vector* Y,
   {
     yd          = NV_DATA_P(Y[i]);
     dotprods[i] = ZERO;
-    for (j = 0; j < N; j++) { dotprods[i] += SUNCONJ(xd[j]) * yd[j]; }
+    for (j = 0; j < N; j++) { dotprods[i] += SUNCONJ(yd[j]) * xd[j]; }
   }
 
   return SUN_SUCCESS;

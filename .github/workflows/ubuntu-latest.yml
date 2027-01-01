@@ -41,11 +41,14 @@ jobs:
         buildtype: ['Debug', 'Release', 'RelWithDebInfo']
         tpls: ['ON', 'OFF']
         exclude:
+          # TPLs do not currently support complex scalars
           - scalar: complex
             tpls: ON
-          - precision: single
-            tpls: OFF
-          - precision: double
+          # Complex TPL-OFF jobs provide runtime coverage without TPLs. Real
+          # single-precision TPL-OFF jobs are redundant with the real
+          # double-precision TPL-OFF jobs.
+          - scalar: real
+            precision: single
             tpls: OFF
           - buildtype: Debug
             precision: single
@@ -70,14 +73,17 @@ jobs:
           precision: ${{ matrix.precision }}
           scalar: ${{ matrix.scalar }}
           tpls: ${{ matrix.tpls }}
-          phase: ${{ matrix.precision == 'extended' && 'BUILD' || '' }}
+          # Complex single-precision answer files are double precision, so only
+          # build those configurations. Double-precision complex jobs run the
+          # tests.
+          phase: ${{ (matrix.precision == 'extended' || (matrix.scalar == 'complex' && matrix.precision == 'single')) && 'BUILD' || '' }}
         env:
           CMAKE_BUILD_TYPE: ${{ matrix.buildtype }}
       - name: Archive build files from failed build
         uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: build_files_${{ matrix.indexsize }}_${{ matrix.precision }}_${{ matrix.buildtype }}_${{ matrix.tpls }}
+          name: build_files_${{ matrix.indexsize }}_${{ matrix.precision }}_${{ matrix.scalar }}_${{ matrix.buildtype }}_${{ matrix.tpls }}
           path: |
             ${{ github.workspace }}/test/build_*
             !${{ github.workspace }}/test/build_*/Testing/output
@@ -85,6 +91,6 @@ jobs:
         uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: output_files_${{ matrix.indexsize }}_${{ matrix.precision }}_${{ matrix.buildtype }}_${{ matrix.tpls }}
+          name: output_files_${{ matrix.indexsize }}_${{ matrix.precision }}_${{ matrix.scalar }}_${{ matrix.buildtype }}_${{ matrix.tpls }}
           path: |
             ${{ github.workspace }}/test/build_*/Testing/

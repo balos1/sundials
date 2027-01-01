@@ -27,6 +27,12 @@ include_guard(GLOBAL)
 # Section 2: Check to make sure options are compatible
 # -----------------------------------------------------------------------------
 
+# PETSc does not support complex arithmetic
+if(SUNDIALS_SCALAR_TYPE MATCHES "COMPLEX")
+  message(
+    FATAL_ERROR "PETSc is not compatible with complex sunscalartype")
+endif()
+
 # Using PETSc requires building with MPI enabled
 if(SUNDIALS_ENABLE_PETSC AND NOT SUNDIALS_ENABLE_MPI)
   message(

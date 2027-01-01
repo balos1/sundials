@@ -16,8 +16,8 @@
 ### TESTS THAT REQUIRE GTEST ###
 
 # List of test tuples of the form "name\;args"
-set(unit_tests "test_sundials_datanode\;" "test_sundials_stlvector\;"
-               "test_sundials_hashmap\;" "test_sundials_logger\;")
+set(gtest_tests "test_sundials_datanode\;" "test_sundials_stlvector\;"
+                "test_sundials_hashmap\;" "test_sundials_logger\;")
 
 if(SUNDIALS_ENABLE_ERROR_CHECKS)
   list(APPEND gtest_tests "test_sundials_errors\;")
@@ -51,10 +51,12 @@ endif()
 set(unit_tests "test_sundials_QRfactorization\;" 
                "test_sundials_GramSchmidt\;ClassicalGS\;"
                "test_sundials_GramSchmidt\;ModifiedGS\;"
+               "test_sundials_GramSchmidtReorth\;"
                "test_sundials_QRAddVariants\;sunqradd_mgs\;"
                "test_sundials_QRAddVariants\;sunqradd_icwy\;"
                "test_sundials_QRAddVariants\;sunqradd_cgs2\;"
-               "test_sundials_QRAddVariants\;sunqradd_dcgs2\;")
+               "test_sundials_QRAddVariants\;sunqradd_dcgs2\;"
+               "test_sundials_QRAddReconstruction\;")
                 
 
 # Add the build and install targets for each test
@@ -79,8 +81,9 @@ foreach(test_tuple ${unit_tests})
     set(test_name ${test}_${test_args})
   endif()
 
-  # add example to regression tests
+  # add example to regression tests (these tests report status via exit code)
   sundials_add_test(
     ${test_name} ${test}
-    TEST_ARGS ${test_args})
+    TEST_ARGS ${test_args}
+    NO_DIFF)
 endforeach()

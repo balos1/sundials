@@ -590,7 +590,7 @@ static SUNErrCode AndersonAccelerate(SUNNonlinearSolver NLS, N_Vector gval,
   SUNFunctionBegin(NLS->sunctx);
   /* local variables */
   int nvec, i_pt, i, j, lAA, maa, *ipt_map;
-  sunrealtype beta, onembeta;
+  sunrealtype beta, onembeta, maxdiag, rank_tol, rnorm;
   sunscalartype a, b, c, s, temp, temp2, temp3, dot;
   sunscalartype *cvals, *R, *gamma;
   N_Vector fv, vtemp, gold, fold, *df, *dg, *Q, *Xvecs;
@@ -647,8 +647,16 @@ static SUNErrCode AndersonAccelerate(SUNNonlinearSolver NLS, N_Vector gval,
     dot = ZERO;
     SUNCheckCall(N_VDotProdComplex(df[i_pt], df[i_pt], &dot));
     R[0] = SUNRsqrt(SUN_REAL(dot));
-    N_VScale(ONE / R[0], df[i_pt], Q[i_pt]);
-    SUNCheckLastErr();
+    if (R[0] == ZERO)
+    {
+      N_VScale(ZERO, df[i_pt], Q[i_pt]);
+      SUNCheckLastErr();
+    }
+    else
+    {
+      N_VScale(ONE / R[0], df[i_pt], Q[i_pt]);
+      SUNCheckLastErr();
+    }
     ipt_map[0] = 0;
   }
   else if (iter <= maa)
@@ -656,10 +664,20 @@ static SUNErrCode AndersonAccelerate(SUNNonlinearSolver NLS, N_Vector gval,
 
     N_VScale(ONE, df[i_pt], vtemp);
     SUNCheckLastErr();
+
+    dot = ZERO;
+    SUNCheckCall(N_VDotProdComplex(vtemp, vtemp, &dot));
+    rnorm   = SUNRsqrt(SUN_REAL(dot));
+    maxdiag = ZERO;
+    for (j = 0; j < iter - 1; j++)
+    {
+      maxdiag = SUNMAX(maxdiag, SUNabs(R[j * maa + j]));
+    }
+
     for (j = 0; j < iter - 1; j++)
     {
       ipt_map[j] = j;
-      dot = ZERO;
+      dot        = ZERO;
       SUNCheckCall(N_VDotProdComplex(Q[j], vtemp, &dot));
       R[(iter - 1) * maa + j] = dot;
       N_VLinearSum(ONE, vtemp, -R[(iter - 1) * maa + j], Q[j], vtemp);
@@ -668,8 +686,12 @@ static SUNErrCode AndersonAccelerate(SUNNonlinearSolver NLS, N_Vector gval,
     dot = ZERO;
     SUNCheckCall(N_VDotProdComplex(vtemp, vtemp, &dot));
     R[(iter - 1) * maa + iter - 1] = SUNRsqrt(SUN_REAL(dot));
-    if (R[(iter - 1) * maa + iter - 1] == ZERO)
+
+    rank_tol = SUN_RCONST(10.0) * (sunrealtype)maa * SUN_UNIT_ROUNDOFF *
+               SUNMAX(rnorm, maxdiag);
+    if (SUNabs(R[(iter - 1) * maa + iter - 1]) <= rank_tol)
     {
+      R[(iter - 1) * maa + iter - 1] = ZERO;
       N_VScale(ZERO, vtemp, Q[i_pt]);
       SUNCheckLastErr();
     }
@@ -686,8 +708,8 @@ static SUNErrCode AndersonAccelerate(SUNNonlinearSolver NLS, N_Vector gval,
     /* delete left-most column vector from QR factorization */
     for (i = 0; i < maa - 1; i++)
     {
-      a     = R[(i + 1) * maa + i];
-      b     = R[(i + 1) * maa + i + 1];
+      a = R[(i + 1) * maa + i];
+      b = R[(i + 1) * maa + i + 1];
       if (b == ZERO)
       {
         c = ONE;
@@ -708,6 +730,7 @@ static SUNErrCode AndersonAccelerate(SUNNonlinearSolver NLS, N_Vector gval,
         s     = -c * (SUNCONJ(b) / SUNCONJ(a));
       }
 
+      temp                     = c * a - s * b;
       R[(i + 1) * maa + i]     = temp;
       R[(i + 1) * maa + i + 1] = ZERO;
       if (i < maa - 1)
@@ -716,14 +739,14 @@ static SUNErrCode AndersonAccelerate(SUNNonlinearSolver NLS, N_Vector gval,
         {
           a                  = R[j * maa + i];
           b                  = R[j * maa + i + 1];
-          temp               = c * a + s * b;
+          temp               = c * a - s * b;
           R[j * maa + i + 1] = SUNCONJ(s) * a + SUNCONJ(c) * b;
           R[j * maa + i]     = temp;
         }
       }
-      N_VLinearSum(c, Q[i], -s, Q[i + 1], vtemp);
+      N_VLinearSum(SUNCONJ(c), Q[i], -SUNCONJ(s), Q[i + 1], vtemp);
       SUNCheckLastErr();
-      N_VLinearSum(SUNCONJ(s), Q[i], SUNCONJ(c), Q[i + 1], Q[i + 1]);
+      N_VLinearSum(s, Q[i], c, Q[i + 1], Q[i + 1]);
       SUNCheckLastErr();
       N_VScale(ONE, vtemp, Q[i]);
       SUNCheckLastErr();
@@ -738,6 +761,16 @@ static SUNErrCode AndersonAccelerate(SUNNonlinearSolver NLS, N_Vector gval,
     /* add the new df vector */
     N_VScale(ONE, df[i_pt], vtemp);
     SUNCheckLastErr();
+
+    dot = ZERO;
+    SUNCheckCall(N_VDotProdComplex(vtemp, vtemp, &dot));
+    rnorm   = SUNRsqrt(SUN_REAL(dot));
+    maxdiag = ZERO;
+    for (j = 0; j < maa - 1; j++)
+    {
+      maxdiag = SUNMAX(maxdiag, SUNabs(R[j * maa + j]));
+    }
+
     for (j = 0; j < maa - 1; j++)
     {
       dot = ZERO;
@@ -749,8 +782,20 @@ static SUNErrCode AndersonAccelerate(SUNNonlinearSolver NLS, N_Vector gval,
     dot = ZERO;
     SUNCheckCall(N_VDotProdComplex(vtemp, vtemp, &dot));
     R[(maa - 1) * maa + maa - 1] = SUNRsqrt(SUN_REAL(dot));
-    N_VScale((ONE / R[(maa - 1) * maa + maa - 1]), vtemp, Q[maa - 1]);
-    SUNCheckLastErr();
+
+    rank_tol = SUN_RCONST(10.0) * (sunrealtype)maa * SUN_UNIT_ROUNDOFF *
+               SUNMAX(rnorm, maxdiag);
+    if (SUNabs(R[(maa - 1) * maa + maa - 1]) <= rank_tol)
+    {
+      R[(maa - 1) * maa + maa - 1] = ZERO;
+      N_VScale(ZERO, vtemp, Q[maa - 1]);
+      SUNCheckLastErr();
+    }
+    else
+    {
+      N_VScale((ONE / R[(maa - 1) * maa + maa - 1]), vtemp, Q[maa - 1]);
+      SUNCheckLastErr();
+    }
 
     /* update the iteration map */
     j = 0;
@@ -770,7 +815,7 @@ static SUNErrCode AndersonAccelerate(SUNNonlinearSolver NLS, N_Vector gval,
   for (i = lAA - 1; i > -1; i--)
   {
     for (j = i + 1; j < lAA; j++) { gamma[i] -= R[j * maa + i] * gamma[j]; }
-    if (gamma[i] == ZERO) { gamma[i] = ZERO; }
+    if (R[i * maa + i] == ZERO) { gamma[i] = ZERO; }
     else { gamma[i] /= R[i * maa + i]; }
     cvals[nvec] = -gamma[i];
     Xvecs[nvec] = dg[ipt_map[i]];

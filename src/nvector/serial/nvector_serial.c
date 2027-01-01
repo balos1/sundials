@@ -1099,10 +1099,10 @@ SUNErrCode nvDotProdMulti_Serial(int nvec, N_Vector x, N_Vector* Y,
   /* invalid number of vectors */
   SUNAssert(nvec >= 1, SUN_ERR_ARG_OUTOFRANGE);
 
-  /* should have called N_VDotProd */
+  /* N_VDotProdMulti conjugates Y, unlike N_VDotProd. */
   if (nvec == 1)
   {
-    SUNCheckCall(nvDotProdComplex_Serial(x, Y[0], &dotprods[0]));
+    SUNCheckCall(nvDotProdComplex_Serial(Y[0], x, &dotprods[0]));
     SUNCheckLastErr();
     return SUN_SUCCESS;
   }
@@ -1116,7 +1116,7 @@ SUNErrCode nvDotProdMulti_Serial(int nvec, N_Vector x, N_Vector* Y,
   {
     yd          = NV_DATA_S(Y[i]);
     dotprods[i] = (sunscalartype)ZERO;
-    for (j = 0; j < N; j++) { dotprods[i] += conj(yd[j]) * xd[j]; }
+    for (j = 0; j < N; j++) { dotprods[i] += SUNCONJ(yd[j]) * xd[j]; }
   }
 
   return SUN_SUCCESS;

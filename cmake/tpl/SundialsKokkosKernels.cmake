@@ -27,6 +27,40 @@ include_guard(GLOBAL)
 # Section 2: Check to make sure options are compatible
 # -----------------------------------------------------------------------------
 
+# The SUNDIALS KokkosKernels matrix and linear solver modules do not support
+# complex arithmetic. These modules default to ON, so reject them unless they
+# were explicitly disabled before looking for KokkosKernels. The options are
+# also checked after their defaults are processed in
+# SundialsBuildOptionsPost.cmake.
+if(SUNDIALS_SCALAR_TYPE MATCHES "COMPLEX" AND SUNDIALS_ENABLE_KOKKOS)
+  set(_unsupported_kokkos_modules)
+  if(NOT DEFINED SUNDIALS_ENABLE_SUNMATRIX_KOKKOSDENSE
+     OR SUNDIALS_ENABLE_SUNMATRIX_KOKKOSDENSE)
+    list(APPEND _unsupported_kokkos_modules "SUNMATRIX_KOKKOSDENSE")
+  endif()
+  if(NOT DEFINED SUNDIALS_ENABLE_SUNLINSOL_KOKKOSDENSE
+     OR SUNDIALS_ENABLE_SUNLINSOL_KOKKOSDENSE)
+    list(APPEND _unsupported_kokkos_modules "SUNLINSOL_KOKKOSDENSE")
+  endif()
+  if(_unsupported_kokkos_modules)
+    list(JOIN _unsupported_kokkos_modules " and " _unsupported_kokkos_modules_msg)
+    list(LENGTH _unsupported_kokkos_modules _num_unsupported_kokkos_modules)
+    if(_num_unsupported_kokkos_modules EQUAL 1)
+      set(_kokkos_modules_verb "is")
+    else()
+      set(_kokkos_modules_verb "are")
+    endif()
+    message(
+      FATAL_ERROR
+        "${_unsupported_kokkos_modules_msg} ${_kokkos_modules_verb} not compatible with complex sunscalartype"
+    )
+  endif()
+  unset(_unsupported_kokkos_modules)
+  unset(_unsupported_kokkos_modules_msg)
+  unset(_num_unsupported_kokkos_modules)
+  unset(_kokkos_modules_verb)
+endif()
+
 # -----------------------------------------------------------------------------
 # Section 3: Find the TPL
 # -----------------------------------------------------------------------------

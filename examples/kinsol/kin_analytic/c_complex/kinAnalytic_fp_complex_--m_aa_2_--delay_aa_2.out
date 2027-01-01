@@ -18,14 +18,14 @@ Solution method: Anderson accelerated fixed point iteration.
     orth routine = 0
 
 Final Statistics:
-Number of nonlinear iterations:      9
-Number of function evaluations:      9
+Number of nonlinear iterations:      8
+Number of function evaluations:      8
 Computed solution:
     x = 0.284431 + 0.270317I
-    y = 0.161172 + 0.426222I
+    y = 0.161171 + 0.426222I
     z = 0.647715 + 0.037549I
 Solution error:
-    ex = 3.157487e-07 + 3.581493e-07I
-    ey = 2.573154e-07 + 7.556877e-09I
-    ez = 2.533080e-07 + 3.493136e-07I
+    ex = 3.194360e-08 + 1.449984e-07I
+    ey = 7.091581e-08 + 1.829593e-08I
+    ez = 1.052514e-08 + 2.172990e-08I
 PASS

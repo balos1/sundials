@@ -27,6 +27,12 @@ include_guard(GLOBAL)
 # Section 2: Check to make sure options are compatible
 # -----------------------------------------------------------------------------
 
+# oneMKL does not support complex arithmetic
+if(SUNDIALS_SCALAR_TYPE MATCHES "COMPLEX")
+  message(
+    FATAL_ERROR "oneMKL is not compatible with complex sunscalartype")
+endif()
+
 # oneMKL does not support extended precision
 if(SUNDIALS_PRECISION MATCHES "EXTENDED")
   message(

@@ -139,7 +139,7 @@ program main
 
   ! test FN_VConst
   Udata = 0.d0
-  call FN_VConst(1.d0, sU)
+  call FN_VConst(dcmplx(1.d0, 0.d0), sU)
   if (check_ans(dcmplx(1.d0, 0.d0), 1.d-14, N, sU) /= 0) then
     fails = fails + 1
     print *, '>>> FAILED test -- FN_VConst'
@@ -150,7 +150,7 @@ program main
   ! test FN_VLinearSum
   X%data = dcmplx(1.d0, -1.d0)
   Y%data = dcmplx(-2.d0, 2.d0)
-  call FN_VLinearSum(1.d0, sX, 1.d0, sY, sY)
+  call FN_VLinearSum(dcmplx(1.d0, 0.d0), sX, dcmplx(1.d0, 0.d0), sY, sY)
   if (check_ans(dcmplx(-1.d0, 1.d0), 1.d-14, N, sY) /= 0) then
     fails = fails + 1
     print *, '>>> FAILED test -- FN_VLinearSum Case 1a'
@@ -160,7 +160,7 @@ program main
 
   X%data = dcmplx(1.d0, -1.d0)
   Y%data = dcmplx(2.d0, -2.d0)
-  call FN_VLinearSum(-1.d0, sX, 1.d0, sY, sY)
+  call FN_VLinearSum(dcmplx(-1.d0, 0.d0), sX, dcmplx(1.d0, 0.d0), sY, sY)
   if (check_ans(dcmplx(1.d0, -1.d0), 1.d-14, N, sY) /= 0) then
     fails = fails + 1
     print *, '>>> FAILED test -- FN_VLinearSum Case 1b'
@@ -170,7 +170,7 @@ program main
 
   X%data = dcmplx(2.d0, -2.d0)
   Y%data = dcmplx(-2.d0, 2.d0)
-  call FN_VLinearSum(0.5d0, sX, 1.d0, sY, sY)
+  call FN_VLinearSum(dcmplx(0.5d0, 0.d0), sX, dcmplx(1.d0, 0.d0), sY, sY)
   if (check_ans(dcmplx(-1.d0, 1.d0), 1.d-14, N, sY) /= 0) then
     fails = fails + 1
     print *, '>>> FAILED test -- FN_VLinearSum Case 1c'
@@ -180,7 +180,7 @@ program main
 
   X%data = dcmplx(2.d0, -2.d0)
   Y%data = dcmplx(-1.d0, 1.d0)
-  call FN_VLinearSum(1.d0, sX, 1.d0, sY, sX)
+  call FN_VLinearSum(dcmplx(1.d0, 0.d0), sX, dcmplx(1.d0, 0.d0), sY, sX)
   if (check_ans(dcmplx(1.d0, -1.d0), 1.d-14, N, sX) /= 0) then
     fails = fails + 1
     print *, '>>> FAILED test -- FN_VLinearSum Case 2a'
@@ -190,7 +190,7 @@ program main
 
   X%data = dcmplx(1.d0, -1.d0)
   Y%data = dcmplx(2.d0, -2.d0)
-  call FN_VLinearSum(1.d0, sX, -1.d0, sY, sX)
+  call FN_VLinearSum(dcmplx(1.d0, 0.d0), sX, dcmplx(-1.d0, 0.d0), sY, sX)
   if (check_ans(dcmplx(-1.d0, 1.d0), 1.d-14, N, sX) /= 0) then
     fails = fails + 1
     print *, '>>> FAILED test -- FN_VLinearSum Case 2b'
@@ -200,7 +200,7 @@ program main
 
   X%data = dcmplx(2.d0, -2.d0)
   Y%data = dcmplx(-0.5d0, 0.5d0)
-  call FN_VLinearSum(1.d0, sX, 2.d0, sY, sX)
+  call FN_VLinearSum(dcmplx(1.d0, 0.d0), sX, dcmplx(2.d0, 0.d0), sY, sX)
   if (check_ans(dcmplx(1.d0, -1.d0), 1.d-14, N, sX) /= 0) then
     fails = fails + 1
     print *, '>>> FAILED test -- FN_VLinearSum Case 2c'
@@ -211,7 +211,7 @@ program main
   X%data = dcmplx(-2.d0, 2.d0)
   Y%data = dcmplx(1.d0, -1.d0)
   Z%data = dcmplx(0.d0, 0.d0)
-  call FN_VLinearSum(1.d0, sX, 1.d0, sY, sZ)
+  call FN_VLinearSum(dcmplx(1.d0, 0.d0), sX, dcmplx(1.d0, 0.d0), sY, sZ)
   if (check_ans(dcmplx(-1.d0, 1.d0), 1.d-14, N, sZ) /= 0) then
     fails = fails + 1
     print *, '>>> FAILED test -- FN_VLinearSum Case 3'
@@ -222,7 +222,7 @@ program main
   X%data = dcmplx(2.d0, -2.d0)
   Y%data = dcmplx(1.d0, -1.d0)
   Z%data = dcmplx(0.d0, 0.d0)
-  call FN_VLinearSum(1.d0, sX, -1.d0, sY, sZ)
+  call FN_VLinearSum(dcmplx(1.d0, 0.d0), sX, dcmplx(-1.d0, 0.d0), sY, sZ)
   if (check_ans(dcmplx(1.d0, -1.d0), 1.d-14, N, sZ) /= 0) then
     fails = fails + 1
     print *, '>>> FAILED test -- FN_VLinearSum Case 4a'
@@ -233,7 +233,7 @@ program main
   X%data = dcmplx(2.d0, -2.d0)
   Y%data = dcmplx(1.d0, -1.d0)
   Z%data = dcmplx(0.d0, 0.d0)
-  call FN_VLinearSum(-1.d0, sX, 1.d0, sY, sZ)
+  call FN_VLinearSum(dcmplx(-1.d0, 0.d0), sX, dcmplx(1.d0, 0.d0), sY, sZ)
   if (check_ans(dcmplx(-1.d0, 1.d0), 1.d-14, N, sZ) /= 0) then
     fails = fails + 1
     print *, '>>> FAILED test -- FN_VLinearSum Case 4b'
@@ -244,7 +244,7 @@ program main
   X%data = dcmplx(2.d0, -2.d0)
   Y%data = dcmplx(-0.5d0, 0.5d0)
   Z%data = dcmplx(0.d0, 0.d0)
-  call FN_VLinearSum(1.d0, sX, 2.d0, sY, sZ)
+  call FN_VLinearSum(dcmplx(1.d0, 0.d0), sX, dcmplx(2.d0, 0.d0), sY, sZ)
   if (check_ans(dcmplx(1.d0, -1.d0), 1.d-14, N, sZ) /= 0) then
     fails = fails + 1
     print *, '>>> FAILED test -- FN_VLinearSum Case 5a'
@@ -255,7 +255,7 @@ program main
   X%data = dcmplx(0.5d0, -0.5d0)
   Y%data = dcmplx(-2.d0, 2.d0)
   Z%data = dcmplx(0.d0, 0.d0)
-  call FN_VLinearSum(2.d0, sX, 1.d0, sY, sZ)
+  call FN_VLinearSum(dcmplx(2.d0, 0.d0), sX, dcmplx(1.d0, 0.d0), sY, sZ)
   if (check_ans(dcmplx(-1.d0, 1.d0), 1.d-14, N, sZ) /= 0) then
     fails = fails + 1
     print *, '>>> FAILED test -- FN_VLinearSum Case 5b'
@@ -266,7 +266,7 @@ program main
   X%data = dcmplx(-2.d0, 2.d0)
   Y%data = dcmplx(-0.5d0, 0.5d0)
   Z%data = dcmplx(0.d0, 0.d0)
-  call FN_VLinearSum(-1.d0, sX, 2.d0, sY, sZ)
+  call FN_VLinearSum(dcmplx(-1.d0, 0.d0), sX, dcmplx(2.d0, 0.d0), sY, sZ)
   if (check_ans(dcmplx(1.d0, -1.d0), 1.d-14, N, sZ) /= 0) then
     fails = fails + 1
     print *, '>>> FAILED test -- FN_VLinearSum Case 6a'
@@ -277,7 +277,7 @@ program main
   X%data = dcmplx(0.5d0, -0.5d0)
   Y%data = dcmplx(2.d0, -2.d0)
   Z%data = dcmplx(0.d0, 0.d0)
-  call FN_VLinearSum(2.d0, sX, -1.d0, sY, sZ)
+  call FN_VLinearSum(dcmplx(2.d0, 0.d0), sX, dcmplx(-1.d0, 0.d0), sY, sZ)
   if (check_ans(dcmplx(-1.d0, 1.d0), 1.d-14, N, sZ) /= 0) then
     fails = fails + 1
     print *, '>>> FAILED test -- FN_VLinearSum Case 6b'
@@ -288,7 +288,7 @@ program main
   X%data = dcmplx(1.d0, -1.d0)
   Y%data = dcmplx(-0.5d0, 0.5d0)
   Z%data = dcmplx(0.d0, 0.d0)
-  call FN_VLinearSum(2.d0, sX, 2.d0, sY, sZ)
+  call FN_VLinearSum(dcmplx(2.d0, 0.d0), sX, dcmplx(2.d0, 0.d0), sY, sZ)
   if (check_ans(dcmplx(1.d0, -1.d0), 1.d-14, N, sZ) /= 0) then
     fails = fails + 1
     print *, '>>> FAILED test -- FN_VLinearSum Case 7'
@@ -299,7 +299,7 @@ program main
   X%data = dcmplx(0.5d0, -0.5d0)
   Y%data = dcmplx(1.d0, -1.d0)
   Z%data = dcmplx(0.d0, 0.d0)
-  call FN_VLinearSum(2.d0, sX, -2.d0, sY, sZ)
+  call FN_VLinearSum(dcmplx(2.d0, 0.d0), sX, dcmplx(-2.d0, 0.d0), sY, sZ)
   if (check_ans(dcmplx(-1.d0, 1.d0), 1.d-14, N, sZ) /= 0) then
     fails = fails + 1
     print *, '>>> FAILED test -- FN_VLinearSum Case 8'
@@ -310,7 +310,7 @@ program main
   X%data = dcmplx(1.d0, -1.d0)
   Y%data = dcmplx(-2.d0, 2.d0)
   Z%data = dcmplx(0.d0, 0.d0)
-  call FN_VLinearSum(2.d0, sX, 0.5d0, sY, sZ)
+  call FN_VLinearSum(dcmplx(2.d0, 0.d0), sX, dcmplx(0.5d0, 0.d0), sY, sZ)
   if (check_ans(dcmplx(1.d0, -1.d0), 1.d-14, N, sZ) /= 0) then
     fails = fails + 1
     print *, '>>> FAILED test -- FN_VLinearSum Case 9'
@@ -388,7 +388,7 @@ program main
 
   ! test FN_VScale
   X%data = dcmplx(0.5d0, -0.5d0)
-  call FN_VScale(2.d0, sX, sX)
+  call FN_VScale(dcmplx(2.d0, 0.d0), sX, sX)
   if (check_ans(dcmplx(1.d0, -1.d0), 1.d-14, N, sX) /= 0) then
     fails = fails + 1
     print *, '>>> FAILED test -- FN_VScale Case 1'
@@ -398,7 +398,7 @@ program main
 
   X%data = dcmplx(-1.d0, 1.d0)
   Z%data = dcmplx(0.d0, 0.d0)
-  call FN_VScale(1.d0, sX, sZ)
+  call FN_VScale(dcmplx(1.d0, 0.d0), sX, sZ)
   if (check_ans(dcmplx(-1.d0, 1.d0), 1.d-14, N, sZ) /= 0) then
     fails = fails + 1
     print *, '>>> FAILED test -- FN_VScale Case 2'
@@ -408,7 +408,7 @@ program main
 
   X%data = dcmplx(-1.d0, 1.d0)
   Z%data = dcmplx(0.d0, 0.d0)
-  call FN_VScale(-1.d0, sX, sZ)
+  call FN_VScale(dcmplx(-1.d0, 0.d0), sX, sZ)
   if (check_ans(dcmplx(1.d0, -1.d0), 1.d-14, N, sZ) /= 0) then
     fails = fails + 1
     print *, '>>> FAILED test -- FN_VScale Case 3'
@@ -418,7 +418,7 @@ program main
 
   X%data = dcmplx(-0.5d0, 0.5d0)
   Z%data = dcmplx(0.d0, 0.d0)
-  call FN_VScale(2.d0, sX, sZ)
+  call FN_VScale(dcmplx(2.d0, 0.d0), sX, sZ)
   if (check_ans(dcmplx(-1.d0, 1.d0), 1.d-14, N, sZ) /= 0) then
     fails = fails + 1
     print *, '>>> FAILED test -- FN_VScale Case 4'
@@ -481,7 +481,7 @@ program main
   ! test FN_VAddConst
   X%data = dcmplx(1.d0, 1.d0)
   Z%data = dcmplx(0.d0, 0.d0)
-  call FN_VAddConst(sX, -2.d0, sZ)
+  call FN_VAddConst(sX, dcmplx(-2.d0, 0.d0), sZ)
   if (check_ans(dcmplx(-1.d0, 1.d0), 1.d-14, N, sZ) /= 0) then
     fails = fails + 1
     print *, '>>> FAILED test -- FN_VAddConst'

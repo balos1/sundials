@@ -227,21 +227,6 @@
 #include <stdint.h>
 
 
-#ifdef __STDC_NO_COMPLEX__
-#error "This generated file requires C complex number support"
-#endif
-
-
-#include <complex.h>
-
-#define SWIG_ccomplex_construct(REAL, IMAG) ((REAL) + I * (IMAG))
-
-
-#include <complex.h>
-
-#define SWIG_ccomplex_construct(REAL, IMAG) ((REAL) + I * (IMAG))
-
-
 #include "sundials/sundials_types.h"
 
 #ifndef SUNDIALS_DOUBLE_PRECISION
